@@ -2,7 +2,7 @@
 
 # A pushed tag vX.Y.Z becomes a release: built and tested from scratch on GitHub's own Windows
 # machine, zipped, and published in the repo's Releases section, with the browser preview's site
-# as a second zip and the Linux x64 build (made on GitHub's Ubuntu machine) as a tar.gz. See docs/release.md.
+# as a second zip. See docs/release.md. (The Linux x64 tar.gz is held back from releases for now.)
 # It can also be started by hand for a tag that exists already (Actions -> Release -> Run workflow),
 # or with "Linux only" for any branch: the Linux tar.gz alone, built as for a release and kept as
 # the run's artifact (7 days), nothing published (docs/release.md, step 3c).
@@ -44,6 +44,9 @@ jobs:
   # with base.json and the dlc_<app>.json lists; docs/platforms.md 13.5)
   linux:
     name: build the Linux x64 tar.gz
+    # shortcut: tag runs skip Linux (no Linux asset) until the first Linux build's tester results
+    # are in (docs/platforms.md 13); revert this commit to build and publish it with a tag again
+    if: ${{ inputs.linux_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -93,7 +96,6 @@ jobs:
 
   release:
     name: build and publish
-    needs: linux
     if: ${{ !inputs.linux_only }}
     runs-on: windows-latest
     # the build is uncached: Embree alone is about 20 minutes
@@ -183,18 +185,12 @@ jobs:
       - name: Package the browser preview
         run: python web/build.py --zip "dist/rustyAC-$TAG-web.zip"
 
-      - uses: actions/download-artifact@v7
-        with:
-          name: linux-x64
-          path: dist/
-
       # "Latest" only when this tag is the highest version released so far: an older tag released
       # by hand (or one that finishes after a newer one) must not take the badge from the newest
       - name: Publish the release
         run: |
           zip="dist/rustyAC-$TAG-windows-x64.zip"
           web="dist/rustyAC-$TAG-web.zip"
-          linux="dist/rustyAC-$TAG-linux-x64.tar.gz"
           highest=$( { gh release list --limit 1000 --json tagName --jq '.[].tagName'; echo "$TAG"; } \
             | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
           if [ "$highest" = "$TAG" ]; then latest=--latest; else latest=--latest=false; fi
@@ -203,7 +199,7 @@ jobs:
           notes=--generate-notes
           if [ -f "docs/releases/$TAG.md" ]; then notes="--notes-file=docs/releases/$TAG.md"; fi
           echo "release notes: $notes"
-          gh release create "$TAG" "$zip" "$zip.sha256" "$web" "$web.sha256" "$linux" "$linux.sha256" \
+          gh release create "$TAG" "$zip" "$zip.sha256" "$web" "$web.sha256" \
             --verify-tag \
             --title "rustyAC $TAG" \
             "$notes" \
