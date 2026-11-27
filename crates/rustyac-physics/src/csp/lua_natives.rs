@@ -638,7 +638,7 @@ unsafe extern "C" fn lj_lut2d_parse(text: *const c_char) -> *mut LuaLut2d {
 
 /// sub_180FEE8B0: `<car>/data/<file>` of a car whose physics state is set up as a `.2Dlut` file;
 /// NULL for a car not loaded or a file not there.
-unsafe extern "C" fn lj_lut2d_loadcardata(car_index: i32, name: *const c_char) -> *mut LuaLut2d {
+pub(super) unsafe extern "C" fn lj_lut2d_loadcardata(car_index: i32, name: *const c_char) -> *mut LuaLut2d {
     let Some(dir) = CAR_DATA.lock().unwrap().get(&car_index).cloned() else { return std::ptr::null_mut() };
     if name.is_null() {
         return std::ptr::null_mut();
@@ -686,7 +686,7 @@ unsafe extern "C" fn lj_lut2d_refresh(lut: *mut LuaLut2d) {
 
 /// sub_180FEEB10 over sub_1814A6100: the key clamped to the bounds (NaN to the low one), 0 for
 /// an infinite or NaN result; the float at +8 with no value.
-unsafe extern "C" fn lj_lut2d_get(lut: *mut LuaLut2d, key: *const [f32; 2]) -> f32 {
+pub(super) unsafe extern "C" fn lj_lut2d_get(lut: *mut LuaLut2d, key: *const [f32; 2]) -> f32 {
     let lut = &mut *lut;
     let Some(t) = lut.inner.as_mut() else { return f32::from_bits(lut.lut1 as u32) };
     if lut.bicubic {
@@ -706,6 +706,7 @@ pub(super) unsafe extern "C-unwind" fn nativf(l: *mut lua_State) -> c_int {
     match lua_tonumber(l, 1) as i64 as u32 {
         0x14c2318e => ini_parse(l),
         0xe8bebf1b => ini_car_data(l),
+        0x196e70f4 => super::car_script::override_car_state(l),
         hash => {
             eprintln!("CSP Lua: __util.nativf({hash:#010x}) is not ported yet (docs/csp/lua_host.md)");
             std::process::abort();

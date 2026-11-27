@@ -12,6 +12,8 @@ pub mod core_body;
 pub mod core_car;
 pub mod core_track;
 #[cfg(feature = "lua")]
+pub mod car_script;
+#[cfg(feature = "lua")]
 pub mod config;
 pub mod inipp;
 #[cfg(feature = "lua")]

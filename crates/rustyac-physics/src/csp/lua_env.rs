@@ -84,7 +84,7 @@ unsafe extern "C" fn resolve(name: *const c_char) -> *mut c_void {
     let Some(line) = FFI_NAMES.lines().position(|n| n.as_bytes() == name) else {
         return std::ptr::null_mut();
     };
-    super::lua_natives::native(name).unwrap_or(UNPORTED_FFI[line / 64][line % 64] as *mut c_void)
+    super::car_script::native(name).or_else(|| super::lua_natives::native(name)).unwrap_or(UNPORTED_FFI[line / 64][line % 64] as *mut c_void)
 }
 
 unsafe fn run(l: *mut lua_State, code: &[u8], name: &CStr, mode: &CStr) -> Result<(), String> {
