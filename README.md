@@ -37,14 +37,14 @@ It runs on Windows with your own Assetto Corsa install, and in the browser throu
 | **Sound** | AC's own FMOD sound banks, every car. |
 | **Racing** | AI drivers, sessions, flags, penalties, results, pit stops and pit crew, replays (your real `.acreplay` files), ghost car. |
 | **UI** | The in-game HUD, menus, setup editor, pit strategy, telemetry and the player apps, pixel-identical to the game. |
-| **Launcher** | AC's own launcher, with Kunos' theme from your install. |
+| **Launcher** | AC's own launcher, with Kunos' theme from your install. Extra cars and tracks (a folder or a zip) can be laid over the install. |
 | **Game modes** | Practice, quick race, race weekend, hotlap, Time Attack, Drift, Drag Race, special events and career. |
 | **Cameras and hardware** | Every camera (chase, cockpit, the car's own, track and replay cameras, free camera), triple screens, VR (OpenVR and Oculus), TrackIR, force feedback, and Steam achievements (off by default). VR, triple screens, TrackIR and Steam are proven against the game's own code with stand-in devices, but haven't been tried on real hardware yet: reports welcome. |
 | **Shared memory** | AC's physics, graphics and static pages, as the game writes them, so SimHub, Crew Chief, motion rigs and other telemetry tools work with rustyAC. |
 | **Apps** | AC's Python app API, so Python apps from your install run, and the dev apps. |
 | **Multiplayer** | Joins real Assetto Corsa servers (acServer) on desktop, and in the browser through a WebSocket gateway. |
-| **Browser** | Bit-exact physics in WebAssembly, AC's own launcher, AC's renderer on WebGPU with AC's graphics settings (and a light Debug view; post-processing (YEBIS) is not available in the browser), the HUD, menus and apps, AC's sound through FMOD, AI races and browser multiplayer. |
-| **CSP** | Switch and extended car data, v1.1.0. CSP's air density (altitude, near-ground temperature) for extended cars, bit-exact against CSP's own code. |
+| **Browser** | Bit-exact physics in WebAssembly, AC's own launcher, AC's renderer on WebGPU with AC's graphics settings (and a light Debug view; post-processing (YEBIS) is not available in the browser), the HUD, menus and apps, AC's sound through FMOD, AI races and browser multiplayer. Your own cars and tracks (a folder or a zip) can be added over the preview pack or your folder. |
+| **CSP** | Switch and extended car data, v1.1.0. CSP's air density (altitude, near-ground temperature) for extended cars, bit-exact against CSP's own code. Online with `--csp`, CSP 4305's handshake and custom car updates (AssettoServer's traffic), v1.1.6. CSP's own physics core is an experimental switch (`--csp-core`), not CSP-exact yet. |
 
 **Post-processing (YEBIS, desktop):** exact for every filter AC ships, at every post-processing setting, proven by a sweep of all ten filters against the game. Not yet: the **airy disc** of the b&w and sepia filters, which the game draws only with depth of field on and a replay track camera zoomed in to about 1° or less (rustyAC writes a line to its log when that happens); and **custom filters** that use keys or values no shipped filter uses: rustyAC draws those without the key's effect and names the key once on AC's message banner and in its log (the [key table](docs/port/yebis.md) lists each key's status). Both come after v1.0.
 
@@ -53,7 +53,7 @@ It runs on Windows with your own Assetto Corsa install, and in the browser throu
 - Browser: post-processing and the saturation key; saving `acos.ini`, `gameplay.ini`, `exposure.ini`, `last.ini` on exit; F5's keys-and-orbit camera; AC's two sound plug-ins, track sound occluders and online / replay sound states; font hinting and CJK fonts; Full mode on slower machines; an opponent car that won't load ends the join; Special Events sorted by name.
 - Game faults (where the game crashes, loops or reads memory it never set): rustyAC does something sane instead; they are listed in [docs/port/differences.md](docs/port/differences.md#crashes-and-stops-the-game-has-that-rustyac-avoids). Every code shortcut and its verdict is in [docs/port/shortcuts.md](docs/port/shortcuts.md).
 
-Not supported: Custom Shaders Patch (CSP) features. Cars that need CSP won't load, and cars handle like **vanilla** Assetto Corsa (CSP changes the physics).
+Not supported yet: most Custom Shaders Patch (CSP) features (its graphics, apps and Lua scripts). Without `--csp`, cars that need CSP won't load, and every car handles like **vanilla** Assetto Corsa (CSP changes the physics).
 
 Not ported on purpose: AC's **showroom** (`acShowroom.exe`, the car viewer). Use the one in your Assetto Corsa install: rustyAC reads the same content files as the original game, so any car or track that works in vanilla Assetto Corsa works in rustyAC too, and the original showroom already shows them.
 

@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-content"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
@@ -60,22 +60,22 @@ dependencies = [
 
 [[package]]
 name = "rustyac-gateway"
-version = "1.1.5"
+version = "1.1.6"
 
 [[package]]
 name = "rustyac-lua"
-version = "1.1.5"
+version = "1.1.6"
 
 [[package]]
 name = "rustyac-math"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "rustyac-net"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "miniz_oxide",
  "rustyac-gateway",
@@ -85,14 +85,14 @@ dependencies = [
 
 [[package]]
 name = "rustyac-ode"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "rustyac-math",
 ]
 
 [[package]]
 name = "rustyac-physics"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "miniz_oxide",
  "rustyac-content",
