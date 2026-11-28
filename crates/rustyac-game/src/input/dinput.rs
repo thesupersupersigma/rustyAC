@@ -225,8 +225,8 @@ impl DirectInput {
 
     /// Prepares force feedback on a device: exclusive access (DirectInput insists), the
     /// wheel's own centring spring off, one constant force as AC makes it. Returns why not,
-    /// if it cannot be done.
-    pub fn enable_ff(&mut self, joy: i32) -> Result<(), String> {
+    /// if it cannot be done (nothing more to say when it can).
+    pub fn enable_ff(&mut self, joy: i32) -> Result<String, String> {
         let window = self.window;
         let entry = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)).ok_or("no such device")?;
         let device = entry.device.as_ref().ok_or("the device is not open")?;
@@ -265,17 +265,18 @@ impl DirectInput {
             entry.effect = effect;
             entry.ff_started = false;
         }
-        Ok(())
+        Ok(String::new())
     }
 
     /// `InputDevice::sendFF` (the constant force only): -1..1, scaled to the capped strength.
-    /// A number that is not one sends no force (AC would send full force one way).
-    pub fn send_ff(&mut self, joy: i32, ff: f32) {
-        let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return };
-        let Some(effect) = &entry.effect else { return };
+    /// A number that is not one sends no force (AC would send full force one way). Returns the
+    /// magnitude sent (`None`: nothing to send), or DirectInput's error.
+    pub fn send_ff(&mut self, joy: i32, ff: f32) -> Result<Option<i32>, String> {
+        let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return Ok(None) };
+        let Some(effect) = &entry.effect else { return Ok(None) };
         let magnitude = magnitude(ff.clamp(-1.0, 1.0) * FF_CAP);
         if entry.ff_started && magnitude == entry.last_magnitude {
-            return;
+            return Ok(None);
         }
         let mut axes = [0u32];
         let mut direction = [1i32, 1];
@@ -296,10 +297,10 @@ impl DirectInput {
         };
         let flags = if entry.ff_started { DIEP_TYPESPECIFICPARAMS } else { DIEP_START | DIEP_TYPESPECIFICPARAMS | DIEP_DIRECTION };
         // SAFETY: the effect is alive; the arrays outlive the call.
-        if unsafe { effect.SetParameters(&mut effect_desc, flags) }.is_ok() {
-            entry.ff_started = true;
-            entry.last_magnitude = magnitude;
-        }
+        unsafe { effect.SetParameters(&mut effect_desc, flags) }.map_err(|e| format!("SetParameters: {e}"))?;
+        entry.ff_started = true;
+        entry.last_magnitude = magnitude;
+        Ok(Some(magnitude))
     }
 }
 

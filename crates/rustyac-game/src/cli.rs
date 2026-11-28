@@ -223,6 +223,8 @@ pub struct Options {
     pub vsync: bool,
     /// `--list-devices`: print the detected devices and bindings and stop.
     pub list_devices: bool,
+    /// `--ffb-test`: a constant force left, then right, to the bound wheel, and stop.
+    pub ffb_test: bool,
     /// `--track <folder>`: a track folder, or a name under Assetto Corsa's `content/tracks`.
     /// Without it (or with `--flat`) the car drives on the endless flat road.
     pub track: Option<String>,
@@ -488,6 +490,7 @@ impl Default for Options {
             no_focus: false,
             vsync: true,
             list_devices: false,
+            ffb_test: false,
             track: None,
             layout: None,
             list_tracks: false,
@@ -817,6 +820,8 @@ usage: rustyac [options]
                         it needs mirrors in video.ini: [MIRROR] SIZE above 0)
   --vsync <0|1>         wait for the display (default 1)
   --list-devices        print the detected devices and the active bindings, then stop
+  --ffb-test            no car: the bound wheel gets 20 % of its strength to the left for
+                        1.5 s, then to the right, then nothing (which way is left), and stop
 
 for checks, without anybody at the controls:
   --headless            no window: with --replay run the file as fast as possible,
@@ -1117,6 +1122,7 @@ impl Options {
                 "--no-focus" => o.no_focus = true,
                 "--vsync" => o.vsync = value("--vsync")? != "0",
                 "--list-devices" => o.list_devices = true,
+                "--ffb-test" => o.ffb_test = true,
                 "--track" => o.track = Some(value("--track")?),
                 "--layout" => o.layout = Some(value("--layout")?),
                 "--list-tracks" => o.list_tracks = true,

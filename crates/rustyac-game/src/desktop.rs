@@ -1409,6 +1409,38 @@ fn list_devices(bindings: &Bindings, wheel: &Option<WheelDevice>) -> String {
     out
 }
 
+/// `--ffb-test`: which way the wheel turns for the car's force, without a car. AC's force is
+/// positive when it pulls a wheel turned right back to the centre (the shared memory's
+/// `finalFF` has the steering's sign in corners), so +20 % is "to the left".
+fn ffb_test(options: &Options) -> Result<(), String> {
+    let mut notes = Vec::new();
+    let bindings = Bindings::load(options, &mut notes);
+    for note in &notes {
+        println!("bindings: {note}");
+    }
+    // a small window: DirectInput gives a wheel's force only to a program with one
+    let window = Window::create("rustyAC force feedback test", 480, 120, true, true)?;
+    let wheel = WheelDevice::open(&bindings, window.handle.0 as isize, true);
+    print!("{}", list_devices(&bindings, &wheel));
+    let mut wheel = wheel.filter(|w| w.ffb).ok_or("no force feedback (the lines above say why)")?;
+    // (20 % of the wheel's strength = 2/3 of rustyAC's 30 % cap)
+    let steps: [(f32, &str); 3] = [(2.0 / 3.0, "LEFT"), (-2.0 / 3.0, "RIGHT"), (0.0, "nothing")];
+    for (k, (ff, way)) in steps.iter().enumerate() {
+        let sent = wheel.send_test_ff(*ff)?;
+        let magnitude = sent.map(|m| m.to_string()).unwrap_or("unchanged".into());
+        println!("{:.1} s: sending {way}: {:+.0} % of the wheel's strength (DirectInput magnitude {magnitude})", k as f32 * 1.5, ff * 30.0);
+        if k < 2 {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+        }
+    }
+    if let Some(line) = wheel.ff_report() {
+        println!("{line}");
+    }
+    drop(wheel);
+    drop(window);
+    Ok(())
+}
+
 /// The normal way to run: a window, the live devices (or a recorded drive to watch).
 fn run_window(options: &Options) -> Result<(), String> {
     let joined = join_server(options)?;
@@ -2779,6 +2811,9 @@ fn run_window(options: &Options) -> Result<(), String> {
     let audio_timing = audio.map(GameAudio::finish);
     let (view, timing) = outcome?;
     report(&view, &timing);
+    if let Some(line) = shared.ff_report.lock().unwrap().take() {
+        println!("{line}");
+    }
     if let Some(audio_timing) = audio_timing {
         println!("{}", audio_timing.report());
     }
@@ -3002,6 +3037,9 @@ fn run(options: &Options) -> Result<(), String> {
     if options.list_tracks {
         print!("{}", list_tracks());
         return Ok(());
+    }
+    if options.ffb_test {
+        return ffb_test(options);
     }
     if options.list_devices {
         let mut notes = Vec::new();

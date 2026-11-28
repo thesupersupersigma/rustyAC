@@ -65,8 +65,14 @@ pub struct Timing {
     pub step_min_us: f64,
     pub step_max_us: f64,
     pub step_sum_us: f64,
+    /// The slowest step: its number (counted from the session's first step) and whether it was
+    /// paced (not one of a spawn sequence's)
+    pub step_max_at: u64,
+    pub step_max_paced: bool,
     /// How long after its due time a step started, microseconds.
     pub late_max_us: f64,
+    /// The latest step's number
+    pub late_max_at: u64,
     pub late_sum_us: f64,
     pub late_over_1ms: u64,
     pub late_over_3ms: u64,
@@ -108,8 +114,8 @@ impl Timing {
     pub fn report(&self) -> String {
         format!(
             "physics: {} steps in {:.3} s of wall time = {:.2} Hz (AC: 333.33), simulated - wall = {:+.3} ms\n\
-             \x20        step time min / avg / max = {:.3} / {:.3} / {:.3} ms\n\
-             \x20        start after due time avg / max = {:.3} / {:.3} ms; more than 1 ms late: {} steps, more than a whole step (3 ms): {}\n\
+             \x20        step time min / avg / max = {:.3} / {:.3} / {:.3} ms (the slowest: step {}, at {:.2} s, {})\n\
+             \x20        start after due time avg / max = {:.3} / {:.3} ms (the latest: step {}, at {:.2} s); more than 1 ms late: {} steps, more than a whole step (3 ms): {}\n\
              \x20        schedule restarts (over 100 ms behind): {}; spawn-sequence steps run unpaced: {}",
             self.paced_steps,
             self.wall_seconds,
@@ -118,8 +124,13 @@ impl Timing {
             self.step_min_us / 1000.0,
             self.step_avg_us() / 1000.0,
             self.step_max_us / 1000.0,
+            self.step_max_at,
+            self.step_max_at as f64 * 0.003,
+            if self.step_max_paced { "paced" } else { "in a spawn sequence, unpaced" },
             self.late_avg_us() / 1000.0,
             self.late_max_us / 1000.0,
+            self.late_max_at,
+            self.late_max_at as f64 * 0.003,
             self.late_over_1ms,
             self.late_over_3ms,
             self.restarts,
@@ -214,6 +225,8 @@ pub struct Shared {
     pub setup_debug: Mutex<Option<rustyac_gui::app_setup_debug::SetupDebugCar>>,
     /// the display's focused car, which the Setup debug app reads (0: the player's)
     pub setup_debug_focus: std::sync::atomic::AtomicUsize,
+    /// The end report's force feedback line, when the thread ends.
+    pub ff_report: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -249,6 +262,7 @@ impl Shared {
             ai_app: Mutex::new(None),
             setup_debug: Mutex::new(None),
             setup_debug_focus: std::sync::atomic::AtomicUsize::new(0),
+            ff_report: Mutex::new(None),
             timing: Mutex::new(Timing::default()),
             steps: AtomicU64::new(0),
             driver_text: Mutex::new(String::new()),
@@ -527,7 +541,10 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
             }
             let late = Instant::now().saturating_duration_since(due).as_secs_f64() * 1e6;
             timing.late_sum_us += late;
-            timing.late_max_us = timing.late_max_us.max(late);
+            if late > timing.late_max_us {
+                timing.late_max_us = late;
+                timing.late_max_at = sim.steps;
+            }
             timing.late_over_1ms += (late > 1000.0) as u64;
             timing.late_over_3ms += (late > 3000.0) as u64;
             if late > 3000.0 && !timing.was_late && sim.steps * 3 > 30_000 {
@@ -610,7 +627,12 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
         }
         let took = begin.elapsed().as_secs_f64() * 1e6;
         timing.step_min_us = timing.step_min_us.min(took);
-        timing.step_max_us = timing.step_max_us.max(took);
+        if took > timing.step_max_us {
+            timing.step_max_us = took;
+            // (`sim.steps` already counts this step)
+            timing.step_max_at = sim.steps.saturating_sub(1);
+            timing.step_max_paced = !burst;
+        }
         timing.step_sum_us += took;
         if burst {
             timing.burst_steps += 1;
@@ -742,6 +764,7 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
         timing.step_min_us = 0.0;
     }
     *shared.timing.lock().unwrap() = timing;
+    *shared.ff_report.lock().unwrap() = sim.car.device.source.ff_report();
     for sink in &mut sinks {
         let finished = sink.finish();
         if result.is_ok() {
