@@ -9,7 +9,8 @@
 # then send back the rustyac-check-<time>.tar.gz it makes. With a test build, the game files
 # come with it (rustyAC-test-pack.zip, used by itself). A few steps ask you to drive or to
 # answer y / n. What it collects (and nothing else): the distribution, kernel, CPU, RAM,
-# graphics card and driver, audio server and the versions of the packages rustyAC needs; how
+# graphics card and driver, audio server, glibc, locale, keyboard layout, desktop session, the
+# displays' modes and scale, and the versions of the packages rustyAC needs; how
 # many tracks were found (counts only, no names but missing Kunos tracks); the output of each
 # step (frame rates, a screenshot of a car on Laguna Seca, the launcher's log without the values
 # it sends, the devices found, what force feedback sent) and your answers. Your home
@@ -60,12 +61,19 @@ step "the computer"
     uname -srm
     grep -m1 'model name' /proc/cpuinfo
     grep MemTotal /proc/meminfo
-    echo "session: ${XDG_SESSION_TYPE:-?} ${XDG_CURRENT_DESKTOP:-?}"
+    echo "session: ${XDG_SESSION_TYPE:-?} ${XDG_CURRENT_DESKTOP:-?}, Wayland: ${WAYLAND_DISPLAY:-none}, X11: ${DISPLAY:-none}${GAMESCOPE_WAYLAND_DISPLAY:+, gamescope}"
+    echo "glibc: $(ldd --version 2> /dev/null | head -1)"
+    echo "locale: LANG=${LANG:-} LC_ALL=${LC_ALL:-} LC_NUMERIC=${LC_NUMERIC:-}"
+    command -v localectl > /dev/null && localectl status 2> /dev/null | grep -E 'Layout|Variant'
+    command -v kreadconfig6 > /dev/null && echo "KDE keyboard layouts: $(kreadconfig6 --file kxkbrc --group Layout --key LayoutList)"
+    command -v gsettings > /dev/null && echo "GNOME: keyboard $(gsettings get org.gnome.desktop.input-sources sources 2> /dev/null), scaling $(gsettings get org.gnome.desktop.interface scaling-factor 2> /dev/null), text $(gsettings get org.gnome.desktop.interface text-scaling-factor 2> /dev/null), mutter $(gsettings get org.gnome.mutter experimental-features 2> /dev/null)"
+    command -v kscreen-doctor > /dev/null && kscreen-doctor -o 2> /dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'Output:|Scale:|Geometry:'
     if command -v vulkaninfo > /dev/null; then vulkaninfo --summary 2> /dev/null | grep -E 'apiVersion|driverName|driverInfo|deviceName|deviceType'; else echo "vulkaninfo: not installed (vulkan-tools)"; lspci 2> /dev/null | grep -iE 'vga|3d'; fi
     command -v pactl > /dev/null && pactl info 2> /dev/null | grep -E 'Server Name|Server Version'
-    if command -v pacman > /dev/null; then pacman -Q webkit2gtk-4.1 gtk3 gst-plugins-good vulkan-icd-loader mesa nvidia-utils pipewire-pulse pulseaudio 2>&1 | grep -v 'was not found'; fi
-    if command -v dpkg-query > /dev/null; then dpkg-query -W libwebkit2gtk-4.1-0 libgtk-3-0 gstreamer1.0-plugins-good libvulkan1 mesa-vulkan-drivers 2>&1; fi
+    if command -v pacman > /dev/null; then pacman -Q webkit2gtk-4.1 gtk3 gst-plugins-good libdecor glibc vulkan-icd-loader mesa nvidia-utils pipewire-pulse pulseaudio 2>&1 | grep -v 'was not found'; fi
+    if command -v dpkg-query > /dev/null; then dpkg-query -W libwebkit2gtk-4.1-0 libgtk-3-0 gstreamer1.0-plugins-good libdecor-0-0 libc6 libvulkan1 mesa-vulkan-drivers 2>&1; fi
     echo "libraries not found:"; ldd ./rustyac ./rustyac-launcher | grep 'not found' || echo "  none"
+    ldd ./rustyac ./rustyac-launcher 2>&1 | grep -q "GLIBC_.* not found" && echo "THIS BUILD NEEDS A NEWER GLIBC than this system has: it will not start; tell Super"
 } > "$o/system.txt" 2>&1
 cat "$o/system.txt"
 
@@ -110,6 +118,9 @@ fi
 step "the devices"
 run devices 60 ./rustyac --list-devices
 cat "$o/devices.txt"
+# the kernel's entry of each joystick (its id, name, drivers, which axes and force effects it has):
+# how Linux lays out a wheel rustyAC does not know yet
+{ echo; echo "the kernel's joysticks:"; awk -v RS= '/H: Handlers=[^\n]*js[0-9]/' /proc/bus/input/devices | grep -E '^(I|N|H):|^B: (ABS|FF)='; } >> "$o/devices.txt" 2>&1
 wheel=no
 grep -qE '^  JOY=.*force feedback' "$o/devices.txt" && wheel=yes
 
@@ -146,6 +157,10 @@ if [[ $wheel == yes ]]; then
     ask "Did force feedback pull the wheel toward the centre (not away from it)?"
     ask "Was the pull stronger in corners than on the straights?"
 fi
+ask "Did the window have a title bar you could move it by?"
+ask "Was the picture sharp (not blurry, not too small for your screen)?"
+ask "Do you have more than one monitor connected?"
+[[ $answer == y ]] && ask "Did the game open on the monitor you wanted?"
 
 step "packing"
 for f in "$o"/*.txt "$o"/*.log; do
