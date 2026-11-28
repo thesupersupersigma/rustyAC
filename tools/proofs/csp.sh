@@ -27,6 +27,8 @@
 #                  on tools/csp_oracle/lua_snippets.txt, each result's bits, at two MXCSR values (Task C6a)
 #   lua env        the same in CSP's car physics Lua state (its ac_common_base, ac_car_cphys) against
 #                  csp::lua_env's, tools/csp_oracle/lua_env_snippets.txt (Task C6b)
+#   script <car>   the car's Lua script (RSS 3, VRC lithium 2023) run by CSP for 4000 Spa steps against csp::car_script
+#                  replaying the oracle's tape on CSP's state: every native call and written value (Task C6c)
 #   inipp          every .ini under extension/config and the installed cars' and tracks' extension folders,
 #                  flattened by CSP's INIpp with Lua on (csp_oracle --inipp) against rustyac-physics'
 #                  csp::inipp on rustyAC's LuaJIT (inipp_flat, feature lua), file by file (Tasks C6a-2a/2b, csp_inipp.py)
@@ -238,6 +240,38 @@ if keep "lua env"; then
         verdict "lua env" DIFFERENT "csp_oracle failed: $(why "$out/runs/lua_env.txt" 'error|panic|fault|exit|CSP Lua')"
     fi
 fi
+
+# script <car>: the car's own Lua script (Task C6c part 3): CSP runs it for 4000 Spa steps and the oracle tapes
+# each step's car state in, every script native call (arguments, results) and what the script wrote; the port
+# (csp::car_script on rustyAC's LuaJIT) replays the tape fed CSP's state and must call and write the same.
+# A read watch (CSP_ORACLE_READS=sim) lists what the script read of the sim state: only the fields
+# csp::car_script::PORTED fills may show, so a script reading sim.frame (+152) or any other unported field fails.
+# Sim only: the car state is a heap block, and page guards on its pages (shared with other threads' heap
+# lists) make ntdll's SList pop fault (+ExpInterlockedPopEntrySListFault) reach the oracle as a crash
+for car in rss_formula_rss_3_v6_2026 vrc_formula_lithium_2023_csp; do
+    keep "script $car" || continue
+    brk=84c500I,84c505O,10aed20S,10ae6e0S,84f980S,489f40S,48a250S,857c00S,fee8b0S,feeb10S,859620S
+    r=$out/runs/script_$car
+    if CSP_ORACLE_READS=sim CSP_ORACLE_RECORD=1 CSP_ORACLE_FRAMES=11 CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK_SETUP=1 CSP_ORACLE_PORT=1 CSP_ORACLE_BREAK=$brk \
+        oracle "script_$car" --car $car --track "$ac/content/tracks/spa" --drive "$(cygpath -w "$(drive oracle/game/track_spa_lap.ryin)")" --workers 0 --steps 4000 \
+        && [ -s "$r/car_root/script_tape.bin" ]; then
+        "$CSP" --script-replay "$r/car_root/script_tape.bin" "$ac/content/cars/$car/data" re/csp/fakeac/dwrite.dll > "$r.replay.txt" 2>&1
+        line=$(tr -d '\r' < "$r.replay.txt" | grep -m1 '^script replay: ')
+        # the sim bytes PORTED fills: 325, 436
+        unported=$(tr -d '\r' < "$r/car_root/script_reads.txt" 2>/dev/null | awk '!($1=="sim"&&($2==325||$2==436)){printf "%s+%s ", $1, $2}')
+        if [ ! -s "$r/car_root/script_reads.txt" ]; then
+            verdict "script $car" DIFFERENT "no script_reads.txt from the read watch"
+        elif [ -n "$unported" ]; then
+            verdict "script $car" DIFFERENT "the script reads unported state bytes: $unported"
+        elif [ "$line" = "script replay: 4000 steps identical" ]; then
+            verdict "script $car" IDENTICAL "4000 steps: every native call, written value and read sim field"
+        else
+            verdict "script $car" DIFFERENT "${line:-$(why "$r.replay.txt" 'error|panic|CSP Lua')}"
+        fi
+    else
+        verdict "script $car" DIFFERENT "csp_oracle failed: $(why "$r.txt" 'error|panic|fault|exit')"
+    fi
+done
 
 # inipp: CSP's INIpp with Lua ($" " expressions, [FUNCTION], [USE]) against the port (Tasks C6a-2a/2b)
 if keep "inipp"; then

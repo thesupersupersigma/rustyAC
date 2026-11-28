@@ -37,6 +37,7 @@ mod joints;
 mod hit;
 mod inipp;
 mod lua;
+mod script_tape;
 mod nethook;
 mod ode;
 mod reduce;
@@ -987,7 +988,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1017,6 +1018,18 @@ unsafe fn arm_return(ret: usize, kind: char) {
     }
 }
 
+static SCRIPT_RETURN: AtomicUsize = AtomicUsize::new(0);
+
+/// An int3 the script tape's natives return to (Task C6c Resume 3), made once.
+unsafe fn script_return() -> usize {
+    if SCRIPT_RETURN.load(Ordering::Relaxed) == 0 {
+        let page = VirtualAlloc(std::ptr::null_mut(), 16, 0x3000, 0x40) as usize;
+        set_byte(page, 0xcc);
+        SCRIPT_RETURN.store(page, Ordering::Relaxed);
+    }
+    SCRIPT_RETURN.load(Ordering::Relaxed)
+}
+
 unsafe fn set_byte(address: usize, byte: u8) {
     *(address as *mut u8) = byte;
     FlushInstructionCache(GetCurrentProcess(), address as *const c_void, 1);
@@ -1027,6 +1040,17 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
     let context = *pointers.add(1) as usize;
     let (code, at) = (read::<u32>(record), read::<usize>(record + 0x10));
     let flags = (context + 0x44) as *mut u32; // EFlags; Rip at 0xf8, Rsp at 0x98
+    if code == 0x8000_0003 && at == SCRIPT_RETURN.load(Ordering::Relaxed) {
+        *((context + 0xf8) as *mut usize) = script_tape::returned(context);
+        return -1;
+    }
+    if code == 0x8000_0001 {
+        // a guard page of CSP_ORACLE_READS (script_tape): count it, step the access, re-arm after it
+        script_tape::guard_hit(read::<usize>(record + 0x20) != 0, read::<usize>(record + 0x28), at);
+        *flags |= 0x100;
+        return -1;
+    }
+    let guarded = code == 0x8000_0004 && script_tape::rearm();
     let watch = WATCH.load(Ordering::Relaxed);
     if code == 0x8000_0003 && watch != 0 && read::<u64>(context + 0x70) == 0 && !BREAKS.lock().unwrap().iter().any(|(address, ..)| *address == at) {
         *((context + 0x48) as *mut usize) = watch; // Dr0
@@ -1050,7 +1074,10 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
     if code == 0x8000_0004 {
         let rearm = REARM.with(|cell| cell.replace(0));
         if rearm == 0 {
-            return if watched { -1 } else { 0 };
+            if guarded {
+                *flags &= !0x100;
+            }
+            return if watched || guarded { -1 } else { 0 };
         }
         set_byte(rearm, 0xcc);
         *flags &= !0x100;
@@ -1079,6 +1106,19 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
     } else if dump == 'n' {
         // Task C5h: rtcNewDevice's config, with CSP_ORACLE_ISA's max_isa=
         *((context + 0x80) as *mut usize) = Box::leak(Box::new(rays::config())).as_ptr() as usize;
+    } else if step != usize::MAX && matches!(dump, 'I' | 'O' | 'S') {
+        // Task C6c Resume 3: the car physics script tape
+        let dll = DLL_BASE.load(Ordering::Relaxed);
+        match dump {
+            'I' => script_tape::enter(dll, context, step),
+            'O' => script_tape::leave(context, step),
+            _ => {
+                if script_tape::native(dll, context, at - dll, &place(read::<usize>(read::<usize>(context + 0x98)))) {
+                    // the native returns to an int3 page of ours: LuaJIT re-protects its JIT code, so no break there
+                    *(read::<usize>(context + 0x98) as *mut usize) = script_return();
+                }
+            }
+        }
     } else if step != usize::MAX && matches!(dump, 'e' | 'y' | 'v' | 's') {
         // Task C5h: tyre rays against the port's Embree; 's' the return sites (every other letter is taken)
         let dll = DLL_BASE.load(Ordering::Relaxed);
@@ -2246,6 +2286,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     }
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
+    script_tape::save();
     let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &hit::finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
@@ -2618,6 +2659,18 @@ fn main() {
     // --islands <file>: recorded CSP islands stepped by rustyac-ode's csp_step (Task C5d), no AC
     if let Some(i) = arguments.iter().position(|a| a == "--world") {
         return island::check_world(&arguments[i + 1]);
+    }
+    // --script-replay <script_tape.bin> <car data folder> <dwrite.dll>: the tape on csp::car_script (Task C6c Resume 3)
+    if let Some(i) = arguments.iter().position(|a| a == "--script-replay") {
+        let tape = std::fs::read(&arguments[i + 1]).expect("the script tape can be read");
+        let (data, dwrite) = (std::path::Path::new(&arguments[i + 2]), std::path::Path::new(&arguments[i + 3]));
+        return match rustyac_physics::csp::car_script::replay(&tape, dwrite, data, 0) {
+            Ok(n) => println!("script replay: {n} steps identical"),
+            Err(e) => {
+                println!("script replay: {e}");
+                std::process::exit(1);
+            }
+        };
     }
     if let Some(i) = arguments.iter().position(|a| a == "--islands") {
         return island::check(&arguments[i + 1]);

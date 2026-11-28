@@ -19,6 +19,7 @@ pub mod sys {
     /// "C-unwind": a Lua error raised in one unwinds through it.
     pub type lua_CFunction = unsafe extern "C-unwind" fn(*mut lua_State) -> c_int;
 
+    pub const LUA_REGISTRYINDEX: c_int = -10000;
     pub const LUA_GLOBALSINDEX: c_int = -10002;
     pub const LUA_ERRSYNTAX: c_int = 3;
     pub const LUA_TNIL: c_int = 0;
@@ -26,6 +27,7 @@ pub mod sys {
     pub const LUA_TNUMBER: c_int = 3;
     pub const LUA_TSTRING: c_int = 4;
     pub const LUA_TTABLE: c_int = 5;
+    pub const LUA_TFUNCTION: c_int = 6;
 
     extern "C" {
         /// Asked by `ffi.C.name` before Windows' libraries (build.rs patch); null = not found.
@@ -55,9 +57,12 @@ pub mod sys {
         pub fn lua_type(l: *mut lua_State, idx: c_int) -> c_int;
         pub fn lua_toboolean(l: *mut lua_State, idx: c_int) -> c_int;
         pub fn lua_tonumber(l: *mut lua_State, idx: c_int) -> f64;
+        pub fn lua_tointeger(l: *mut lua_State, idx: c_int) -> isize;
+        pub fn luaL_optinteger(l: *mut lua_State, idx: c_int, def: isize) -> isize;
         pub fn lua_tolstring(l: *mut lua_State, idx: c_int, len: *mut usize) -> *const c_char;
         pub fn lua_next(l: *mut lua_State, idx: c_int) -> c_int;
         pub fn lua_pushnil(l: *mut lua_State);
+        pub fn lua_pushlightuserdata(l: *mut lua_State, p: *mut c_void);
         pub fn lua_pushnumber(l: *mut lua_State, n: f64);
         pub fn lua_pushboolean(l: *mut lua_State, b: c_int);
         pub fn lua_pushstring(l: *mut lua_State, s: *const c_char);

@@ -4,34 +4,76 @@ Plan: docs/csp/plan.md CSP-3 / CSP-11 / CSP-12. What CSP's Lua side does: docs/c
 
 ## Resume here
 
-**Stopped at Resume 2 (rule 32), 2026-11-26.** Resume 2 is much bigger than its sizing:
-- **The RSS 3 row can't be identical before C5l.** All 9 script cars are `VERSION=extended-N`, so
-  the row needs CSP's record. Record turns on CSP's own extended tyre contact for every extended car
-  (docs/csp/core.md C5k/C5l). With record off, no script runs either. C5l is sized at 10-14 sessions.
-- **`lj_getSim` / `lj_getCar_inner`: 3-5 sessions.** The Lua/States update (+0x10ad540) fills them
-  through about 4,000 instructions: the car fill +0x10b07c0 (0x18e0) with +0x10af8f0 (0xecc), the sim
-  builder +0x10b2730 (0x14a2), and +0x10b23c0, +0x10ad930, +0x10b20a0, +0x10ad280. Many of the fields
-  come from main-thread objects (window, camera, replay, race manager).
-- **`cphys0` / `62` / `66`: about 1 session (found, below).** They live on rustyAC's script host (the
-  `state_cphys_car` view the car step fills and reads back), which is part 3's core, so they are best
-  ported with part 3.
+**C6c is done (Resume 3, 2026-11-27).** The script rows wait for C5l: all 9 script cars are
+`VERSION=extended-N`, so a row needs CSP's record, which turns on CSP's own extended tyre contact
+(docs/csp/core.md C5k/C5l, 10-14 sessions). Next in this area after C5l: the rows (RSS 3 first), then
+the other cars' natives (C6c part 2's list) and their state fields (the read table below).
 
-The lead chooses: C5l first, or a part 3 proof that doesn't need whole-row identity (for example the
-script's per-step effects against CSP's: cphys66's limit, the throttle and clutch maps), or
-getSim/getCar now in committed parts.
+## C6c part 3: the script host (Resume 3)
 
-C6a and C6b are done (below). C6c part 1 is done: `CSP_ORACLE_FRAMES` runs CSP's own car script in
-csp_oracle for the whole drive. C6c part 2 is under way (next section). Ported and proven so far:
-`ac.DataLUT21` (`lj_lut2d_*`) and `ac.ControlButton` (`lj_binaryinput_*`, CSP's null buttons). The
-Resume questions are answered there, except whether the game also does VRC 2026's second set-up.
-Next: RSS 3's remaining natives: `cphys0` accessCarPhysics, `cphys62` getScriptSetupValue and
-`cphys66` setEngineRPMLimit. All three read the script host from TLS+0x500 (below). After them come
-`lj_getSim`/`lj_getCar_inner` (the 3,280-B state the Lua/States update fills), then the other cars'
-natives in order of use: `cphys35`/`27`, `lj_lut_get`, `lj_connect_*`, `setExtraSwitch__carc`,
-`cphys9`/`80`/`52`/`46`/`11`/`21`/`50`/`60`, `lj_encodeHalf`, `lj_getAirPressure` and
-`lj_preciseClock__os`. `--lua-env` has no TLS script context (the current script at TLS+0x1f8 and the
-cphys host at TLS+0x500). A native that reads either crashes there (dwrite+0x489f8d), so it needs the
-host stand-in in `--lua-env` or a proof in the `--drive` run.
+`csp::car_script` (feature `lua`) runs a car's `script.lua` as CSP's runner (+0x84c500) does. The load:
+the car physics state (csp::lua_env), CSP's `ac_car_cphys` chunk (decoded out of dwrite.dll at run
+time), `__script.__initbase__` (it runs `__secure__`, which removes `ffi.cdef`, so it must come after the
+chunk), `__script.__init__`, then script.lua. Each step: `script.update(dt)`, else the global `update`.
+No script defines `reset` and CSP's car step calls none. Ported: `cphys0` accessCarPhysics (the
+2,536-B `state_cphys_car` view, host+1336), `cphys62` getScriptSetupValue (CSP keeps the set-up entries
+sorted as signed keys), `cphys66` setEngineRPMLimit, `ac.overrideCarState` (nativf 0x196e70f4, the
+13 car and 11 wheel keys), `lj_getSim`/`lj_getCar_inner` (below), the C6c part 2 natives.
+
+**The proof** (case `script <car>`, RSS 3 and VRC lithium 2023): csp_oracle runs the car for 4000 Spa
+steps with break kinds `I` (+0x84c500, the step's entry: dt, view, sim, car 0, the written state, the
+set-up map), `O` (+0x84c505: the view and written state after it) and `S` (each script native's entry;
+its return comes back through an int3 page of the oracle's, since a break restored in LuaJIT mcode
+crashed). `csp_oracle --script-replay <tape> <car data> <dwrite.dll>` replays the tape: every step's
+sim and car states as rustyAC fills them (the ported fields checked against CSP's bytes), the view as
+CSP had it, then every native call (arguments, results) and every written value (rpm limit, h+1468,
+the override map, car+15796's 0x80) compared. Both cars: "script replay: 4000 steps identical". One
+flipped bit in the tape's last rpm limit gives "step 3999: native call 6".
+
+**getSim / getCar on demand.** `CSP_ORACLE_READS=1` puts a read watch (page guards, re-armed by a single
+step) on the sim and car states inside I..O and writes `script_reads.txt` (`sim|car <offset> <n> reads,
+first by +0xRVA`). `ScriptHost::fill` ports what the proven cars read (`car_script::PORTED`): sim
+`isInMainMenu` (+325, 0 on a drive), `isSessionStarted` (+436, 0: CSP leaves it 0 in the oracle), car
+`index` (+232), `rpmLimiter` (+768, engine.ini LIMITER as f32: 8300 and 20000) and `isAIControlled`
+(+2828). Every other byte stays zero. The case watches the sim only (`CSP_ORACLE_READS=sim`) and fails
+if a script reads an unported sim byte (so a script reading `sim.frame`, +152, fails it); the car's
+ported bytes are checked against CSP's each step by the replay. Field offsets come from `ffi.offsetof` in both VMs
+(13 snippets, both agree). What each script car read over 4000 steps:
+
+| Car | sim | car |
+|---|---|---|
+| RSS 3 | isInMainMenu | index, rpmLimiter, isAIControlled |
+| VRC lithium 2023 | isInMainMenu, isSessionStarted | (none) |
+| rss_formula_2010 | isInMainMenu, isReplayActive, raceSessionType | index, rpm, isAIControlled, lapCount, drsActive |
+| pxw_sl_v4 | isOnlineRace | (none) |
+| VRC alpha 2025 | mechanicalDamageRate, isInMainMenu, windSpeedKmh, windDirectionDeg, raceSessionType, timeToSessionStart, trackLengthM | index, fuel, turboBoost, splinePosition, collisionDepth, collidedWith, wheels (+16 of each 444-B wheel), isAIControlled, isInPitlane, compass, lapCount, drsActive, mgukDelivery, mgukDeliveryCount |
+| VRC alpha 2026 | time, carsCount | index, isAIControlled, lapCount |
+| VRC beta 2024 | isPitsSpeedLimiterForced, isInMainMenu, raceSessionType | index, position.y, fuel, turboBoost, collisionDepth, collidedWith, wheels +16, isAIControlled, isInPitlane, drsAvailable, drsActive, manualPitsSpeedLimiterEnabled, drivetrainTorque |
+| RSS hybrid 2026 | isOnlineRace, time, isPaused, isLive, isReplayActive, isWeatherFXActive, rainIntensity, rainWetness, rainWater, raceFlagType, isSessionStarted, raceSessionType, currentSessionIndex, trackLengthM | index, timestamp, acceleration, brake, steer, gear, fuel, speedKmh, damage[0..4], splinePosition, isActive, isAIControlled, isInPitlane, isInPit, resetCounter, kersCharge, kersInput, bestLapTimeMs, lapCount, physicsAvailable, drsActive, manualPitsSpeedLimiterEnabled, mgukDelivery, mgukRecovery, speedLimiter, fuelMap |
+
+URD's script doesn't load (above). No car reads `sim.frame`. The other cars' fields (about 75) are
+ported with their rows, after C5l: about 2-3 sessions, most of them plain copies of rustyAC car state,
+the sim ones from the session (race manager) and weather. Known limit of the watch: alpha 2025 and
+beta 2024 crash inside CSP near 4000 steps (access violation reading 0x27e03bcff80) with both states
+watched at once, not with either alone (`CSP_ORACLE_READS=sim` or `=car`) or below 3950 steps; their
+lists above are the two halves. RSS 3 did it once too under the full csp run's parallel lanes (both
+watched, access violation at ntdll `ExpInterlockedPopEntrySListFault`): the car state is a heap block,
+so its guarded pages also hold other threads' heap free lists, and the guard fault plus single step
+widens the SList pop race until a freed entry is read. The sim state is in dwrite.dll's .data, so
+the case watches it alone (two script cases IDENTICAL alone after the change); a car read watch is a
+survey tool only.
+
+**ControlButton player bindings.** CSP's `lj_binaryinput_new` (+0x489f40) returns null, so the
+button is never pressed, when the script host's car (TLS+0x1f8 → +4456) isn't the player's car
+(+15744 against +0x5ddc70) or the car is AI (+3564). Otherwise it makes a button from
+(section, key, modifiers, repeat) out of CSP's control settings, and `pressedphysics` (+0x48a250)
+reads its state byte (+112: 3, or 2 with +44/+45). The oracle's car is driven by a tape, not by
+CSP's player input, and CSP's bindings (its controls ini and the window's input) can't be set from
+csp_oracle, so no row proves a pressed button: RSS 3's five buttons are null in CSP (every
+`pressedphysics` returns false over 4000 steps), lithium 2023 makes none, and rustyAC's port returns
+null and false the same.
+Not done: wiring a pressed button to rustyAC's input; it needs CSP's binding format
+(`[section] key` in its controls ini) and a way to press it in the oracle (a hooked +0x1813b87c0).
 
 ## C6c part 2: the state natives (dwrite.dll build 4305)
 
@@ -425,7 +467,7 @@ counts were looked at: lines, longest line, keyword counts, never content):
 
 (content_needs.md's "VRC physics scripts are scrambled" holds for alpha 2026 only.)
 
-Not done: `__script.__initbase__` (the libraries define it; CSP's host calls it after the kind's
+Not done then (C6c part 3 did it): `__script.__initbase__` (the libraries define it; CSP's host calls it after the kind's
 library, part 4 with the script itself); `ui`'s and `__script`'s keys come from the libraries, not the
 set-up; no native is ported.
 
