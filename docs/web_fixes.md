@@ -492,6 +492,15 @@ installed", which `tools/proofs/expected_skips.txt` now lists, so it counts as e
 - The wgpu render proof (`tools/proofs/render_wgpu.sh`, not a run_all area) will log the FXAA
   target made again on its RESIZE rows with FXAA on; its call-log diff against Direct3D 11 there
   is this change.
+- **Still seen once (R2, 2026-11-27):** "Full mode at render scale 50 %" was DIFFERENT in R2's
+  quick run (`bad 588 app-bar red pixels at the top left of x=1200`: the app bar's arrows at
+  x ≈ 325, its hidden place 650 at a 640-wide layout times the 0.5 scale, so the GUI was again
+  laid out at 640x360), with every lane busy; the same case alone 4 of 4 ok
+  (`re/scratch/taskR2/scale3.sh 4`). The page code had not changed since v1.1.5 (R2 bumped the
+  version only). Not found: `Gpu::new` reads `canvas.width` before its first await and
+  `resizeCanvas(true)` runs just before `create()`, so something set the canvas back to the
+  scaled size in between, or `clientWidth` was half then. Next: log `canvas.width` /
+  `clientWidth` at `create()` and at each `resizeCanvas` call under load.
 
 # W4: ai_page's headless Chrome grows to 18.5 GB
 

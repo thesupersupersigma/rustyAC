@@ -42,6 +42,8 @@
    `re/gold/<area>/` (recordings and other game-derived files; ignored, never committed, with a
    README on how it was made). `docs/port/proofs.md` says what each area compares.
 
+   **For now a tag publishes no Linux tar.gz**: the `linux` job runs with **Linux only** alone until the first Linux build's tester results are in (`git revert 7eb69e20` brings it back).
+
 3b. **The Linux tar.gz's inputs** (once, and again when FMOD or the install's DLC lists change):
    the release workflow's `linux` job reads `linux-inputs.tar.gz` from this repo's pre-release
    `linux-inputs`, because neither part may come from the repository: FMOD Engine 2.03's
