@@ -25,6 +25,8 @@ It runs on Windows with your own Assetto Corsa install, and in the browser throu
 
 **Browser:** play at **[rustyac.com/play/app](https://rustyac.com/play/app/)**. Same physics as the desktop build, compiled to WebAssembly, with keyboard and gamepad. Each release also has a `-web.zip` you can host yourself (see [docs/web.md](docs/web.md)).
 
+**Other systems:** a native Linux build is being tested (see [docs/platforms.md](docs/platforms.md)); macOS is planned. What differs between Windows, Linux, macOS and the browser, and why, is in [docs/platform_differences.md](docs/platform_differences.md).
+
 ---
 
 ## What works
