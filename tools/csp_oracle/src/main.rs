@@ -988,7 +988,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1152,6 +1152,12 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             line.push_str(&format!(" w{}", read::<u32>(rcx + 0x628)));
             [0x2c, 0x34, 0x3c, 0x2ec, 0x314, 0x45c, 0x614].iter().for_each(|&o| line.push_str(&format!(" {:?}", read::<f32>(rcx + o))));
             line.push_str(&format!(" {:?} {:?} {rate:?}", read::<f64>(rcx + 0x368), if surface == 0 { f32::NAN } else { read::<f32>(surface + 0x90) }));
+        }
+        if dump == 'K' {
+            // Task C5l: an INI section/key lookup's name (rdx = MSVC std::string), set-up hits with CSP_ORACLE_BREAK_SETUP
+            let (len, cap) = (read::<usize>(rdx + 0x10), read::<usize>(rdx + 0x18));
+            let text = if cap > 15 { read::<usize>(rdx) } else { rdx };
+            line.push_str(&format!(" {:?}", String::from_utf8_lossy(std::slice::from_raw_parts(text as *const u8, len.min(256)))));
         }
         if dump == 'R' {
             // Task C5k: the Car's words at a hook entry (rcx = Car) into snap_<n>.txt, to find the first
