@@ -4,6 +4,9 @@ macOS (Apple Silicon, Intel), Linux (x64, ARM) and Windows on ARM: what stands i
 already gives the same bits, and the order to build it in. A spike: no game code changed, no
 version. The only code is the manual workflow `.github/workflows/platforms.yml`.
 
+**What differs between the systems** (Windows, Linux, macOS, the browser), one row each with why
+and the plan: [platform_differences.md](platform_differences.md).
+
 ## Resume here
 
 - P1 done: the inventory (section 2), the workflow (section 3), the bit-exactness section (4), the
@@ -35,6 +38,10 @@ version. The only code is the manual workflow `.github/workflows/platforms.yml`.
 - **W5 (branch `web`), section 14:** partial imports in the browser and the Windows launcher: a
   folder or zip of cars and / or tracks only is added over the preview pack, the player's folder or
   the install, never replacing it.
+- **P3d (branch `web`), section 15:** each tester round is one whole file (`TEST_ROUND=`), round
+  2 built and proved; `docs/platform_differences.md`; the Linux gap hunt (the keyboard layouts and
+  the surface fixed, glibc 2.43 found, `linux_check.sh` records the tester's setup). **Resume at
+  15.5**: round 2's archive.
 
 ## 1. Plain-English summary
 
@@ -1444,8 +1451,8 @@ used by the Linux shell only); the Windows launcher's code is the same. Checks: 
 - **Not done:** Resume 5's step 3, the wheel binding page (13.11: no such page exists on any
   system; about 2 sessions). Needs Super's call: build it as its own task, or leave binding to AC's
   launcher / Content Manager / `rustyac_controls.ini` and the known-wheel layouts.
-- **Next:** Super sends `re/scratch/taskP3/l8_dist/rustyAC-test-linux-x64-update2.tar.gz` (8.9 MiB)
-  with 13.11's message; the archive comes back to `ignored/linux_tester/`; the next session reads
+- **Next (replaced by 15.1: round 2 is now one whole file, `rustyAC-test-linux-x64-r2.tar.gz`, with
+  15.1's message; the update file is deleted):** Super sends the round-2 build; the archive comes back to `ignored/linux_tester/`; the next session reads
   `ffb_test.txt` (which way is left on Linux: 12.1's open question), `hand.txt`'s force feedback
   lines and slowest / latest step, and the pedal answer (the G29 layout's hardware check).
 - **Super:** upload `re/scratch/taskP3/l8_dist/linux-inputs.tar.gz` again (`docs/release.md` 3b,
@@ -1733,3 +1740,193 @@ wasm32-wasip1; `run_all.sh --quick`: 268 cases in 14 areas, all identical, 0 err
   does not load); in the browser a big file of a picked zip is held packed and unpacked at once
   (twice a model's size for a moment).
 - **Super:** merge `web`. The web zip gains no new file (only files already in it changed).
+
+## 15. Task P3d: one whole file a round, the differences file, the Linux gap hunt
+
+### 15.1 Round 2 as one whole file (Part 1)
+
+- **The rule** (`prompts/_rules.md`, Super, 2026-11-28): every tester round is one complete file;
+  the tester deletes the old folder, unpacks the new file and runs one command.
+- **`packaging/package_linux.sh`**: a tester's build (`TEST_PACK=`) now needs `TEST_ROUND=<n>`
+  and is always the whole build, named `rustyAC-test-linux-x64-r<n>.tar.gz` (its folder stays
+  `rustyAC-test-linux-x64/`). The release's name and contents are unchanged.
+- **Round 2** (`re/scratch/taskP3d/r2.sh`: the release game and launcher built in WSL from this
+  tree, then the script with the test pack): `re/scratch/taskP3/l8_dist/rustyAC-test-linux-x64-r2.tar.gz`,
+  **609,186,243 bytes (581 MiB)**, sha256 in the `.sha256` beside it: the programs, FMOD's two
+  libraries, `linux_check.sh`, `HOW_TO_RUN.txt`, the licences, `required/` and
+  `rustyAC-test-pack.zip`. It carries this task's fixes (15.3). The 13.11 update file
+  (`rustyAC-test-linux-x64-update2.tar.gz`) is deleted; `r5/update.sh` is no longer used.
+- **The message for Super to send** (with the file):
+
+  > Round 2, about 5 minutes, wheel only. This file replaces everything from round 1.
+  > 1. Delete the old folder: `rm -rf rustyAC-test-linux-x64`
+  > 2. In the folder where you saved the file: `tar -xzf rustyAC-test-linux-x64-r2.tar.gz`
+  > 3. `cd rustyAC-test-linux-x64 && ./linux_check.sh wheel`
+  >
+  > Optional, for the launcher's click sounds: `sudo pacman -S --needed gst-plugins-good`.
+  > Nothing to bind: rustyAC now knows the G29's pedals on Linux. The script first pushes the
+  > wheel left and right (hold it lightly, press Enter, then say which way it went first). Then
+  > the drive: click Drive in AC's menu, drive 30 s or so with the wheel and its pedals (not the
+  > keyboard: only a wheel that drives gets force feedback), close the window with its close
+  > button, and answer the questions. Send back the `rustyac-check-<time>.tar.gz` it makes (it
+  > prints where).
+
+**Proved in WSL** (`re/scratch/taskP3d/e2e_user.sh`, run by `r5/ffdrive.sh` as root with the
+fake G29; results in `re/scratch/taskP3/r5/run/p3d_e2e/`): an empty folder named `r2 Test ü`, `tar
+-xzf` of the r2 file, `cd rustyAC-test-linux-x64`, `./linux_check.sh wheel` under
+`LANG=LC_ALL=de_DE.UTF-8` with WSLg's X keyboard set to German (`setxkbmap de`, back to `us` after),
+the answers piped in: **exit 0**, the archive with its five files. The force test's three forces
+reached the kernel (+6554, -6554, 0, direction 0x4000). `hand.txt` has the known-G29 line, "force
+feedback ON (... event0, opened read-write)", the new setup line (`keyboard: 'qwertzuiop' on the US
+layout's QWERTYUIOP`: the German layout seen live; the display 3072 x 1920 at 59.96 Hz, scale 1;
+lavapipe's driver line; `Bgra8Unorm`) and the end report (exit 0, no hang). `system.txt` has the new
+lines (glibc 2.43, the German locale, the layout, libdecor 0.2.5), and `devices.txt` has the G29's
+kernel entry (`ABS=30027`: X, Y, Z, Rz and the hat; its FF bits). As in 13.11, AC's ESC menu's
+Drive can't be clicked in WSL (WSLg's frames show no GUI), so the car stayed held and the drive
+sent no force ("none while the keyboard or a pad drives"); a drive's force is 13.11's `r5/ffdrive.sh
+after`. A cosmetic line from P3c's script: the drive step's wait loop can grep `hand.txt` before
+the game has opened it (one "No such file" line, harmless).
+
+### 15.2 The differences file (Part 2)
+
+`docs/platform_differences.md`: one row per difference between Windows, Linux, macOS (planned)
+and the browser, with why and the plan; linked from the top of this file and the README's download part.
+Rows: post-processing (YEBIS), Python apps, VR, triple screens, CSP, Steam, TrackIR, wheels and force
+feedback (the known-wheel layouts), the controls window (W6), pads, keyboard layouts, shared memory,
+game files (finding, paths, letter case, Documents), the launcher's browser engine, the click
+sounds (GStreamer), in-game text (DirectWrite vs `ttf.rs`), fonts, the window and full screen,
+the graphics API, sound, the timer, maths, multiplayer, what the build needs of the system (glibc),
+the oracles. Found on the way: **the browser maps keys by place too** (`web/app.js`,
+`VK[event.code]`), the same kind as Linux's keyboard bug below; a row of the file, later.
+
+### 15.3 The gap hunt (Part 3): is the G29 bug rare, or a kind?
+
+**A kind.** The G29's pedals were Logitech's Windows axis order carried into Linux. The same kind
+of Windows assumption was found three more times in the code: **the keyboard** (US key places
+taken for Windows' layout-following virtual keys), **the surface** (the first format and alpha mode
+a driver lists, where Direct3D always had 8-bit, opaque) and **the packaging** (a build linked on
+the newest glibc, as a Windows exe never needs to think about). The first two are fixed; the
+third needs another build base. Every other unknown wheel still gets the same Windows guess (row
+W1), which is the G29 bug waiting for the next brand.
+
+**Fixed in this task** (`crates/rustyac-game/src/window_sdl.rs`, Linux only):
+- **Keyboard layouts:** a key's virtual key was made from SDL's scancode (its place on a US
+  keyboard), so on a German keyboard the key labelled Z sent VK_Y, and on a French one A / Q, Z / W
+  and M were all moved (AC's bindings and shortcuts with them). Windows names letters by the
+  layout. Now letters, and `,` `.` `-` `+` (Microsoft documents these four as named by character
+  on every layout), come from the layout's unmodified character
+  (`SDL_GetKeyFromScancode(..., SDL_KMOD_NONE, false)`, without SDL's keycode options, which would
+  give a Cyrillic layout Latin letters and a French number row digits, unlike Windows); everything
+  else stays by place, as Windows does. Unit test `window::tests::scancodes_give_windows_virtual_keys`
+  (US, German, French, Russian cases). Marked `shortcut:`: other punctuation that a layout moves
+  (Dvorak, the German `#`) keeps the US place's code.
+- **The surface:** an 8-bit format first (`Bgra8Unorm` / `Rgba8Unorm`, as Direct3D's
+  R8G8B8A8_UNORM), not the first non-sRGB one (a driver that lists `Rgb10a2Unorm` first would round
+  the picture differently); and **opaque alpha** when the surface allows it, not the first mode
+  listed: the present blit writes AC's own alpha, which a Wayland compositor would blend with the
+  desktop behind a premultiplied window.
+- **A setup line at start** (`window:` is followed by `displays: ...`): each display's mode, refresh
+  rate and scale, which one has the window, the window's scale and pixel density, the letters the
+  layout puts on the US QWERTYUIOP keys, and (in the `window:` line) the GPU driver and its
+  version. SDL's view, so it is the same on X11, Wayland, KDE, GNOME and gamescope.
+
+**`linux_check.sh` now records** glibc, the locale, the keyboard layout (`localectl`, KDE's
+`kxkbrc`, GNOME's input sources), the session (Wayland / X11 display, gamescope), GNOME's scaling
+and KDE's outputs and scale, `libdecor` and `glibc` / `libc6` among the packages, "THIS BUILD NEEDS
+A NEWER GLIBC" when the programs can't start, and the kernel's entry of each joystick (id, name,
+drivers, axes and force-effect bits from `/proc/bus/input/devices`). **It asks** (both modes, after
+the drive): did the window have a title bar you could move it by, was the picture sharp, more than
+one monitor, and if so did the game open on the one you wanted.
+
+**The table.** "WSL" means checked here in this task; results below.
+
+| # | Assumption | Where in the code | Risk (who hits it) | How to check | Fix |
+|---|---|---|---|---|---|
+| K1 | Letters by US key place = Windows' virtual keys | `window_sdl.rs` `virtual_key` | every German / French / other non-US player: bindings and shortcuts on the moved letters | unit test; WSL `setxkbmap de` drive | **fixed** |
+| K2 | Other punctuation by US place | the same | players who bind `#`, `ß`, umlauts, Dvorak users | tester | later (`shortcut:`) |
+| K3 | Dead keys | `window_sdl.rs` (`KeyDown` by place, text by `TextInput`) | typing in AC's text boxes (chat, names) with `^` / `´` | tester | later; driving keys are unaffected |
+| K4 | No IME in the game's window | `video.text_input().start` is always on | a CJK IME (ibus / fcitx) may take letter keys | tester with an IME | later |
+| K5 | The launcher page's IME | WebKitGTK's GTK input method | typing a driver name with an IME | tester | later (WebKit's own) |
+| K6 | The browser's keys by place | `web/app.js` `VK[event.code]` | browser players with a non-US layout | a browser with a German layout | later, small |
+| L1 | Numbers through the C locale (decimal comma) | none in the game: Rust's formatting and parsing ignore the C locale, nothing calls `setlocale`; LuaJIT and Embree are Windows x64 only; FMOD reads binary banks | a German or French locale | **WSL under `de_DE.UTF-8`**: clippy, tests, builds, the e2e drive | none needed |
+| L2 | GTK sets the C locale in the launcher | `gtk_init` (wry) | the same | the launcher writes its inis in Rust; the theme uses `toFixed` / `parseFloat` (locale-free) and `toLocaleDateString` with its own language, as on Windows; launcher tests under `de_DE` | none needed |
+| L3 | Shell scripts' numbers | `linux_check.sh` | bash's `printf '%.1f' 1.5` fails under `de_DE` ("invalid number", seen in WSL) | the script uses only `%s` | none; keep it so |
+| D1 | No high-density window | `Window::create` (no `SDL_WINDOW_HIGH_PIXEL_DENSITY`) | fractional / 200 % scaling on Wayland: the compositor scales a logical-size picture (blurry); the mouse stays right | setup line's scale + "sharp?" | later, small (the flag and the mouse in pixels) |
+| D2 | Full screen on the primary screen | SDL's default position | more than one monitor | setup line marks the window's display + question | later |
+| D3 | Full screen mode | SDL's desktop full screen = Windows' borderless window | none | code | none needed |
+| D4 | 60 Hz | `PresentMode::Fifo`, physics paced on its own | none seen: round 1 had 119.6 FPS | round 1 | none needed |
+| G1 | The surface's first listed format | `window_sdl.rs` `surface` | drivers that list 10-bit first | code | **fixed** (8-bit first) |
+| G2 | The surface's first listed alpha mode | the same | a premultiplied first mode on Wayland: a see-through window | code | **fixed** (opaque) |
+| G3 | Vulkan with the features kgl asks | `surface` (`adapter.limits()`, `wanted_features`) | NVIDIA's own driver, Intel, older AMD (GCN on RADV) | tester (setup line: driver) | later; GL fallback is 11.3's 0.5 session |
+| S1 | Server-side title bars | SDL (libdecor loaded at run time) | GNOME on Wayland without libdecor: no title bar in windowed mode | `libdecor` recorded + question | later (name it in `HOW_TO_RUN.txt` once a tester shows it) |
+| S2 | A normal desktop | SDL | Steam Deck / gamescope, tiling window managers | session recorded | tester |
+| S3 | XWayland exists | SDL picks Wayland when X11 is missing; GTK too | Wayland-only systems | 11.5 ran the game on `SDL_VIDEO_DRIVER=wayland` | tester for the launcher |
+| P1 | Xbox-shaped pads | `input/xinput_sdl.rs` (SDL's buttons by place) | PlayStation, Switch Pro, 8BitDo: sane (south = A); the Switch Pro's labels are the other way round and its triggers are buttons (throttle all or nothing) | tester (devices list) | none needed; Windows sees none of these without Steam Input |
+| P2 | SDL can read the pad | SDL's HIDAPI needs `hidraw` (udev rules from `steam-devices`), else evdev with SDL's mapping list | distros without those rules | tester | later |
+| W1 | Wheels other than the five lg4ff ones laid out as on Windows | `input/wheel.rs` (no bindings: "wheel = X, throttle = Y, brake = Rz") | Thrustmaster (hid-tmff2), Fanatec (hid-fanatecff), Moza / Simagic (hid-pidff), G920 / G923 (hid-logitech-hidpp): likely the G29's bug again | tester: the kernel's joystick entry is now recorded; which axis is which pedal needs the wheel | later, per wheel (a `known_wheel` row each, small) |
+| W2 | Lock and range | `known_wheel` 900 degrees for lg4ff; other wheels AC's default; the kernel's range is never read or set | wheels set to another range in their driver | tester | later |
+| A1 | PulseAudio or ALSA | FMOD 2.03 picks its output; rustyAC does not log which | ALSA-only systems, plain PulseAudio | `pactl info` recorded + "heard the engine?" | later, small (log FMOD's output) |
+| A2 | The output device stays | FMOD's stream on the default device | changing the default device while driving | tester | later |
+| F1 | Documents beside the library | `install.rs`: `compatdata/244210/.../steamuser/Documents` next to AC's library | a prefix elsewhere (`STEAM_COMPAT_DATA_PATH`, a non-Steam Proton) | tester | later |
+| F2 | Steam's folders | `install.rs`: native, `~/.steam/steam`, Flatpak | Snap's Steam, custom roots | tester | later (the chooser covers it) |
+| F3 | Case-insensitive files | `vfs::on_disk` | ext4, and NTFS through ntfs3 / ntfs-3g (case-sensitive lookups too) | 13.3's proof | none needed |
+| F4 | ASCII paths | Rust paths are bytes; `net::uri_path` percent-encodes every other byte | spaces, umlauts | **WSL: the e2e ran in a folder named `r2 Test ü`** | none needed; a non-ASCII user name: tester |
+| B1 | The system's glibc is as new as the build's | the build | **the WSL-built tester files need glibc 2.43** (2.38's `__isoc23_*` and `strlcpy` from SDL built with GCC's C23 default; 2.43's `atan2f`, `acosf`, `asinf`, `sinhf`, `coshf`, `log10f`); the launcher 2.39. Ubuntu 24.04 (2.39), Debian 12 (2.36) can't start it | **WSL: `objdump -T`** (`re/scratch/taskP3d/libs.txt`) | later, small: build tester files on an older base (CI's `ubuntu-24.04`, or an Ubuntu 24.04 WSL distro); `linux_check.sh` now says so |
+| B2 | The libraries | the launcher needs webkit2gtk-4.1, GTK 3, libsoup 3, JavaScriptCore; the game only libc, libm, libgcc_s, the rest loaded when there (X11, Wayland, libdecor, Vulkan, PulseAudio, ALSA, udev, D-Bus) | missing packages | **WSL: `readelf -d`, `strings`** + `ldd` in `linux_check.sh` | none needed |
+
+None of the physics or the AI reaches glibc's float maths: they go through `rustyac_math::pure`;
+the `std` functions `pure` keeps (`log10f`, f64 `cos` / `asin` / `acos` / `tan`) are listed in its
+code with their readers (a rounded wheel speed, the AI line's start-up), so a newer glibc changes
+no proved bit.
+
+**Tester coverage we still want** (for Super's Discord):
+- a German keyboard (the round-2 tester) and a **French AZERTY** one;
+- **Ubuntu 24.04 / Debian 12 / Mint** (after B1's build on an older base), **Fedora**;
+- **GNOME on Wayland** (title bars, scaling), **a tiling window manager** (Sway, Hyprland, i3);
+- **NVIDIA's own driver**, an **Intel** GPU, an **older AMD** card (Polaris / Vega);
+- **HiDPI with fractional scaling** (125 %, 150 %) and **two or more monitors**, a 144 Hz+ screen;
+- the **Steam Deck** (gamescope, SteamOS; after B1);
+- wheels: **Thrustmaster** (T300 / T150 / TMX), **Fanatec**, **Moza / Simagic**, **Logitech G920 /
+  G923**, a **G25 / G27 / Driving Force GT** (the known layouts);
+- pads: **DualShock 4 / DualSense**, **Switch Pro**, **8BitDo**;
+- audio: **plain PulseAudio** (no PipeWire), **ALSA only**;
+- installs: **Flatpak Steam**, AC in a Steam library on a second (NTFS) drive, a **non-ASCII user
+  name**.
+
+### 15.4 Checks run for P3d
+
+- **Linux** (WSL, `re/scratch/taskP3d/lin.sh`, everything under `LANG=LC_ALL=de_DE.UTF-8`):
+  clippy `-D warnings --all-targets` on `rustyac-game --features wgpu` and on `rustyac-launcher`:
+  clean; the input tests: 35 pass; `window::tests::scancodes_give_windows_virtual_keys`: passes;
+  `cargo test -p rustyac-content -p rustyac-launcher`: 29 pass, 0 failed; the release game and
+  launcher built. glibc and the libraries: `re/scratch/taskP3d/libs.sh` (`libs.txt`).
+- **Windows:** clippy `-D warnings --all-targets -p rustyac-game`: clean. **Windows unchanged:**
+  `window_sdl.rs` is compiled only for `all(target_os = "linux", feature = "wgpu")` (`lib.rs`), so
+  neither the Windows exe nor the wasm builds read it. Shown with cargo's own fingerprint
+  (`re/scratch/taskP3d/fresh_win.txt`): after `touch window_sdl.rs`, Windows' clippy says `Fresh
+  rustyac-game`; after `touch window.rs` (the control) it says `Dirty ... window.rs has changed`.
+  The other changed files are packaging scripts and docs (`areas.map`: none).
+- **Skipped:** the quick lanes `areas.map` gives `window_sdl.rs` (fresh, csp, sound, replays,
+  browser, ai_page, launcher, dumps: about an hour), because the map goes by folder and this file
+  can't reach any of those builds (shown above; rule 21). No wasm clippy, for the same reason.
+
+### 15.5 Resume here (P3d)
+
+- **Done:** Part 1 (15.1: `package_linux.sh` builds the whole file per round, round 2 built and
+  proved in WSL, the update file deleted), Part 2 (15.2: `docs/platform_differences.md`), Part 3
+  (15.3: the gap table, the keyboard and surface fixes, `linux_check.sh`'s records and questions,
+  the coverage list). Committed on `web`.
+- **Next:** Super sends `re/scratch/taskP3/l8_dist/rustyAC-test-linux-x64-r2.tar.gz` with 15.1's
+  message; the archive comes back to `ignored/linux_tester/`; the next session reads `ffb_test.txt`
+  (left first?), `hand.txt`'s force feedback lines and slowest / latest step, the pedal answer, and
+  the new facts (the setup line should say `qwertzuiop` on the German tester's keyboard; the title
+  bar, sharpness and monitor answers).
+- **Later, sized in 15.3:** B1 (tester files on an older glibc base, small: before any tester not
+  on a rolling distro), W6 (the controls window, about 2), W1 (known wheels as testers report
+  them), K6 (the browser's keys by layout, small), D1 (a high-density window, small), A1 (log
+  FMOD's output, small).
+- **Super:** disk is 16 GB free (19 GB at the start); `archive_kept.sh --move` could not reach
+  10.0.0.140 (ssh timed out at its first step, nothing moved or deleted; 6.9 GB of old kept
+  recordings wait). Build folders to decide on: `rustyAC-web/target` 31 GB,
+  `re/scratch/taskP2/target-linux` 19 GB, `rustyAC/target` 15 GB. The round-1 file
+  `l8_dist/rustyAC-test-linux-x64.tar.gz` (581 MiB) is superseded by r2 and can go when you like.
