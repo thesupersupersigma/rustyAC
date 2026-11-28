@@ -85,10 +85,12 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 1 s1. row 1 keys | csp_oracle kind `K` logs the ini names: 137 tyre keys (21 LUTs) in a second loader +0x8c0e40; rows 1-2 about 3-3.5 sessions, not 1-2; stopped before a port (rule 32, disk under 18 GB) |
 
-**Resume here:** C5l part 1 (survey) done; part 2 not started: the record path is about 10-14
-sessions, not 2-4 (lead chat's choice: go on with rows 1-2 of [C5l](#c5l-csps-extended-tyre-contact),
-the load object and per-step stiffness, or re-plan). Phase 2's Lua host is still open
+**Resume here:** C5l Resume 1 session 1 mapped row 1's keys and stopped before a port. Rows 1-2
+are about 3-3.5 sessions and the path about 12-16 (see "Resume here (C5l)" in
+[C5l](#c5l-csps-extended-tyre-contact)). Disk is under 18 GB and the archive PC was not reachable.
+Phase 2's Lua host is still open
 ([C5k](#c5k-the-cars-csp-record)).
 
 ## The core in one paragraph
@@ -1827,8 +1829,8 @@ process (never break it).
 **Result.** Record off: 22 functions per step (the C5j stock-car set: acs's Tyre::step runs, CSP's
 hooks +0x6a70c0 / +0x6a8410 forward to acs). Record on: 60. `car.ini [HEADER] VERSION=extended-2`
 makes +0xf2f660 return the car's extension; the tyre step then reads its "extended physics" object
-(extension+0x210, made at load by +0x8bc070 from `tyres.ini` and `suspensions.ini` FRONT/REAR; the
-BDC cars have no extension sections in `tyres.ini`, so CSP's defaults drive it) and runs its own
+(extension+0x210, made at load by +0x8bc070 from extra keys in the normal `tyres.ini` compound
+sections and `suspensions.ini` FRONT/REAR; see the key survey below) and runs its own
 branch (0x56d8 bytes of the step). All ten `bdc_streetspec_*_v4` cars take the same path (same 59-60
 functions, same per-ray counts; only generic helpers' counts differ). The 9 extended cars with a car
 script were not surveyed (their record holds the car on the script: phase 2).
@@ -1856,4 +1858,30 @@ settled.
 **Estimate.** About 10-14 sessions for the whole path (rows 1-11), against 2-4 in the task. The
 first proven piece would be rows 1-2 (the load object and the per-step stiffness), 1-2 sessions.
 
-**Resume here (C5l):** see the table at the top.
+**Row 1 key survey (Resume 1, session 1).** Row 1 is two loaders, not one. +0x8bc070 (0x4dcc)
+makes the 0x22a8-byte object (defaults from +0x8bafe0) and reads about 30 keys itself (16 section
+lookups; float, int, bool and double getters; 13 LUT/vector blocks), for example +0x7ac (a REAR key,
+default +inf), +0x234 (default 0.25), +0x230 (default 0, clamped to [0, 1]), +0x738 (default 0.75),
++0x74c (int, default -1: 3 or 0 by a global), +0x750 (int, default 6), +0x754 (60.0), +0x758 (1.3).
+It then calls +0x8c0e40 (0x773c, 5696 instructions, 163 float getters, about 200 key-name decoders)
+once per compound, FRONT and REAR, into 1528-byte entries (count at +0x240). csp_oracle break kind
+`K` logs the MSVC string in rdx; on the section lookup +0x2c5af0 and the key lookup +0x2c5f20 with
+`CSP_ORACLE_BREAK_SETUP=1` it gives every name in read order. BDC S14, load: 1170 key lookups, 137
+keys (21 of them `_CURVE`/`_MAP` LUTs) over sections FRONT, FRONT_1-3, REAR, REAR_1-3 and HEADER. The keys
+sit in the normal compound sections. Examples: `GRIP_MULT`, `FLEX_GAIN`, `LOAD_SENS_MULT_X/Y`,
+`RELAXATION_LENGTH*`, `DROPOFF_FACTOR_*`, `COMBINED_FACTOR_*`, `HYST_*`, `RADIUS_ANGULAR_K*`,
+`SLIP_CS_FACTOR_0..3`, `SIDEWALL_*`, `PRESSURE_*`, `SLIP_CURVE_X/Y_MAP`, `CAMBER_LOAD_*`,
+`FRICTION_LIMIT_LOAD(_CURVE)`, `CX_MULT(_CURVE)`, `RATE_TEMP(_CURVE)`, `FREQUENCY_*`. The log does
+not show which keys are present (BDC's data is in data.acd). Every installed car ships data.acd only
+(no unpacked data/ folder), so naming a car with its own values for these keys needs an acd read.
+
+**Re-estimate (rule 32).** Row 1 = top loader (0.5 session) + per-compound loader (137 keys × up to
+8 sections, 21 LUTs, derived values: 1.5-2) + object-dump proof tooling (0x22a8 object + 1528-byte
+entries: 0.5) = 2.5-3 sessions; row 2 adds 0.5. Rows 1-2 are about 3-3.5 sessions (task: 1-2), and
+the whole path is about 12-16 (task: 10-14). Session 1 stopped before a port. Disk was also under
+18 GB (17,379 MB free) after `archive_kept.sh --move` failed (ssh to the archive PC timed out).
+
+**Resume here (C5l):** row 1, +0x8bc070's own keys first. Map each key's store and default
+(decompile + kind `K` order), port them into `csp::` on `Reader`, then add a dump of extension+0x210
+at load to csp_oracle and compare it field by field (bits) on BDC S14. After that, +0x8c0e40 the same
+way, then row 2. Sessions left: about 12-16 (rows 1-2 about 3-3.5 of them).
