@@ -22,7 +22,8 @@ pub fn frame_done(args: &Args, name: &str, side: &str, frame: usize, log: &[u8],
     Ok(())
 }
 
-/// `gui-run --side ac|port --gui <sequence>`: one side, its findings written to files.
+/// `gui-run --side ac|port --gui <sequence>`: one side, its findings written to files, on a root
+/// `gui` prepared (both sides only read it, as they run at once).
 pub fn run_side(args: &Args) -> Result<(), String> {
     let name = args.gui.as_ref().ok_or("gui-run --side ac|port --gui <sequence>")?;
     let sequence = crate::gui_seq::sequence(name)?;
@@ -80,6 +81,8 @@ pub fn compare(args: &Args) -> Result<(), String> {
         crate::gui_seq_tele::prepare_root(args, name)?;
         crate::gui_seq_console::prepare_root(args, name);
         crate::gui_py::prepare_root(args, name)?;
+        // here, not in the ac child: it rewrote system/cfg while the port child read it
+        crate::gui_ac::prepare_root(args, &sequence)?;
     }
     run_sides(args, name, &args.dump)?;
     let read = |side: &str, kind: &str| {

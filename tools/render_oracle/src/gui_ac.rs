@@ -524,7 +524,6 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> Result<(), String>
 }
 
 pub fn run(args: &Args, sequence: &Sequence, name: &str) -> Result<Outcome, String> {
-    prepare_root(args, sequence)?;
     std::env::set_current_dir(&args.root).map_err(|e| format!("{}: {e}", args.root.display()))?;
     let game = Game::start(args)?;
     let mut outcome = Outcome::default();
