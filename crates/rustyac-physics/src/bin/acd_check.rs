@@ -17,10 +17,13 @@
 //! `--pressures`: one line per built car, `PRESSURES <data folder>` and each tyre's static and
 //! dynamic pressure bits as the car is built (the csp proof area holds them against CSP's build).
 //!
+//! `--keys <list>`: for each `VERSION=extended-*` car, which keys of `<list>` (file, section, key per
+//! line; FRONT/REAR mean every tyres.ini compound) it sets, names only (Task C5l).
+//!
 //! `--strut`: only list the cars with a strut suspension (`STRUT <car> FRONT REAR`), which CSP mode
 //! cannot build yet (Task C5i-b).
 //!
-//!     acd_check [--cardata <folder>] [--steps N] [--only <car>] [--verbose] [--refused] [--csp] [--pressures] [--strut]
+//!     acd_check [--cardata <folder>] [--steps N] [--only <car>] [--verbose] [--refused] [--csp] [--pressures] [--strut] [--keys <list>]
 
 use std::path::{Path, PathBuf};
 
@@ -96,6 +99,52 @@ fn main() {
                 }
                 Err(message) => println!("UNREAD {name} {message}"),
             }
+        }
+        return;
+    }
+    if let Some(list) = value("--keys") {
+        // CSP's extended loaders (Task C5l): which listed keys each `VERSION=extended-*` car sets.
+        // Names only, never values (the data is decrypted in memory, rule 5).
+        let list = std::fs::read_to_string(&list).unwrap_or_else(|e| panic!("{list}: {e}"));
+        let keys: Vec<Vec<&str>> = list.lines().map(|l| l.split('\t').collect()).filter(|k: &Vec<&str>| k.len() == 3).collect();
+        for name in &names {
+            let data = cars_folder.join(name).join("data");
+            let Ok(car) = rustyac_physics::data::ini::IniReader::load(&data.join("car.ini")) else { continue };
+            let version = car.get_string("HEADER", "VERSION");
+            if !version.starts_with("extended") {
+                continue;
+            }
+            let lua = Acd::open(&cars_folder.join(name).join("data.acd")).map(|a| a.names().filter(|n| n.ends_with(".lua")).count()).unwrap_or(0);
+            let mut files = std::collections::HashMap::new();
+            for file in ["tyres.ini", "suspensions.ini", "car.ini"] {
+                if let Ok(ini) = rustyac_physics::data::ini::IniReader::load(&data.join(file)) {
+                    files.insert(file, ini);
+                }
+            }
+            // FRONT / REAR stand for every compound section (FRONT, FRONT_1, ...) of tyres.ini
+            let sections = |ini: &rustyac_physics::data::ini::IniReader, file: &str, base: &str| -> Vec<String> {
+                let numbered = |s: &str| s.strip_prefix(base).is_some_and(|r| r.is_empty() || r.strip_prefix('_').is_some_and(|n| n.parse::<u32>().is_ok()));
+                if file == "tyres.ini" && (base == "FRONT" || base == "REAR") { ini.sections().filter(|s| numbered(s)).map(str::to_string).collect() } else { vec![base.to_string()] }
+            };
+            let mut set = Vec::new();
+            let mut listed = std::collections::HashSet::new();
+            for k in &keys {
+                listed.insert((k[0], k[2]));
+                let Some(ini) = files.get(k[0]) else { continue };
+                let hits = sections(ini, k[0], k[1]).iter().filter(|s| ini.has_key(s, k[2])).count();
+                if hits > 0 {
+                    set.push(format!("{}:{}.{}x{hits}", k[0], k[1], k[2]));
+                }
+            }
+            let tyres = files.get("tyres.ini");
+            let compounds = tyres.map_or(0, |t| sections(t, "tyres.ini", "FRONT").len());
+            let extra: Vec<&str> = tyres.map(|t| t.sections().filter(|s| ["THERMAL_MODEL", "_EXTENSION", "ADDITIONAL1", "__DEBUG"].iter().any(|x| s.starts_with(x))).collect()).unwrap_or_default();
+            // keys in the compound sections the loaders' list does not name (Vanilla's own keys among them)
+            let mut other: Vec<&str> = tyres.map(|t| t.sections().filter(|s| sections(t, "tyres.ini", "FRONT").iter().chain(&sections(t, "tyres.ini", "REAR")).any(|c| c == s)).flat_map(|s| t.keys(s)).filter(|k| !listed.contains(&("tyres.ini", k))).collect()).unwrap_or_default();
+            other.sort();
+            other.dedup();
+            println!("KEYS {name} {version} lua={lua} compounds={compounds} extra_sections=[{}] set={} [{}]", extra.join(","), set.len(), set.join(" "));
+            println!("OTHER {name} [{}]", other.join(" "));
         }
         return;
     }
