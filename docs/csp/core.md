@@ -85,11 +85,12 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 2 s1. key survey, dump | acd_check --keys: BDC sets only Vanilla keys (CSP keys all default), VRC alpha 2026 sets 88 (second car); CSP_ORACLE_EXT dump; LUTs already ported; extra-tyre generation is new row-1 scope; no port yet |
 | C5l Resume 1 s1. row 1 keys | csp_oracle kind `K` logs the ini names: 137 tyre keys (21 LUTs) in a second loader +0x8c0e40; rows 1-2 about 3-3.5 sessions, not 1-2; stopped before a port (rule 32, disk under 18 GB) |
 
-**Resume here:** C5l Resume 1 session 1 mapped row 1's keys and stopped before a port. Rows 1-2
-are about 3-3.5 sessions and the path about 12-16 (see "Resume here (C5l)" in
-[C5l](#c5l-csps-extended-tyre-contact)). Disk is under 18 GB and the archive PC was not reachable.
+**Resume here:** C5l Resume 2 session 1 surveyed which keys each car sets and added an object
+dump, but ported nothing yet. Rows 1-2 are about 4-5 sessions and the path about 13-17 (see
+"Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 Phase 2's Lua host is still open
 ([C5k](#c5k-the-cars-csp-record)).
 
@@ -1881,7 +1882,46 @@ entries: 0.5) = 2.5-3 sessions; row 2 adds 0.5. Rows 1-2 are about 3-3.5 session
 the whole path is about 12-16 (task: 10-14). Session 1 stopped before a port. Disk was also under
 18 GB (17,379 MB free) after `archive_kept.sh --move` failed (ssh to the archive PC timed out).
 
-**Resume here (C5l):** row 1, +0x8bc070's own keys first. Map each key's store and default
-(decompile + kind `K` order), port them into `csp::` on `Reader`, then add a dump of extension+0x210
-at load to csp_oracle and compare it field by field (bits) on BDC S14. After that, +0x8c0e40 the same
-way, then row 2. Sessions left: about 12-16 (rows 1-2 about 3-3.5 of them).
+**Resume 2, session 1 (no port yet).**
+- **Which keys each car sets.** `acd_check --keys <list>` reads tyres.ini, suspensions.ini and
+  car.ini from data.acd in memory and prints key names and counts only. It ran over the 19 extended
+  cars. All ten BDC cars set the same 27 listed keys, and every one of them is a Vanilla key (NAME,
+  RADIUS, RATE, PRESSURE_IDEAL, FLEX_GAIN, CX_MULT, ...). So **every CSP extension key is at its
+  default on BDC**, and an object proof on BDC alone only proves the defaults.
+  - Script cars set more keys: pxw_sl_v4 38; the RSS cars and VRC lithium 48; VRC beta 2024 78,
+    alpha 2025 84, alpha 2026 88. Together they set 88 of the 137 keys.
+  - RSS and VRC also have the sections `_EXTENSION`, `ADDITIONAL1` and `THERMAL_MODEL` that BDC
+    lacks, plus compound keys missing from BDC's logged list (`COMBINED_FACTOR`, `DX_CURVE`,
+    `DY_CURVE`, `DCAMBER_LUT(_SMOOTH)`, `CAMBER_SPRING_MULT`). These are the "+30": BDC never reads
+    them, because a missing section skips its key lookups.
+  - urd_darche_992_23's tyres.ini is encrypted, so it was not read.
+  - **Second proof car: `vrc_formula_alpha_2026_csp`.**
+- **Curves.** CSP's LUT getter is +0x158b330. A value starting with `(` is an inline LUT; anything
+  else is a file found by +0x1587610 and parsed by +0x14a1b30. These are CSP's own LUT functions,
+  not acs's `Curve`, and they are already ported in `csp::lua_natives` (`parse_lut`, `lut_value`,
+  the .lut parse). Row 1 reuses them; only the file locate +0x1587610 is new.
+- **Dump.** `CSP_ORACLE_EXT=<file>` (csp_oracle) writes the 0x22a8 object, then the 0x5f8-byte
+  compound entries. BDC S14 has 4 entries; VRC alpha 2026 has 7.
+- **New scope.** BDC's tyres.ini has 3 compounds, but CSP holds 4 entries. Before +0x8bc070 reads
+  any key, CSP's tyres.ini open (+0x1507a10) runs extra-tyre generation (+0x90c6c0, +0x914710,
+  `_VIRTUAL_ORIGIN` sections, off with `[_EXTENSION] GENERATE_EXTRA_TYRES=0`). `tyres_as_read` in
+  lua_natives already refuses it. It must be ported before the entry count can match, so it becomes
+  part of row 1.
+- **Map so far (+0x8bc070).** RIM_RATE front and rear (default +inf) go to +0x7ac. RADIUS ×4 builds
+  +0x460 and +0x470. 13 vector blocks (+0x158, +0x4a0, ...), the per-wheel vectors at +0x168/+0x1c8
+  and +0x7d8/+0x7f0, and bools +0x228..+0x22d all come from `_EXTENSION`. +0x234 = 0.25, from the
+  same section. The key strings are XOR-obfuscated in the decompile, so their names have to come
+  from kind `K` on a car that has `_EXTENSION`.
+- **Open.** The kind `K` survey on VRC alpha 2026 crashes. With BRK `0x2c5af0K,0x2c5f20K` or
+  `0x2c5f20K` it hits an access violation in `Tyre::reset` under `Car::forcePosition`, after load;
+  without breaks the car loads. It looks like stack exhaustion in the break handler (the faulting
+  address sits just past rbx). BDC works.
+
+**Re-estimate.** Extra-tyre generation adds about 1-1.5 sessions to row 1. Rows 1-2 are now about
+4-5 sessions, and the whole path about 13-17 sessions.
+
+**Resume here (C5l):** fix the kind `K` crash on VRC alpha 2026 so the `_EXTENSION`/`ADDITIONAL1`
+key names come out in read order. Then port +0x8bc070's stores into `csp::` (on `Reader`) and
+compare them with `CSP_ORACLE_EXT` bits on BDC S14 and VRC alpha 2026. Then extra-tyre generation
+(+0x90c6c0, +0x914710), then +0x8c0e40, then row 2. Sessions left: about 13-17 (rows 1-2 about
+4-5 of them).
