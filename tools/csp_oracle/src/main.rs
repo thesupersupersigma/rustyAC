@@ -1753,6 +1753,19 @@ unsafe fn build_car(acs: &Acs, engine: *mut u8, car_name: &str, csp: Option<usiz
     init_mesh(car, mesh, &matrix);
     println!("collider mesh set");
     if let Some(dll) = csp {
+        // Task C5l row 1: CSP_ORACLE_EXT=<file> writes the extended physics object (extension+0x210, made
+        // by +0x8bc070: 0x22a8 bytes) and then its compound entries (vector +0x8/+0x10, 0x5f8 each, from
+        // +0x8c0e40), raw; numbers stay in the file (rule 5)
+        if let Some(path) = std::env::var_os("CSP_ORACLE_EXT") {
+            let ext = read::<usize>(read::<usize>(dll + 0x281_7d90) + 0xe0);
+            let obj = if ext == 0 { 0 } else { read::<usize>(ext + 0x210) };
+            assert!(obj != 0, "CSP_ORACLE_EXT: the car has no extended physics object");
+            let (begin, end) = (read::<usize>(obj + 0x8), read::<usize>(obj + 0x10));
+            let mut bytes = std::slice::from_raw_parts(obj as *const u8, 0x22a8).to_vec();
+            bytes.extend_from_slice(std::slice::from_raw_parts(begin as *const u8, end - begin));
+            std::fs::write(&path, &bytes).expect("CSP_ORACLE_EXT can be written");
+            println!("extended physics object: {} compound entries written", (end - begin) / 0x5f8);
+        }
         *((dll + 0x26b_ad10) as *mut u8) = 0;
         finish_car(dll, car, guid as usize);
     }
