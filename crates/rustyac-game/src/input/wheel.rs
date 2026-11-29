@@ -413,6 +413,61 @@ impl DiCarControl {
     }
 }
 
+/// DirectInput's axis slots by name, as `AXLE` numbers them.
+const AXIS_NAMES: [&str; 8] = ["X", "Y", "Z", "Rx", "Ry", "Rz", "slider 0", "slider 1"];
+
+/// A wheel whose axes are known on Linux, for a wheel that has no bindings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KnownWheel {
+    pub name: &'static str,
+    /// `AXLE` slots (the steering is X); -1: none.
+    pub gas: i32,
+    pub brake: i32,
+    pub clutch: i32,
+    /// Degrees from lock to lock, as `[STEER] LOCK`.
+    pub lock: f32,
+    pub source: &'static str,
+}
+
+/// The layout of a Logitech wheel that Linux's `hid-logitech` driver (lg4ff) reads in its native
+/// mode, by product GUID.
+#[cfg(not(windows))]
+pub fn known_wheel(pguid: &str) -> Option<KnownWheel> {
+    // SDL 3.4.20's HIDAPI copy of lg4ff (`SDL_hidapi_lg4ff.c`, "by Michal Malý, Simon Wood",
+    // from hid-lg4ff.c) numbers each wheel's report bytes as the kernel's evdev order does; with
+    // the pedals' bytes in the report as throttle, brake, clutch that is: G25 / G27 / G29
+    // throttle Z, brake Rz, clutch Y; Driving Force GT and Pro throttle Y, brake Rz.
+    // shortcut: which byte is which pedal is the kernel's lg4ff (combined pedals = throttle minus
+    // brake) and hid-lg.c (the Pro: "throttle (Y) and brake (RZ)") as remembered, not re-read
+    // (no network here); a tester's G29 confirms it (docs/platforms.md 13.11, round 2)
+    // Lock: 900 degrees, lg4ff's range at start (SDL's SDL_HIDAPI_LG4FF_RANGE default).
+    const LG4FF: &str = "Linux's hid-logitech lg4ff layout";
+    let (name, gas, brake, clutch) = match pguid {
+        "C24F046D-0000-0000-0000-504944564944" => ("Logitech G29", 2, 5, 1),
+        "C29B046D-0000-0000-0000-504944564944" => ("Logitech G27", 2, 5, 1),
+        "C299046D-0000-0000-0000-504944564944" => ("Logitech G25", 2, 5, 1),
+        "C29A046D-0000-0000-0000-504944564944" => ("Logitech Driving Force GT", 1, 5, -1),
+        "C298046D-0000-0000-0000-504944564944" => ("Logitech Driving Force Pro", 1, 5, -1),
+        _ => return None,
+    };
+    Some(KnownWheel { name, gas, brake, clutch, lock: 900.0, source: LG4FF })
+}
+
+/// Force feedback as it went, for the log and the end report.
+#[derive(Clone, Debug, Default)]
+struct FfStats {
+    updates: u64,
+    /// The largest magnitude sent (DirectInput's ten-thousandths of the wheel's strength).
+    largest: i32,
+    errors: u64,
+    first_error: Option<String>,
+    /// The one-time lines already printed (bits of `FF_SAID_*`).
+    said: u8,
+}
+
+const FF_SAID_IDLE: u8 = 1;
+const FF_SAID_GAIN: u8 = 2;
+
 /// The DirectInput devices with AC's wheel class on top.
 pub struct WheelDevice {
     pub di: DirectInput,
@@ -425,6 +480,7 @@ pub struct WheelDevice {
     last_axes: [f32; 3],
     moved: bool,
     force_on: bool,
+    ff_stats: FfStats,
 }
 
 // SAFETY: the DirectInput objects are created, used and dropped on the physics thread only;
@@ -452,33 +508,61 @@ impl WheelDevice {
             // the bindings do not name a device that is there (and is not an Xbox pad)
             control.steer = Axis::NONE;
             if let Some(wheel) = di.devices.iter().find(|d| d.is_wheel && !d.is_xinput) {
-                // a guess at a wheel nobody has bound: wheel on X, throttle on Y, brake on Rz
-                // (the commonest layout), pedals pressed = -1
                 let joy = wheel.index as i32;
-                control.steer = Axis { joy, index: 0, ..Axis::NONE };
-                control.gas = Axis { joy, index: 1, minv: 1.0, maxv: -1.0, has_moved: false };
-                control.brake = Axis { joy, index: 5, minv: 1.0, maxv: -1.0, has_moved: false };
                 control.clutch = Axis::NONE;
                 control.hand_brake_axis = Axis::NONE;
+                // pedals pressed = -1
+                let pedal = |index: i32| Axis { joy, index, minv: 1.0, maxv: -1.0, has_moved: false };
+                // (Windows: Logitech's own driver gives other axes; AC's presets put a G29's
+                // throttle on Y and its clutch on a slider)
+                #[cfg(not(windows))]
+                let known = known_wheel(&wheel.pguid);
+                #[cfg(windows)]
+                let known = None::<KnownWheel>;
+                if let Some(known) = known {
+                    control.steer = Axis { joy, index: 0, ..Axis::NONE };
+                    control.gas = pedal(known.gas);
+                    control.brake = pedal(known.brake);
+                    if known.clutch >= 0 {
+                        control.clutch = pedal(known.clutch);
+                    }
+                    control.steer_lock = known.lock * 0.5;
+                    notes.push(format!(
+                        "\"{}\" has no bindings: it is a {}, whose axes Linux gives as wheel = X, throttle = {}, brake = {}{} ({}), {} degrees of lock. Set [STEER] / [THROTTLE] / [BRAKES] JOY={joy} and AXLE in rustyac_controls.ini to bind it otherwise",
+                        wheel.name,
+                        known.name,
+                        AXIS_NAMES[known.gas as usize],
+                        AXIS_NAMES[known.brake as usize],
+                        if known.clutch >= 0 { format!(", clutch = {}", AXIS_NAMES[known.clutch as usize]) } else { String::new() },
+                        known.source,
+                        known.lock
+                    ));
+                } else {
+                    // a guess at a wheel nobody has bound: wheel on X, throttle on Y, brake on Rz
+                    // (the commonest layout)
+                    control.steer = Axis { joy, index: 0, ..Axis::NONE };
+                    control.gas = pedal(1);
+                    control.brake = pedal(5);
+                    notes.push(format!(
+                        "\"{}\" has no bindings: guessing wheel = X axis, throttle = Y, brake = Rz. Set [STEER] / [THROTTLE] / [BRAKES] JOY={joy} and AXLE in rustyac_controls.ini to bind it properly",
+                        wheel.name
+                    ));
+                }
                 if !(control.ff_gain > 0.0) {
                     control.ff_gain = 1.0;
                 }
-                notes.push(format!(
-                    "\"{}\" has no bindings: guessing wheel = X axis, throttle = Y, brake = Rz. Set [STEER] / [THROTTLE] / [BRAKES] JOY={joy} and AXLE in rustyac_controls.ini to bind it properly",
-                    wheel.name
-                ));
             } else if di.devices.iter().any(|d| !d.is_xinput) {
                 notes.push("a DirectInput controller is attached but [STEER] JOY in the bindings does not point at it: it is not used".to_string());
             }
         }
-        let mut device = WheelDevice { di, control, ffb: false, notes, last_axes: [0.0; 3], moved: false, force_on: false };
+        let mut device = WheelDevice { di, control, ffb: false, notes, last_axes: [0.0; 3], moved: false, force_on: false, ff_stats: FfStats::default() };
         if ffb {
             match device.steer_joy() {
                 Some(joy) => match device.di.enable_ff(joy) {
-                    Ok(()) => {
+                    Ok(made) => {
                         device.ffb = true;
                         device.notes.push(format!(
-                            "force feedback ON, capped at {:.0} % of the wheel's strength",
+                            "force feedback ON{made}, capped at {:.0} % of the wheel's strength",
                             super::dinput::FF_CAP * 100.0
                         ));
                     }
@@ -537,12 +621,20 @@ impl WheelDevice {
     }
 
     /// The steering force of this step. Only a wheel that is driving gets any.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
     pub fn send_ff(&mut self, ff: f32, _damper: f32, user_gain: f32, active: bool) {
         let Some(joy) = self.steer_joy() else { return };
         let raw = self.di.state(joy).map(|s| s.axes[self.control.steer.index.clamp(0, 7) as usize]).unwrap_or(0.0);
         let Some(out) = self.control.send_ff(ff, raw, user_gain) else { return };
         if self.ffb {
-            self.di.send_ff(joy, if active { out } else { 0.0 });
+            if !active {
+                self.say_once(FF_SAID_IDLE, "force feedback: none while the keyboard or a pad drives; the wheel gets its force once it drives (turning it or pressing its pedals takes over)".to_string());
+            } else if !(self.control.ff_gain > 0.0) || !(user_gain > 0.0) {
+                let line = format!("force feedback: every force is 0: the gain is 0 (the bindings' [STEER] FF_GAIN {}, the car's own gain {user_gain})", self.control.ff_gain);
+                self.say_once(FF_SAID_GAIN, line);
+            }
+            let sent = self.di.send_ff(joy, if active { out } else { 0.0 });
+            self.count_ff(sent);
             self.force_on = active;
         }
     }
@@ -551,10 +643,60 @@ impl WheelDevice {
     pub fn stop_ff(&mut self) {
         if self.ffb && self.force_on {
             if let Some(joy) = self.steer_joy() {
-                self.di.send_ff(joy, 0.0);
+                let sent = self.di.send_ff(joy, 0.0);
+                self.count_ff(sent);
             }
             self.force_on = false;
         }
+    }
+
+    /// `--ffb-test`: one force straight to the steering wheel (-1..1 of the capped strength),
+    /// counted as the car's are.
+    pub fn send_test_ff(&mut self, ff: f32) -> Result<Option<i32>, String> {
+        let joy = self.steer_joy().ok_or("no wheel steers")?;
+        let sent = self.di.send_ff(joy, ff);
+        self.count_ff(sent.clone());
+        self.force_on = true;
+        sent
+    }
+
+    fn say_once(&mut self, what: u8, line: String) {
+        if self.ff_stats.said & what == 0 {
+            self.ff_stats.said |= what;
+            println!("{line}");
+        }
+    }
+
+    /// One send's outcome into the counts; the first force and the first error are printed.
+    fn count_ff(&mut self, sent: Result<Option<i32>, String>) {
+        let stats = &mut self.ff_stats;
+        match sent {
+            Ok(Some(magnitude)) => {
+                stats.updates += 1;
+                if magnitude != 0 && stats.largest == 0 {
+                    println!("force feedback: the first force sent: {} % of the wheel's strength (DirectInput magnitude {magnitude})", magnitude as f32 / 100.0);
+                }
+                stats.largest = stats.largest.max(magnitude.abs());
+            }
+            Ok(None) => {}
+            Err(message) => {
+                stats.errors += 1;
+                if stats.first_error.is_none() {
+                    println!("force feedback: sending failed: {message}");
+                    stats.first_error = Some(message);
+                }
+            }
+        }
+    }
+
+    /// The end report's line (with force feedback asked for and set up).
+    pub fn ff_report(&self) -> Option<String> {
+        let stats = &self.ff_stats;
+        let errors = match &stats.first_error {
+            None => "none".to_string(),
+            Some(first) => format!("{} (the first: {first})", stats.errors),
+        };
+        self.ffb.then(|| format!("force feedback: {} updates sent, largest {} %, errors: {errors}", stats.updates, stats.largest as f32 / 100.0))
     }
 }
 
@@ -580,6 +722,17 @@ mod tests {
     }
 
     const NO_KEYS: &dyn Fn(i32) -> bool = &|_| false;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn known_logitech_wheels_have_linuxs_layout() {
+        let g29 = known_wheel("C24F046D-0000-0000-0000-504944564944").unwrap();
+        assert_eq!((g29.gas, g29.brake, g29.clutch, g29.lock), (2, 5, 1, 900.0));
+        assert_eq!(known_wheel("C299046D-0000-0000-0000-504944564944").map(|w| (w.gas, w.brake, w.clutch)), Some((2, 5, 1)));
+        assert_eq!(known_wheel("C298046D-0000-0000-0000-504944564944").map(|w| (w.gas, w.brake, w.clutch)), Some((1, 5, -1)));
+        // a G920 is not an lg4ff wheel (HID++): no known layout, the plain guess
+        assert_eq!(known_wheel("C262046D-0000-0000-0000-504944564944"), None);
+    }
 
     #[test]
     fn an_axis_rescales_and_waits_for_its_first_move() {

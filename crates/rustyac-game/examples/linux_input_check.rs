@@ -121,7 +121,7 @@ fn main() {
             }
             Some("ff") => {
                 let ff: f32 = f[1].parse().expect("force");
-                wheel.di.send_ff(joy, ff);
+                let _ = wheel.di.send_ff(joy, ff);
                 println!("ff {} magnitude {}", f[1], magnitude(ff.clamp(-1.0, 1.0) * FF_CAP));
                 continue;
             }

@@ -60,6 +60,11 @@ pub trait DriverSource: Send {
         0
     }
 
+    /// The end report's line about the wheel's force feedback, if it had any.
+    fn ff_report(&self) -> Option<String> {
+        None
+    }
+
     /// The next step belongs to the spawn sequence (the rest after the drop, the shift into
     /// first gear): nobody is driving yet, so the physics thread runs it without waiting for
     /// the clock.
@@ -334,6 +339,10 @@ impl<S: DriverSource> DriverSource for SpawnSequence<S> {
         } else {
             self.inner.device_id()
         }
+    }
+
+    fn ff_report(&self) -> Option<String> {
+        self.inner.ff_report()
     }
 
     fn in_spawn_sequence(&self) -> bool {

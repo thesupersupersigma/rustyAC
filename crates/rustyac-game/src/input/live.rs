@@ -366,6 +366,10 @@ impl DriverSource for LiveSource {
         self.active
     }
 
+    fn ff_report(&self) -> Option<String> {
+        self.wheel.as_ref().and_then(WheelDevice::ff_report)
+    }
+
     fn idle(&mut self) {
         // paused: the motors stop, the pad's pause button still works
         if self.rumbling {

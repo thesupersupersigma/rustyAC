@@ -19,6 +19,8 @@ Source, notes and newer versions: https://github.com/thesupersupersigma/rustyAC
   nvidia-utils. Debian / Ubuntu: libvulkan1 plus mesa-vulkan-drivers.
 - WebKitGTK 4.1 for the launcher.
   Arch / CachyOS: webkit2gtk-4.1. Debian / Ubuntu: libwebkit2gtk-4.1-0.
+  The launcher's click sounds need GStreamer's good plugins (Arch / CachyOS:
+  gst-plugins-good; Debian / Ubuntu: gstreamer1.0-plugins-good).
 - Your own Assetto Corsa files. No Assetto Corsa file comes with rustyAC.
   A Steam install (with Proton) is found by itself; otherwise the launcher
   asks for the folder with the game files, or a zip of it. Later you can
@@ -36,6 +38,12 @@ SDL3 is built into the program. FMOD's two libraries come in this folder.
     ./rustyac --help            the game by itself, from a terminal
 
 ./rustyac-launcher --choose-files brings the game-files window back.
+
+Wheels: a Logitech G25, G27, G29, Driving Force GT or Pro with no bindings
+is set up by itself (Linux's layout of its axes, 900 degrees). Force
+feedback needs write access to the wheel's /dev/input/event node (desktops
+usually give it); ./rustyac --ffb-test pushes the wheel left, then right,
+to check it without a car.
 Your settings, replays and setups go to ~/Documents/Assetto Corsa (or to
 the Proton prefix's Documents when the game is a Proton install).
 

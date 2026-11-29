@@ -3,8 +3,9 @@
 //! `window.rs` on Linux (Task P3a): the game's window, keyboard and mouse on SDL3, with the same
 //! [`Event`]s, and the wgpu surface AC's renderer presents to ([`Chain`]).
 //!
-//! The keys are Windows' virtual-key codes (AC's `controls.ini` binds those), made from SDL's
-//! scancodes. The physics thread asks for keys and the cursor ([`key_async`], [`cursor_pos`]):
+//! The keys are Windows' virtual-key codes (AC's `controls.ini` binds those), made as Windows
+//! makes them: a letter (and `,` `.` `-` `+`) by what the keyboard's layout puts on the key, every
+//! other key by its place (SDL's scancode). The physics thread asks for keys and the cursor ([`key_async`], [`cursor_pos`]):
 //! the window's thread keeps them in atomics as its events come, so no SDL call leaves it.
 
 use std::cell::RefCell;
@@ -120,6 +121,7 @@ impl Window {
         }
         let chain = surface(&window)?;
         println!("window: SDL {} on {}, wgpu: {}", sdl3::version::version(), video.current_video_driver(), chain.adapter);
+        println!("{}", setup_line(&video, &window));
         CHAIN.with(|c| *c.borrow_mut() = Some(chain));
         Ok(Window { handle, pump: RefCell::new(pump), window, _video: std::mem::ManuallyDrop::new(video), _sdl: std::mem::ManuallyDrop::new(sdl) })
     }
@@ -155,6 +157,22 @@ impl Drop for Window {
     }
 }
 
+/// What a tester's log needs of the desktop (Task P3d): each display's mode and scale, the
+/// window's scale, and the letters the keyboard's layout puts on the US layout's Q..P keys.
+fn setup_line(video: &sdl3::VideoSubsystem, window: &sdl3::video::Window) -> String {
+    let own = window.get_display().ok();
+    let displays: Vec<String> = video.displays().unwrap_or_default().into_iter().map(|d| {
+        let mode = d.get_mode().map_or("?".to_string(), |m| format!("{} x {} at {:.2} Hz", m.w, m.h, m.refresh_rate));
+        let mark = if Some(d) == own { " (the window's)" } else { "" };
+        format!("{}{mark}: {mode}, scale {}", d.get_name().unwrap_or_default(), d.get_content_scale().unwrap_or(0.0))
+    }).collect();
+    let row: String = [20, 26, 8, 21, 23, 28, 24, 12, 18, 19].iter().map(|&n| {
+        let key = sdl3::keyboard::Scancode::from_i32(n).and_then(|s| sdl3::keyboard::Keycode::from_scancode(s, sdl3::sys::keycode::SDL_KMOD_NONE, false));
+        key.and_then(|k| char::from_u32(u32::from(k.to_ll()))).unwrap_or('?')
+    }).collect();
+    format!("displays: {}; the window: scale {}, {} pixels a point; keyboard: '{row}' on the US layout's QWERTYUIOP", displays.join("; "), window.display_scale(), window.pixel_density())
+}
+
 fn surface(window: &sdl3::video::Window) -> Result<Chain, String> {
     let display = window.display_handle().map_err(|e| format!("SDL display: {e}"))?.as_raw();
     let raw_window = window.window_handle().map_err(|e| format!("SDL window: {e}"))?.as_raw();
@@ -173,8 +191,10 @@ fn surface(window: &sdl3::video::Window) -> Result<Chain, String> {
     device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| eprintln!("wgpu error: {e}")));
     crate::render::ac::AcRenderer::give_device(device.clone(), queue.clone(), adapter.features());
     let caps = surface.get_capabilities(&adapter);
-    // (a plain format: the picture is written as it is, as into Direct3D's R8G8B8A8_UNORM)
-    let format = caps.formats.iter().copied().find(|f| !f.is_srgb()).or(caps.formats.first().copied()).ok_or("the surface takes no format")?;
+    // (a plain 8-bit format: the picture is written as it is, as into Direct3D's R8G8B8A8_UNORM;
+    // a driver that lists a 10-bit one first, Rgb10a2Unorm, would round it differently)
+    let eight = |f: &wgpu::TextureFormat| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm);
+    let format = caps.formats.iter().copied().find(eight).or(caps.formats.iter().copied().find(|f| !f.is_srgb())).or(caps.formats.first().copied()).ok_or("the surface takes no format")?;
     let (w, h) = window.size_in_pixels();
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -183,12 +203,14 @@ fn surface(window: &sdl3::video::Window) -> Result<Chain, String> {
         height: h.max(1),
         present_mode: wgpu::PresentMode::Fifo,
         desired_maximum_frame_latency: 2,
-        alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Auto),
+        // opaque where the surface allows it: the frame's alpha is AC's, which Direct3D's window ignores
+        // and a Wayland compositor would blend with the desktop behind it
+        alpha_mode: if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) { wgpu::CompositeAlphaMode::Opaque } else { caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Auto) },
         view_formats: Vec::new(),
         color_space: wgpu::SurfaceColorSpace::Auto,
     };
     surface.configure(&device, &config);
-    Ok(Chain { surface, device, queue, config: RefCell::new(config), adapter: format!("{} ({:?}, {:?})", info.name, info.backend, format) })
+    Ok(Chain { surface, device, queue, config: RefCell::new(config), adapter: format!("{} ({:?}, {:?}, driver {} {})", info.name, info.backend, format, info.driver, info.driver_info) })
 }
 
 /// The adapter's and the device's futures: wgpu answers them at once natively.
@@ -323,7 +345,7 @@ fn translate(event: SdlEvent, out: &mut Vec<Event>) {
             _ => {}
         },
         SdlEvent::KeyDown { scancode: Some(scancode), repeat, .. } => {
-            let vk = virtual_key(scancode as u32);
+            let vk = layout_key(scancode);
             // (WM_CHAR's control characters, which typing in AC's text boxes reads; they repeat)
             if let Some(c) = match vk {
                 0x08 => Some(8),
@@ -347,7 +369,7 @@ fn translate(event: SdlEvent, out: &mut Vec<Event>) {
             };
             out.push(Event::Key { key, left_ctrl: key_async(0xa2), right_ctrl: key_async(0xa3), alt: key_async(0x12), shift: key_async(0x10) });
         }
-        SdlEvent::KeyUp { scancode: Some(scancode), .. } => set_key(virtual_key(scancode as u32), false),
+        SdlEvent::KeyUp { scancode: Some(scancode), .. } => set_key(layout_key(scancode), false),
         SdlEvent::TextInput { text, .. } => {
             let mut units = [0u16; 2];
             for c in text.chars().filter(|c| !c.is_control()) {
@@ -382,8 +404,29 @@ fn mouse(x: f32, y: f32, action: MouseAction) -> Event {
     Event::Mouse { x, y, action }
 }
 
-/// Windows' virtual-key code of a USB scancode (SDL's); 0: none.
-fn virtual_key(scancode: u32) -> u32 {
+/// The key's virtual-key code under the keyboard's layout: [`virtual_key`] with the character
+/// the layout gives the key without modifiers (not SDL's own keycode options, which make Latin
+/// letters of a Cyrillic layout and digits of a French one: Windows keeps those by place too).
+fn layout_key(scancode: sdl3::keyboard::Scancode) -> u32 {
+    let key = sdl3::keyboard::Keycode::from_scancode(scancode, sdl3::sys::keycode::SDL_KMOD_NONE, false).map_or(0, |k| u32::from(k.to_ll()));
+    virtual_key(scancode as u32, key)
+}
+
+/// Windows' virtual-key code of a USB scancode (SDL's) whose key gives the character `key` (0:
+/// none): a German keyboard's Z is VK_Z, a French one's A and M VK_A and VK_M, as on Windows,
+/// where letters and `,` `.` `-` `+` are named by their character on every layout and the other
+/// keys by place (Microsoft's VK_OEM_* list). 0: no key.
+/// shortcut: a Latin layout that moves other punctuation (Dvorak, the German `#`) keeps the US
+/// place's code for it, so two keys can share one; upgrade if a tester's layout needs it.
+fn virtual_key(scancode: u32, key: u32) -> u32 {
+    match char::from_u32(key).unwrap_or('\0') {
+        c @ 'a'..='z' => return 0x41 + (c as u32 - 'a' as u32),
+        ',' => return 0xbc,
+        '.' => return 0xbe,
+        '-' => return 0xbd,
+        '+' => return 0xbb,
+        _ => {}
+    }
     match scancode {
         4..=29 => 0x41 + scancode - 4,      // A..Z
         30..=38 => 0x31 + scancode - 30,    // 1..9
@@ -449,7 +492,14 @@ mod tests {
         // A, Z, 1, 0, F1, F12, keypad 0 and 9, left Ctrl, right Shift
         let pairs = [(4, 0x41), (29, 0x5a), (30, 0x31), (39, 0x30), (58, 0x70), (69, 0x7b), (98, 0x60), (97, 0x69), (224, 0xa2), (229, 0xa1)];
         for (scancode, vk) in pairs {
-            assert_eq!(super::virtual_key(scancode), vk, "{scancode}");
+            assert_eq!(super::virtual_key(scancode, 0), vk, "{scancode}");
+        }
+        // the US layout: the same; German: Y and Z swapped, `-` where the US `/` is; French: A
+        // and Q, Z and W, M where the US `;` is, `,` where the US M is, `&` on 1 still VK_1;
+        // Russian: Ф on the US A's key is VK_A, by place
+        let keyed = [(4, 'a', 0x41), (28, 'z', 0x5a), (29, 'y', 0x59), (56, '-', 0xbd), (20, 'a', 0x41), (4, 'q', 0x51), (26, 'z', 0x5a), (51, 'm', 0x4d), (16, ',', 0xbc), (30, '&', 0x31), (4, 'ф', 0x41)];
+        for (scancode, key, vk) in keyed {
+            assert_eq!(super::virtual_key(scancode, key as u32), vk, "{scancode} {key}");
         }
         super::set_key(0xa3, true);
         assert!(super::key_async(0x11) && super::key_async(0xa3) && !super::key_async(0xa2));

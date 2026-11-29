@@ -195,6 +195,9 @@ impl DirectInput {
         // SAFETY: SDL counts its subsystems; its list is read within its count and freed;
         // names are copied before the next SDL call
         unsafe {
+            // Logitech wheels through the kernel's evdev node (its axis codes, its force
+            // feedback), never SDL's own HIDAPI driver for them, which numbers axes its own way
+            sdl3::sys::hints::SDL_SetHint(sdl3::sys::hints::SDL_HINT_JOYSTICK_HIDAPI_LG4FF, c"0".as_ptr());
             if !SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC) {
                 return Err(format!("SDL's joysticks: {}", sdl3::get_error()));
             }
@@ -303,8 +306,8 @@ impl DirectInput {
     }
 
     /// Prepares force feedback on a device: the wheel's own centring spring off, one constant
-    /// force as AC makes it.
-    pub fn enable_ff(&mut self, joy: i32) -> Result<(), String> {
+    /// force as AC makes it. Says where the effect was made.
+    pub fn enable_ff(&mut self, joy: i32) -> Result<String, String> {
         let entry = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)).ok_or("no such device")?;
         if entry.joystick.is_null() {
             return Err("the device is not open".to_string());
@@ -316,7 +319,14 @@ impl DirectInput {
         unsafe {
             let haptic = SDL_OpenHapticFromJoystick(entry.joystick);
             if haptic.is_null() {
-                return Err(format!("{}'s force feedback: {}", entry.name, sdl3::get_error()));
+                let error = sdl3::get_error();
+                // SDL opens the evdev node read-write; its message does not say so
+                let path = SDL_GetJoystickPath(entry.joystick);
+                if !path.is_null() && sdl3::libc::access(path, sdl3::libc::W_OK) != 0 {
+                    let path = CStr::from_ptr(path).to_string_lossy();
+                    return Err(format!("{path} can be read but not written, and force feedback is written to it (a udev rule giving your user access to the wheel, or the input group, allows it)"));
+                }
+                return Err(format!("{}'s force feedback: {error}", entry.name));
             }
             let features = SDL_GetHapticFeatures(haptic);
             if features & SDL_HAPTIC_CONSTANT.0 as u32 == 0 {
@@ -334,29 +344,35 @@ impl DirectInput {
             entry.haptic = haptic;
             entry.effect = effect;
             entry.ff_started = false;
+            let path = SDL_GetJoystickPath(entry.joystick);
+            let path = if path.is_null() { "?".into() } else { CStr::from_ptr(path).to_string_lossy() };
+            Ok(format!(" (the constant force made on {path}, opened read-write)"))
         }
-        Ok(())
     }
 
-    /// `InputDevice::sendFF` (the constant force only), as `dinput.rs`.
-    pub fn send_ff(&mut self, joy: i32, ff: f32) {
-        let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return };
+    /// `InputDevice::sendFF` (the constant force only), as `dinput.rs`: the magnitude sent
+    /// (`None`: nothing to send), or SDL's error.
+    pub fn send_ff(&mut self, joy: i32, ff: f32) -> Result<Option<i32>, String> {
+        let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return Ok(None) };
         if entry.haptic.is_null() {
-            return;
+            return Ok(None);
         }
         let magnitude = magnitude(ff.clamp(-1.0, 1.0) * FF_CAP);
         if entry.ff_started && magnitude == entry.last_magnitude {
-            return;
+            return Ok(None);
         }
         // SAFETY: the haptic and its effect are alive
-        let sent = unsafe {
-            SDL_UpdateHapticEffect(entry.haptic, entry.effect, &constant(haptic_level(magnitude)))
-                && (entry.ff_started || SDL_RunHapticEffect(entry.haptic, entry.effect, 1))
-        };
-        if sent {
-            entry.ff_started = true;
-            entry.last_magnitude = magnitude;
+        unsafe {
+            if !SDL_UpdateHapticEffect(entry.haptic, entry.effect, &constant(haptic_level(magnitude))) {
+                return Err(format!("SDL_UpdateHapticEffect: {}", sdl3::get_error()));
+            }
+            if !entry.ff_started && !SDL_RunHapticEffect(entry.haptic, entry.effect, 1) {
+                return Err(format!("SDL_RunHapticEffect: {}", sdl3::get_error()));
+            }
         }
+        entry.ff_started = true;
+        entry.last_magnitude = magnitude;
+        Ok(Some(magnitude))
     }
 }
 
