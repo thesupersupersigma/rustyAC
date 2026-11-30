@@ -2104,24 +2104,68 @@ wizard step and Apply.
 Not run: `run_all.sh --quick`. Nothing but the `launcher` area builds or calls what changed (two new
 modules, `jss::double_r` split in two with the same answers).
 
-### 16.4 Resume here (W6)
+### 16.4 The device source, the page and the proofs (Resume 1, done)
 
-Parts 1 and 2's model are done. Left, in this order (about 2 sessions):
+**`build.cmd` and line endings:** git stores it with LF, and cmd runs it so: a fresh checkout (a
+scratch `git worktree`, the file LF on disk) builds both stand-in DLLs, as `farm_task.cmd` (LF too) has
+always run on the VM. Nothing changed. ("vswhere is not recognized" comes from `vcvarsall.bat`.)
 
-1. **The device source.** The launcher starts `rustyac --controls-devices`: 20 lines a second on
-   stdout, one `Reading` per device and the pad (the game's own layer: `dinput.rs`, `dinput_sdl.rs`,
-   `xinput_sdl.rs`; a child process keeps SDL out of the GTK one). Raw values 0..65535 as DirectInput's
-   default range (the game sets +-10000). Linux: instance GUID = product GUID, so `PGUIDn` is what 12.1
-   maps. Windows check: `tools\launcher_oracle\standin\build.cmd x64` beside a copied `rustyac.exe`.
-2. **The page** in place of `controls.html`'s sliders (its rustyAC-only key
-   `RUSTYAC_SPEED_SENSITIVITY`, the extra cars section and the **browser's** use of the page must stay:
-   `web/` shows it too and has no devices). Bridge request of rustyAC's own (as `rustyacextras`), the
-   view back as JSON; `ACControlsEvent Visible` / `Error` to the theme. Reload on each open (AC loads
-   once at start: the same unless something else wrote the file).
-3. **The H-pattern shifter in the game** (`wheel.rs`, `DICarControl::acquireControls` @ 0x14007fe70:
-   the branch left out; the physics already reads `requested_gear_index` and `is_shifter_supported`).
-4. **The Linux proofs** of the prompt (`fakedev.py`'s G29 and pad, a second device as a G25 shifter),
-   `docs/platform_differences.md`'s "controls window" row, HOW_TO_RUN.txt.
+**The device source**, `rustyac --controls-devices` (`desktop.rs`): started by the launcher while the
+window is open, 20 readings a second on its standard output (`dev` lines in the stand-in's own format
+plus the `JOY` number, `pad`, `end`), ended with the window. The game's own device code:
+- **Windows** (`dinput.rs`): opened as AC's launcher does, DirectInput's own range (0..65535) and an
+  Xbox pad's twin too. Plugged in or out: DirectInput's list, once a second.
+- **Linux** (`dinput_sdl.rs`): the numbers `JOY` has in the game (`[CONTROLLERS] PGUIDn`), the product
+  GUID as the instance GUID. An Xbox-layout pad keeps its number and shows nothing to bind (the game
+  reads it as the pad). A second device of one model is left out (`shortcut:`).
+- **Found on the way, fixed:** SDL 3.4.20 hears of a new device from udev only in `SDL_PumpEvents`, not
+  in `SDL_UpdateJoysticks`; the process pumps now. And `ordered` took `PGUIDn` only up to the first
+  number without a line, but the window writes a line only for what it has bound: with a wheel as
+  device 1 and nothing bound on device 0, the game's numbers depended on SDL's order.
 
-Scripts in `re/scratch/taskW6/`: `b.sh` (oracle), `cmp.sh <names>` (both sides), `pure_cmp.sh`,
-`linux_cmp.sh`, `gen.py <seed> <steps> <out>`, `wizgen.py <seed> <out>`.
+**The page** (`controls.html`, drawn from `ControlsWindow::view`; `controls_link.rs` feeds the model):
+an `<iframe>` over the theme, which stays alive underneath as it does under AC's window, so it gets
+`ACControlsEvent Visible true / false` and `Error`. `showcontrols` opens it, the page asks
+`rustyaccontrols[?do=<a line of the oracle's scripts>]`. Labels from the install's
+`system/locales/launcher`. rustyAC's own slider (the keyboard's speed sensitivity) and the extra cars
+and tracks are below the window. Without a device source the page is the sliders it was; the browser
+does not open it today (`onControls` shows its own panel).
+
+**What drives:** the game's own copy of the bindings (`rustyac_controls.ini`, written at its first
+drive) comes before any `controls.ini`, so a second Drive would have ignored the window. Once the window
+has been opened (it makes `cfg\controllers\savedsetups`), the launcher starts the game with `--controls
+<its cfg>\controls.ini`. A player who never opens it drives as before.
+
+| Proof | Result |
+|---|---|
+| **Windows, the page against AC's real window:** the page in rustyAC's launcher, its elements clicked, the devices through `rustyac --controls-devices` and the x64 stand-in DLLs. `page` (245 lines: axes, gears, H-shifter, buttons, sliders, ranges, ticks, X360, keyboard, presets, save, load, delete, unplug and plug in), `pagewiz`, `pagewiza` (the wizard left and applied), `lx`, `lxplug` | `controls.ini` and the `controllers` folder (25 to 27 files) byte-identical, 5 of 5 |
+| **Linux (WSL), kernel devices (uinput):** a G29, an Xbox pad and a G25-style shifter bound on the page (`lx`), the wizard (`lxwiz`), unplugged and plugged in (`lxplug`), against AC's real window on the same lines | byte-identical, 3 of 3 |
+| **The shifter's keys:** `[SHIFTER] ACTIVE, JOY, GEAR_1..6, GEAR_R` (bound by hand and by the wizard) | as AC writes them (in the files above) |
+| **Linux, the saved file drives:** Drive from the launcher, BMW M3 E30 at Laguna Seca, the shared memory read while the fake G29 moves | wheel right / left: steer +0.221 / -0.237; half throttle 0.500, full 1.000; brake 1.000; paddles 1 -> 2 -> 3 -> 2; 333.33 Hz |
+| **Force reaches the kernel** | 6,300 constant-force uploads, 5,961 not zero, errors none |
+| the model in the proof area `launcher`: its scripts and the new `page` | 6 of 6 IDENTICAL |
+| the events the theme got | `Visible, true`, the `Error`s, `Visible, false` (both systems) |
+| `run_all.sh --quick` (14 areas) | 271 of 271 IDENTICAL (one sound case crashed in FMOD 1.08.12's own DLL, `leftovers.md`'s FMOD row, and was IDENTICAL run again alone) |
+| full `gui` and `launcher` | 155 of 155 and 18 of 18 IDENTICAL |
+| clippy `-D warnings --all-targets` (Windows, Linux, both wasm targets), the launcher's and the input's tests on Windows and Linux | clean, all pass |
+
+With `AUTO_SHIFTER=1` (AC's default assists) the automatic gearbox takes a paddle's gear back, as it
+should; the gear row above is with it off.
+
+**Rerun** (`re/scratch/taskW6/`): `pagegen.py`, `lxgen.py` (the scripts), `cmp.sh <name>` (AC's window
+and the model), `page_cmp.sh <names>` (the page on Windows), `linux_page.sh <names>` as root in WSL
+(`DRIVE=1`: then Drive), from script files (`lx_both.sh`): Git Bash and `wsl` both rewrite arguments.
+`page_run.py` is the player, `wheel.py` the kernel devices, `run/ac` the tester's pack
+(`taskP3/tp/rustyAC-test-pack.zip`, to be unpacked there again; its
+short car list makes the theme fast on `/mnt/c`). A run counts only with `RUN COMPLETE`. `cd` into `re/`
+and `..` leads to the main folder (a junction): absolute paths.
+
+Not done: AC stops polling while its window has no focus (this one goes on); the errors AC raises at its
+own start (before its theme listens) come when the window is opened instead; the pictures of AC's wizard
+(a wheel, pedals, a gate) are text and the live bars here.
+
+### 16.5 Resume here (W6)
+
+W6 is done. The H-pattern shifter in the game (`wheel.rs`, `DICarControl::acquireControls` @
+0x14007fe70, the branch left out) is **Task I1**: the gears are bound and written, the game does not read
+`[SHIFTER]` yet.
