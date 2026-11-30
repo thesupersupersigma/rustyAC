@@ -36,6 +36,7 @@ mod island;
 mod joints;
 mod hit;
 mod inipp;
+use self::inipp as inipp_csp;
 mod lua;
 mod script_tape;
 mod nethook;
@@ -1670,6 +1671,25 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
         let text = rustyac_physics::data::read(&std::path::Path::new("content/cars").join(car_name).join("data").join(file)).unwrap().unwrap_or_default();
         inipp::parse_lua(&text, &std).expect("the car file parses")
     };
+    // the extra-tyre generation (+0x914710): CSP's tyres.ini as the car files (extension+0x28) cache it,
+    // flattened (+0x149ceb0), against the port's sections, both written beside CSP_ORACLE_EXT
+    {
+        let load: extern "C" fn(usize, *mut inipp_csp::MsvcString, u8) -> *mut u8 = std::mem::transmute(dll + 0x150_7a10);
+        let mut file = inipp_csp::MsvcString { buf: [0; 16], len: 9, cap: 15 };
+        file.buf[..9].copy_from_slice(b"tyres.ini");
+        let csp_text = inipp_csp::flatten_ini(dll, load(ext + 0x28, &mut file, 1));
+        let mut tyres = ini("tyres.ini");
+        let extended = rustyac_physics::csp::tyre_gen::generate(&mut tyres, &ini("car.ini"), car_name, read::<u8>(dll + 0x280_f31e) != 0);
+        let port_text = inipp::text(&tyres);
+        let base = std::env::var("CSP_ORACLE_EXT").unwrap();
+        std::fs::write(format!("{base}.csp.ini"), &csp_text).unwrap();
+        std::fs::write(format!("{base}.port.ini"), &port_text).unwrap();
+        let (a, b): (Vec<&str>, Vec<&str>) = (csp_text.lines().collect(), port_text.lines().collect());
+        let first = a.iter().zip(&b).position(|(x, y)| x != y).or((a.len() != b.len()).then(|| a.len().min(b.len())));
+        let sections = |t: &[&str]| t.iter().filter(|l| l.starts_with('[')).count();
+        println!("tyre_gen: extended {extended}, CSP {} lines {} sections, port {} lines {} sections, {}", a.len(), sections(&a), b.len(), sections(&b),
+            first.map_or("equal".into(), |l| format!("first difference at line {}", l + 1)));
+    }
     let port = Extended::load(&ini("tyres.ini"), &ini("suspensions.ini"), read::<u8>(ext + 0xb0) != 0, read::<u8>(dll + 0x281_2b96) != 0).csp_bytes();
     let mut masked = vec![false; 0x22a8];
     let not_yet = [(0x240, 4), (0x2050, 0x30)];

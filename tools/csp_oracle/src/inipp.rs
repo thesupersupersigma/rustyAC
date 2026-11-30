@@ -6,20 +6,18 @@
 
 /// MSVC std::string: 16 bytes of text or a pointer, then the size and the capacity.
 #[repr(C)]
-struct MsvcString {
-    buf: [u8; 16],
-    len: usize,
-    cap: usize,
+pub struct MsvcString {
+    pub buf: [u8; 16],
+    pub len: usize,
+    pub cap: usize,
 }
 
 /// CSP's flattened `path` (sections sorted, values quoted where needed), or `(not loaded)`.
 pub unsafe fn csp_flatten(dll: usize, path: &str) -> String {
     type New = extern "C" fn(usize) -> *mut u8;
     type Ctor = extern "C" fn(*mut u8, i32, *mut MsvcString, u8, *mut [usize; 3], *mut [usize; 7]) -> *mut u8;
-    type Flatten = extern "C" fn(*mut MsvcString, *mut u8, *mut u8) -> *mut MsvcString;
     let new: New = std::mem::transmute::<usize, New>(dll + 0x181a674);
     let ctor: Ctor = std::mem::transmute::<usize, Ctor>(dll + 0x1588210);
-    let flatten: Flatten = std::mem::transmute::<usize, Flatten>(dll + 0x149ceb0);
     // the ctor takes the path (UTF-8), the folder list and the pre/post lists by move: CSP's heap
     let bytes = path.as_bytes();
     let mut p = MsvcString { buf: [0; 16], len: bytes.len(), cap: 15 };
@@ -67,6 +65,13 @@ pub unsafe fn csp_flatten(dll: usize, path: &str) -> String {
     if *ini.add(73) != 0 {
         return "(not loaded)".into();
     }
+    flatten_ini(dll, ini)
+}
+
+/// CSP's flattened text of a loaded `utils::ini_file` (Task C5l: the car files' cached tyres.ini).
+pub unsafe fn flatten_ini(dll: usize, ini: *mut u8) -> String {
+    type Flatten = extern "C" fn(*mut MsvcString, *mut u8, *mut u8) -> *mut MsvcString;
+    let flatten: Flatten = std::mem::transmute::<usize, Flatten>(dll + 0x149ceb0);
     // options: first word 1 = quote values that need it (as DUMP_FLATTEN_INI); 4 std::function slots empty
     let mut opts = [0u8; 0x140];
     opts[0] = 1;

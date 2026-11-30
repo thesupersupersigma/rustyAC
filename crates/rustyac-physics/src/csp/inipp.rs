@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 
 type B = Vec<u8>;
-type Vars = Vec<(B, Vec<B>)>;
+pub type Vars = Vec<(B, Vec<B>)>;
 
 /// `$"..."` (a Lua expression) as the splitter marks it (unk_182373B3C).
 const LUA_MARK: &[u8] = &[0x5b, 0x01, 0x02, 0x04, 0x01];
