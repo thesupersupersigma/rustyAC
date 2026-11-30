@@ -17,9 +17,11 @@ pub mod car_script;
 pub mod config;
 pub mod inipp;
 pub mod lut;
+pub mod lut2d;
 pub mod tyre_compound;
 pub mod tyre_ext;
 pub mod tyre_gen;
+pub mod tyre_thermal;
 #[cfg(feature = "lua")]
 pub mod inipp_lua;
 #[cfg(feature = "lua")]

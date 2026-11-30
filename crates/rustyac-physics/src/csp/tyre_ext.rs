@@ -58,12 +58,12 @@ pub(super) fn float(s: &Sections, sec: &str, key: &str, default: f32) -> f32 {
 }
 
 /// sub_1802CA740: the integer (sub_1815FBB20), else `default`.
-fn int(s: &Sections, sec: &str, key: &str, default: i32) -> i32 {
+pub(super) fn int(s: &Sections, sec: &str, key: &str, default: i32) -> i32 {
     values(s, sec, key).map_or(default, |v| super::parse_int(text(v), 0) as i32)
 }
 
 /// sub_1802C2EA0 (and the loader's inlined copies): the bool (sub_1802C5520), else false.
-fn flag(s: &Sections, sec: &str, key: &str) -> bool {
+pub(super) fn flag(s: &Sections, sec: &str, key: &str) -> bool {
     values(s, sec, key).is_some_and(|v| super::inipp::truthy(v.first()))
 }
 

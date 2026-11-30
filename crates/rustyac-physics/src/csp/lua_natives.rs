@@ -11,7 +11,8 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use rustyac_lua::sys::*;
 
 use super::inipp::Sections;
-use super::lut::{bounds, float, lut_value, minss, parse_file, parse_lut, trim};
+use super::lut::{bounds, lut_value, minss, parse_file, parse_lut};
+use super::lut2d::{build2d, eval2d, parse_file2d, parse_inline2d, Grid};
 
 /// The layout CSP's cdef reads for a returned `std::string` (MSVC x64): the text, or a pointer to
 /// it when the capacity is over 15, then size and capacity.
@@ -226,13 +227,7 @@ unsafe extern "C" fn lj_lut_gc(lut: *mut LuaLut) {
 unsafe extern "C" fn lj_lut_add(lut: *mut LuaLut, x: f32, y: f32) {
     let lut = &mut *lut;
     let mut v = lut.take();
-    match v.last() {
-        Some(last) if x < last[0] => {
-            let at = v.iter().position(|p| x < p[0]).unwrap_or(v.len());
-            v.insert(at, [x, y]);
-        }
-        _ => v.push([x, y]),
-    }
+    super::lut::add(&mut v, x, y);
     lut.store(v);
     lut.size = -1;
 }
@@ -276,14 +271,6 @@ pub struct Lut2d {
     grid: Option<Grid>,
 }
 
-/// sub_1814A55E0's bilinear grid: the y and x axes, a cell's corner values over its area, bounds.
-struct Grid {
-    y: Vec<f32>,
-    x: Vec<f32>,
-    coefs: Vec<[f32; 4]>,
-    min: [f32; 3],
-    max: [f32; 3],
-}
 
 impl LuaLut2d {
     fn boxed(table: Option<(Vec<[f32; 2]>, Vec<f32>)>) -> *mut LuaLut2d {
@@ -295,160 +282,6 @@ impl LuaLut2d {
     }
 }
 
-/// CRT strtof (sub_181DAE96C): the number at the start of `text` after white space, 0 when none.
-// shortcut: no inf / nan / hex forms, upgrade when a table spells one
-fn strtof(text: &[u8]) -> f32 {
-    let t = &text[text.iter().position(|c| !b" \t\n\x0b\x0c\r".contains(c)).unwrap_or(text.len())..];
-    let digits = |from: usize| t[from.min(t.len())..].iter().take_while(|c| c.is_ascii_digit()).count();
-    let mut n = usize::from(matches!(t.first(), Some(b'+' | b'-')));
-    let int = digits(n);
-    n += int;
-    let mut frac = 0;
-    if t.get(n) == Some(&b'.') {
-        frac = digits(n + 1);
-        n += 1 + frac;
-    }
-    if int + frac == 0 {
-        return 0.0;
-    }
-    if matches!(t.get(n), Some(b'e' | b'E')) {
-        let sign = usize::from(matches!(t.get(n + 1), Some(b'+' | b'-')));
-        let e = digits(n + 1 + sign);
-        if e > 0 {
-            n += 1 + sign + e;
-        }
-    }
-    std::str::from_utf8(&t[..n]).unwrap().parse().unwrap_or(0.0)
-}
-
-/// sub_1815FE960 over a key's `,` pieces (trimmed of ' ', '\t'): x, then y (x again for one piece).
-fn key2d(text: &[u8]) -> [f32; 2] {
-    let pieces: Vec<&[u8]> = text.split(|&c| c == b',').map(|p| trim(p, b" \t")).collect();
-    let x = float(pieces[0]);
-    [x, if pieces.len() == 1 { x } else { float(pieces[1]) }]
-}
-
-/// sub_1814A63E0: inline `(x,y=v|x,y=v)`, kept in order; a value whose key x is NaN (no key)
-/// is dropped (`ucomiss xmm6, xmm6` at 0x1814a6740 / 0x1814a697f).
-fn parse_inline2d(s: &[u8]) -> (Vec<[f32; 2]>, Vec<f32>) {
-    let (mut keys, mut values, mut key) = (Vec::new(), Vec::new(), [f32::NAN; 2]);
-    let (mut i, mut start) = (0, 0);
-    while i < s.len() {
-        match s[i] {
-            b'(' => start = i + 1,
-            b'=' => {
-                if i > start {
-                    key = key2d(&s[start..i]);
-                }
-                start = i + 1;
-            }
-            b'|' => {
-                if i > start && !key[0].is_nan() {
-                    values.push(strtof(&s[start..i]));
-                    keys.push(key);
-                    key = [f32::NAN; 2];
-                }
-                start = i + 1;
-            }
-            b')' => break,
-            _ => {}
-        }
-        i += 1;
-    }
-    if i > start && !key[0].is_nan() {
-        values.push(strtof(&s[start..i]));
-        keys.push(key);
-    }
-    (keys, values)
-}
-
-/// sub_1814A6E70: a `.2Dlut` file: lines trimmed, comment lines skipped; the first holds the xs,
-/// each other a y then a value per x. None for no header or a row of another length.
-// shortcut: the binary / encrypted forms (a magic prefix) are read as text, upgrade when a car ships one
-fn parse_file2d(text: &[u8]) -> Option<(Vec<[f32; 2]>, Vec<f32>)> {
-    let lines = text.split(|&c| c == b'\n' || c == 0).map(|l| trim(l, b"\t\r "));
-    let mut lines = lines.filter(|l| !l.is_empty() && !l.starts_with(b";") && !l.starts_with(b"#") && !l.starts_with(b"//"));
-    // sub_18142B3D0: pieces between spaces / tabs, a number when it looks like one, else NaN
-    let pieces = |l: &[u8]| -> Vec<f32> {
-        let number = |p: &[u8]| p[0].is_ascii_digit() || (matches!(p[0], b'-' | b'.') && p.len() > 1);
-        l.split(|&c| c == b' ' || c == b'\t').filter(|p| !p.is_empty()).map(|p| if number(p) { strtof(p) } else { f32::NAN }).collect()
-    };
-    let head = pieces(lines.next()?);
-    if head.is_empty() {
-        return None;
-    }
-    let (mut keys, mut values) = (Vec::new(), Vec::new());
-    for row in lines.map(pieces) {
-        if row.len() != head.len() + 1 {
-            return None;
-        }
-        for (k, &x) in head.iter().enumerate() {
-            keys.push([x, row[0]]);
-            values.push(row[k + 1]);
-        }
-    }
-    Some((keys, values))
-}
-
-/// sub_1814A55E0 (bilinear) and sub_1814A9BC0: bounds over the values that are not NaN, the row
-/// length as the leading keys sharing the first y, each cell's corners over its area.
-fn build2d(keys: &[[f32; 2]], values: &[f32]) -> Grid {
-    let n = values.len();
-    let (mut min, mut max) = ([f32::MAX; 3], [-f32::MAX; 3]);
-    let (mut ys, mut xs, mut vs) = (vec![0.0f32; n], vec![0.0f32; n], vec![0.0f32; n]);
-    for i in (0..n).rev() {
-        let ([x, y], v) = (keys[i], values[i]);
-        if v.is_nan() {
-            continue;
-        }
-        // fminf / fmaxf: the number when the other is NaN
-        // shortcut: a -0 / +0 tie may keep the other zero than CSP's, upgrade when a table has both
-        min = [min[0].min(x), y.min(min[1]), v.min(min[2])];
-        max = [max[0].max(x), y.max(max[1]), v.max(max[2])];
-        (ys[i], xs[i], vs[i]) = (y, x, v);
-    }
-    // CSP divides by zero on a table of one value (n1 = 0), so does this (a panic, an abort)
-    let n1 = (0..n - 1).take_while(|&k| { let d = (ys[k] - ys[0]).abs(); (d as f64) < 1e-40 || d.is_nan() }).count();
-    let ny = n / n1;
-    let (y, x): (Vec<f32>, Vec<f32>) = ((0..ny).map(|i| ys[n1 * i]).collect(), xs[..n1].to_vec());
-    let (ny1, nx1) = (ny - 1, n1 - 1);
-    let mut coefs = vec![[0.0f32; 4]; ny1 * nx1];
-    for iy in 0..ny1 {
-        for jx in 0..nx1 {
-            let p = jx + n1 * iy;
-            let inv = 1.0 / ((y[iy + 1] - y[iy]) * (x[jx + 1] - x[jx]));
-            coefs[iy + ny1 * jx] = [inv * vs[p], inv * vs[p + n1], inv * vs[p + 1], inv * vs[p + n1 + 1]];
-        }
-    }
-    Grid { y, x, coefs, min, max }
-}
-
-/// std::lower_bound as MSVC writes it: the first element not below `v` (`v <= e` goes left).
-#[allow(clippy::neg_cmp_op_on_partial_ord)]
-fn lower_bound(axis: &[f32], v: f32) -> usize {
-    let (mut lo, mut count) = (0, axis.len());
-    while count > 0 {
-        let half = count / 2;
-        if !(v <= axis[lo + half]) {
-            lo += half + 1;
-            count -= half + 1;
-        } else {
-            count = half;
-        }
-    }
-    lo
-}
-
-/// sub_1814A98C0: 0 off the grid, else the cell's bilinear value in CSP's operation order.
-fn eval2d(g: &Grid, y: f32, x: f32) -> f32 {
-    if y < g.y[0] || y > g.y[g.y.len() - 1] || x < g.x[0] || x > g.x[g.x.len() - 1] {
-        return 0.0;
-    }
-    let (j, k) = (lower_bound(&g.y, y).saturating_sub(1), lower_bound(&g.x, x).saturating_sub(1));
-    let (a, b, cx, d) = (g.y[j + 1] - y, y - g.y[j], g.x[k + 1] - x, x - g.x[k]);
-    let c = g.coefs[j + (g.y.len() - 1) * k];
-    ((b * c[3]) + (a * c[2])) * d + ((b * c[1]) + (a * c[0])) * cx
-}
 
 unsafe extern "C" fn lj_lut2d_empty() -> *mut LuaLut2d {
     LuaLut2d::boxed(None)
@@ -675,6 +508,7 @@ pub fn native(name: &[u8]) -> Option<*mut c_void> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::csp::lut2d::strtof;
 
     #[test]
     fn base64() {

@@ -1273,6 +1273,13 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             }
         }
         line.push('\n');
+        static LIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *LIVE.get_or_init(|| std::env::var("CSP_ORACLE_BREAK").unwrap_or_default().contains('K')) {
+            // kind K runs crash in Tyre::reset on VRC alpha 2026 before breaks.txt is written: keep every line as it comes
+            use std::io::Write;
+            let file = std::fs::OpenOptions::new().create(true).append(true).open("breaks_k.txt");
+            file.and_then(|mut f| f.write_all(line.as_bytes())).expect("breaks_k.txt can be written");
+        }
         BREAK_LOG.lock().unwrap().push_str(&line);
     }
     set_byte(at, original);
@@ -1703,7 +1710,7 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
         call(read::<usize>(dll + 0x281_4e40), &name) != 0
     };
     let file = |name: &str| rustyac_physics::data::read(&std::path::Path::new("content/cars").join(car_name).join("data").join(name)).ok().flatten();
-    let compounds = tyre_compound::load(&tyres, extended.header_version, &legal, &file);
+    let compounds = tyre_compound::load(&tyres, extended.header_version, extended.thermal_version, &legal, &file);
     let mut port = extended.csp_bytes();
     port[0x240..0x244].copy_from_slice(&(compounds.len() as u32).to_le_bytes());
     let mut masked = vec![false; 0x22a8];
@@ -1727,7 +1734,7 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
 }
 
 /// The compound entries (+0x8c0e40) against CSP's: per entry, the bytes outside its vectors (the
-/// thermal pointers +0xe8..+0x108 and the tail padding +0x5f4 masked: an entry the vector moves on
+/// thermal pointers +0xe8..+0x108, compared through thermal_compare, and the tail padding +0x5f4 masked: an entry the vector moves on
 /// growth keeps garbage there), every vector's elements, and the first 24 bytes of its two FREQUENCY
 /// records (the last 12 are +0x8c0e40's stack left-overs: a dead std::string temp).
 unsafe fn compound_compare(game: &[u8], compounds: &[rustyac_physics::csp::tyre_compound::Compound]) {
@@ -1757,6 +1764,7 @@ unsafe fn compound_compare(game: &[u8], compounds: &[rustyac_physics::csp::tyre_
                 bad.push(format!("#{k} byte {i:#x}"));
             }
         }
+        thermal_compare(&entry[0xe8..0x108], &c.thermal, k, &mut bad, &mut elements);
         for (r, list) in [0x2050, 0x2068].into_iter().enumerate() {
             let record = std::slice::from_raw_parts((at(list) + 36 * k) as *const u8, 36);
             let want: Vec<u8> = c.frequency[r].iter().flat_map(|f| f.to_le_bytes()).collect();
@@ -1765,7 +1773,73 @@ unsafe fn compound_compare(game: &[u8], compounds: &[rustyac_physics::csp::tyre_
             }
         }
     }
-    println!("tyre_compound: CSP {count} entries, port {}, {equal} of {bytes} entry bytes equal, {elements} vector bytes, not yet the thermal pointers +0xe8, differ {}", compounds.len(), if bad.is_empty() { "none".into() } else { bad.join(" ") });
+    let thermal = compounds.iter().map(|c| c.thermal.len()).sum::<usize>();
+    let unported: Vec<&str> = compounds.iter().flat_map(|c| &c.thermal).filter_map(|t| t.unported).collect();
+    println!("tyre_compound: CSP {count} entries, port {}, {equal} of {bytes} entry bytes equal, {elements} vector bytes, {thermal} thermal objects{}, differ {}", compounds.len(),
+        if unported.is_empty() { String::new() } else { format!(" (unported: {})", unported.join(", ")) }, if bad.is_empty() { "none".into() } else { bad.join(" ") });
+}
+
+/// One entry's four THERMAL_MODEL objects (+0x8e6fb0, pointers at +0xe8) against the port's: the
+/// 864 bytes outside pointers, vectors and padding, every vector's elements, the +0xe8 array and the
+/// PERFORMANCE_MAP table (head outside its vector and function slots, keys, values).
+unsafe fn thermal_compare(slots: &[u8], port: &[rustyac_physics::csp::tyre_thermal::Thermal], k: usize, bad: &mut Vec<String>, elements: &mut usize) {
+    let ptr = |b: &[u8], at: usize| read::<usize>(b[at..].as_ptr() as usize);
+    let span = |b: usize, n: usize| if n == 0 { &[][..] } else { std::slice::from_raw_parts(b as *const u8, n) };
+    for w in 0..4 {
+        let p = ptr(slots, 8 * w);
+        let Some(t) = port.get(w) else {
+            if p != 0 {
+                bad.push(format!("#{k} thermal {w} not in the port"));
+            }
+            continue;
+        };
+        if p == 0 {
+            bad.push(format!("#{k} thermal {w} not in CSP"));
+            continue;
+        }
+        let game = span(p, 864);
+        let mut masked = vec![false; 864];
+        // pointers, never-written gaps (heap left-overs: 228, 324, 600, 860 hold old text) and the
+        // temperatures +40..+56, +64 the car's reset sets to the ambient on the active compound
+        for (at, n) in [(0, 8), (40, 16), (64, 4), (173, 3), (206, 2), (228, 12), (324, 4), (352, 8), (384, 16), (433, 3), (500, 4), (600, 8), (800, 8), (860, 4)] {
+            masked[at..at + n].fill(true);
+        }
+        for (slot, want) in &t.vectors {
+            masked[*slot..slot + 24].fill(true);
+            let got = span(ptr(game, *slot), ptr(game, slot + 8) - ptr(game, *slot));
+            *elements += got.len();
+            if got != &want[..] {
+                bad.push(format!("#{k} thermal {w} vector {slot} ({} vs {} B)", got.len(), want.len()));
+            }
+        }
+        let layers: Vec<u8> = t.layers.iter().flat_map(|f| f.to_le_bytes()).collect();
+        if span(ptr(game, 232), 4 * read::<u32>(game[240..].as_ptr() as usize) as usize) != &layers[..] {
+            bad.push(format!("#{k} thermal {w} array 232"));
+        }
+        let differ: Vec<usize> = (0..864).filter(|&i| !masked[i] && game[i] != t.bytes[i]).collect();
+        if !differ.is_empty() {
+            let mut words: Vec<usize> = differ.iter().map(|i| i & !3).collect();
+            words.dedup();
+            let word = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+            bad.push(format!("#{k} thermal {w} words {}", words.iter().take(12).map(|&i| format!("{i}:{:#x}/{:#x}", word(game, i), word(&t.bytes, i))).collect::<Vec<_>>().join(",")));
+        }
+        let holder = ptr(game, 800);
+        let table = if holder == 0 { 0 } else { ptr(span(holder, 16), 0) };
+        match (&t.map, table) {
+            (None, 0) => {}
+            (Some((head, keys, values)), table) if table != 0 => {
+                let g = span(table, 0x70);
+                let skip = |i: usize| (0x1c..0x50).contains(&i);
+                let differ: Vec<usize> = (0..0x70).filter(|&i| !skip(i) && g[i] != head[i]).collect();
+                let got = |at: usize| span(ptr(g, at), ptr(g, at + 8) - ptr(g, at));
+                *elements += got(0x20).len() + got(0x38).len();
+                if !differ.is_empty() || got(0x20) != &keys[..] || got(0x38) != &values[..] || read::<f32>(holder + 8) != 0.0 {
+                    bad.push(format!("#{k} thermal {w} map (head bytes {differ:?}, keys {}, values {})", got(0x20) == &keys[..], got(0x38) == &values[..]));
+                }
+            }
+            _ => bad.push(format!("#{k} thermal {w} map in one only")),
+        }
+    }
 }
 
 /// One `Car::Car` on `engine` (physics GUID `guid`) with CSP's per-car set-up around it.

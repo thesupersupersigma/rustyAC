@@ -6,8 +6,8 @@
 //! compound in the vectors at +0x2050 and +0x2068 (docs/csp/core.md, "C5l"). Every value is a
 //! FRONT/REAR pair stored as {front, rear}; offsets in comments are the entry's.
 //!
-//! shortcut: the `_MAP` objects (+0x8bbce0: +0x190, +0x208, +0x218, +0x228, +0x268, +0x278) and the
-//! THERMAL_MODEL per-wheel objects (+0x8e6fb0 into +0xe8) are not built yet; upgrade in C5l Resume 5.
+//! shortcut: the `_MAP` objects (+0x8bbce0: +0x190, +0x208, +0x218, +0x228, +0x268, +0x278) are not
+//! built yet; upgrade in C5l Resume 6.
 
 use super::inipp::Sections;
 use super::lut::{lut_value, parse_file, parse_lut};
@@ -25,13 +25,15 @@ pub struct Compound {
     /// the two FREQUENCY records (36 bytes each: S, EXP, STRETCH of FRONT, twice, then 12 bytes
     /// the record does not set) +0x8c0e40 pushes onto the object's +0x2050 and +0x2068
     pub frequency: [[f32; 6]; 2],
+    /// +0xe8: the four wheels' THERMAL_MODEL objects (csp::tyre_thermal), none for thermal version 0
+    pub thermal: Vec<super::tyre_thermal::Thermal>,
 }
 
 type Lut = Vec<[f32; 2]>;
 
 /// sub_18158B330: a lookup table key: `(x=y|...)` inline (its values joined by `,`), else the name
 /// of a `.lut` file; None when the key or the file is missing.
-fn lut(s: &Sections, sec: &str, key: &str, file: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Lut> {
+pub(super) fn lut(s: &Sections, sec: &str, key: &str, file: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Lut> {
     let v = values(s, sec, key)?;
     if text(v).starts_with('(') {
         return Some(parse_lut(&v.join(&b","[..])));
@@ -55,7 +57,8 @@ fn curve(s: &Sections, sec: &str, key: &str, default: f32, file: &dyn Fn(&str) -
 /// NAME. `header_version`: tyres [HEADER] VERSION; `legal`: AC's `PhysicsEngine::isTyreLegal`
 /// (the session's allowed compounds) for the compound's SHORT_NAME (empty under version 4). When it
 /// drops every compound, CSP loads them all again without asking (+0x8bc070's second call).
-pub fn load(tyres: &Sections, header_version: i32, legal: &dyn Fn(&str) -> bool, file: &dyn Fn(&str) -> Option<Vec<u8>>) -> Vec<Compound> {
+/// `thermal_version`: [THERMAL_MODEL] VERSION (csp::tyre_ext +0x238).
+pub fn load(tyres: &Sections, header_version: i32, thermal_version: i32, legal: &dyn Fn(&str) -> bool, file: &dyn Fn(&str) -> Option<Vec<u8>>) -> Vec<Compound> {
     let mut out = Vec::new();
     for all in [false, true] {
         let mut n = 0;
@@ -64,7 +67,12 @@ pub fn load(tyres: &Sections, header_version: i32, legal: &dyn Fn(&str) -> bool,
             n += 1;
             let short = if header_version >= 4 { values(tyres, &front, "SHORT_NAME").map_or("", text) } else { "" };
             if all || legal(short) {
-                out.push(compound(tyres, &front, &rear, file));
+                let mut c = compound(tyres, &front, &rear, file);
+                // the entry's place in the vector, not n, names the THERMAL_* sections
+                if thermal_version > 0 {
+                    c.thermal = (0..4).map(|w| super::tyre_thermal::load(tyres, out.len(), w, thermal_version, file)).collect();
+                }
+                out.push(c);
             }
             if values(tyres, &format!("FRONT_{n}"), "NAME").is_none() {
                 break;
@@ -254,7 +262,7 @@ fn compound(t: &Sections, front: &str, rear: &str, file: &dyn Fn(&str) -> Option
         [r[0], r[1], r[2], r[0], r[1], r[2]]
     });
     vectors.sort_by_key(|v| v.0);
-    Compound { bytes: b, vectors, frequency }
+    Compound { bytes: b, vectors, frequency, thermal: Vec::new() }
 }
 
 #[cfg(test)]
@@ -265,10 +273,10 @@ mod tests {
     fn compounds_legal_and_defaults() {
         let t = super::super::inipp::parse(b"[HEADER]\nVERSION=10\n[FRONT]\nSHORT_NAME=S\n[FRONT_1]\nNAME=M\nSHORT_NAME=M\nOVERRIDE_BLANKETS_TEMP=80\n[ADDITIONAL1]\nBLANKETS_TEMP=70\n");
         let f = |c: &Compound, at: usize| f32::from_le_bytes(c.bytes[at..at + 4].try_into().unwrap());
-        let c = load(&t, 10, &|s| s == "M", &|_| None);
+        let c = load(&t, 10, 0, &|s| s == "M", &|_| None);
         assert_eq!((c.len(), f(&c[0], 0xe0), f(&c[0], 0xe4), f(&c[0], 0x5a8), f(&c[0], 0x148), f(&c[0], 0x14c)), (1, 80.0, 70.0, 1800.0, 4.0, 5.0));
         // nothing legal: all of them, as CSP's second call
-        assert_eq!(load(&t, 10, &|_| false, &|_| None).len(), 2);
+        assert_eq!(load(&t, 10, 0, &|_| false, &|_| None).len(), 2);
         assert_eq!(c[0].frequency[1], [0.85, 1.42, 0.012, 0.85, 1.42, 0.012]);
     }
 }

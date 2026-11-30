@@ -12,6 +12,17 @@ pub(crate) fn minss(a: f32, b: f32) -> f32 {
     if a < b { a } else { b }
 }
 
+/// sub_1814A2670: a point kept in x order, after the points of the same x.
+pub(crate) fn add(v: &mut Vec<[f32; 2]>, x: f32, y: f32) {
+    match v.last() {
+        Some(last) if x < last[0] => {
+            let at = v.iter().position(|p| x < p[0]).unwrap_or(v.len());
+            v.insert(at, [x, y]);
+        }
+        _ => v.push([x, y]),
+    }
+}
+
 /// sub_1814A3780 (two points or more): the segment around `x` as (i0, i1, index, width, t).
 fn segment(v: &[[f32; 2]], x: f32) -> (usize, usize, i32, f32, f32) {
     let n = v.len() as u32;
