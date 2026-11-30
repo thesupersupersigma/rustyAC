@@ -1693,12 +1693,13 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
         tyres
     };
     let extended = Extended::load(&tyres, &ini("suspensions.ini"), read::<u8>(ext + 0xb0) != 0, read::<u8>(dll + 0x281_2b96) != 0);
-    // AC's PhysicsEngine::isTyreLegal as CSP calls it (+0x67ee40 through the registered pointer)
+    // AC's PhysicsEngine::isTyreLegal as CSP calls it (+0x67ee40 through the registered pointer, a std::wstring)
     let legal = |short: &str| {
         let call: extern "C" fn(usize, *const inipp_csp::MsvcString) -> u8 = std::mem::transmute(read::<usize>(dll + 0x27f_9430));
-        assert!(short.len() < 16, "a SHORT_NAME of 16 bytes or more");
-        let mut name = inipp_csp::MsvcString { buf: [0; 16], len: short.len(), cap: 15 };
-        name.buf[..short.len()].copy_from_slice(short.as_bytes());
+        let wide: Vec<u16> = short.encode_utf16().collect();
+        assert!(wide.len() < 8, "a SHORT_NAME of 8 characters or more");
+        let mut name = inipp_csp::MsvcString { buf: [0; 16], len: wide.len(), cap: 7 };
+        name.buf[..2 * wide.len()].copy_from_slice(&wide.iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>());
         call(read::<usize>(dll + 0x281_4e40), &name) != 0
     };
     let file = |name: &str| rustyac_physics::data::read(&std::path::Path::new("content/cars").join(car_name).join("data").join(name)).ok().flatten();
@@ -1778,6 +1779,24 @@ unsafe fn build_car(acs: &Acs, engine: *mut u8, car_name: &str, csp: Option<usiz
         let push_context: extern "C" fn(*mut u8) = std::mem::transmute(dll + 0xf3_2f90);
         push_context(avatar);
         println!("CSP car context made: {}", read::<usize>(dll + 0x281_7d90) != 0);
+        // Task C5l: CSP_ORACLE_ILLEGAL=<SHORT_NAME,...|*> makes AC's PhysicsEngine::isTyreLegal (the
+        // pointer CSP calls at RVA 0x27f9430) refuse those compounds, so +0x8c0e40 drops them
+        if let Ok(list) = std::env::var("CSP_ORACLE_ILLEGAL") {
+            static ILLEGAL: OnceLock<(Vec<String>, usize)> = OnceLock::new();
+            extern "C" fn refuse(engine: usize, name: *const inipp_csp::MsvcString) -> u8 {
+                let (list, legal) = ILLEGAL.get().unwrap();
+                // SAFETY: CSP's std::wstring argument
+                let short = unsafe {
+                    let n = &*name;
+                    let p = if n.cap > 7 { read::<usize>(n.buf.as_ptr() as usize) as *const u16 } else { n.buf.as_ptr().cast::<u16>() };
+                    String::from_utf16_lossy(std::slice::from_raw_parts(p, n.len))
+                };
+                if list.iter().any(|l| l == "*" || *l == short) { 0 } else { unsafe { std::mem::transmute::<usize, extern "C" fn(usize, *const inipp_csp::MsvcString) -> u8>(*legal)(engine, name) } }
+            }
+            ILLEGAL.get_or_init(|| (list.split(',').map(str::to_string).collect(), read::<usize>(dll + 0x27f_9430)));
+            *((dll + 0x27f_9430) as *mut usize) = refuse as *const () as usize;
+            println!("CSP_ORACLE_ILLEGAL: {list}");
+        }
     }
 
     // CarAvatar::initCommon's car.ini [HEADER] VERSION read: CSP wraps initCommon (arm byte RVA 0x2815087)
