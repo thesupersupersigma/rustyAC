@@ -1656,6 +1656,41 @@ unsafe fn csp_altitude(acs: &Acs, dll: usize, folder: &std::path::Path, pit_y: O
     println!("CSP altitude of world Y 0: {} m (AC_PIT_0 Y {pit_y:?})", read::<f32>(dll + 0x27f_a4e0));
 }
 
+/// Task C5l row 1: rustyAC's +0x8bc070 (`csp::tyre_ext`) on the car's files against CSP's object.
+/// Masked: heap pointers and vectors (their lengths compared), the padding byte +0x7ab and the three
+/// fields CSP never writes (+0x24c, +0x75c, +0x203c: heap garbage, no write after +0x8bc070 returns).
+/// "Not yet": the entry count +0x240 and the two per-entry vectors +0x2050/+0x2068 (36 B an entry)
+/// of the compound stage (+0x8c0e40). Prints counts and offsets only (rule 5).
+unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
+    use rustyac_physics::csp::{inipp, inipp_lua, tyre_ext::Extended};
+    let mut name = [0u16; 512];
+    let length = GetModuleFileNameW(dll as Handle, name.as_mut_ptr(), 512) as usize;
+    let std = inipp_lua::ini_std(std::path::Path::new(&String::from_utf16_lossy(&name[..length]))).expect("INIpp's Lua std from dwrite.dll");
+    let ini = |file: &str| {
+        let text = rustyac_physics::data::read(&std::path::Path::new("content/cars").join(car_name).join("data").join(file)).unwrap().unwrap_or_default();
+        inipp::parse_lua(&text, &std).expect("the car file parses")
+    };
+    let port = Extended::load(&ini("tyres.ini"), &ini("suspensions.ini"), read::<u8>(ext + 0xb0) != 0, read::<u8>(dll + 0x281_2b96) != 0).csp_bytes();
+    let mut masked = vec![false; 0x22a8];
+    let not_yet = [(0x240, 4), (0x2050, 0x30)];
+    for (at, n) in [(0x0, 0x28), (0x7ab, 1), (0x24c, 4), (0x75c, 4), (0x203c, 4)].into_iter().chain(not_yet).chain([0x38, 0x98, 0xf8, 0x168, 0x1c8, 0x330, 0x400, 0x2080].map(|a| (a, 0x60))).chain([0x760, 0x7d8, 0x7f0].map(|a| (a, 0x18))) {
+        masked[at..at + n].fill(true);
+    }
+    let len = |at: usize| read::<usize>(&game[at + 8] as *const u8 as usize) - read::<usize>(&game[at] as *const u8 as usize);
+    let lengths = [0x168, 0x1c8].iter().all(|&a| (0..4).all(|w| len(a + 0x18 * w) == 60)) && [0x7d8, 0x7f0].iter().all(|&a| len(a) == 48)
+        && [0x2050, 0x2068].iter().all(|&a| len(a) == 36 * read::<u32>(&game[0x240] as *const u8 as usize) as usize);
+    let differ: Vec<usize> = (0..0x22a8).filter(|&i| !masked[i] && port[i] != game[i]).collect();
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for &i in &differ {
+        match ranges.last_mut() {
+            Some((_, end)) if *end == i => *end = i + 1,
+            _ => ranges.push((i, i + 1)),
+        }
+    }
+    let shown: Vec<String> = ranges.iter().map(|(a, b)| format!("{a:#x}..{b:#x}")).collect();
+    println!("tyre_ext: {} of {} bytes equal, vector lengths {}, not yet {} (+0x240, +0x2050..+0x2080), differ {}", masked.iter().filter(|m| !**m).count() - differ.len(), masked.iter().filter(|m| !**m).count(), if lengths { "equal" } else { "DIFFER" }, not_yet.iter().map(|(_, n)| n).sum::<usize>(), shown.join(" "));
+}
+
 /// One `Car::Car` on `engine` (physics GUID `guid`) with CSP's per-car set-up around it.
 unsafe fn build_car(acs: &Acs, engine: *mut u8, car_name: &str, csp: Option<usize>, guid: u32) -> *mut u8 {
     if let Some(dll) = csp {
@@ -1765,6 +1800,7 @@ unsafe fn build_car(acs: &Acs, engine: *mut u8, car_name: &str, csp: Option<usiz
             bytes.extend_from_slice(std::slice::from_raw_parts(begin as *const u8, end - begin));
             std::fs::write(&path, &bytes).expect("CSP_ORACLE_EXT can be written");
             println!("extended physics object: {} compound entries written", (end - begin) / 0x5f8);
+            ext_compare(dll, ext, car_name, &bytes[..0x22a8]);
         }
         *((dll + 0x26b_ad10) as *mut u8) = 0;
         finish_car(dll, car, guid as usize);
