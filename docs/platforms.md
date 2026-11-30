@@ -41,8 +41,8 @@ and the plan: [platform_differences.md](platform_differences.md).
 - **P3d (branch `web`), section 15:** each tester round is one whole file (`TEST_ROUND=`), round
   2 built and proved; `docs/platform_differences.md`; the Linux gap hunt (the keyboard layouts and
   the surface fixed, glibc 2.43 found, `linux_check.sh` records the tester's setup). Resume 1
-  (15.6): the programs need glibc 2.35 at most. **Resume at 15.6** (CI's own file), then 15.5 (round
-  2's archive).
+  (15.6): the programs need glibc 2.35 at most. Resume 2 (15.6): CI's own file proved, round 3 made
+  from it. **Resume at 15.5** (round 2's archive).
 
 ## 1. Plain-English summary
 
@@ -1882,11 +1882,11 @@ no proved bit.
 
 **Tester coverage we still want** (for Super's Discord):
 - a German keyboard (the round-2 tester) and a **French AZERTY** one;
-- **Ubuntu 22.04 / 24.04, Debian 12, Mint** (a file made as in 15.6, not r2), **Fedora**;
+- **Ubuntu 22.04 / 24.04, Debian 12, Mint** (r3, 15.6, not r2), **Fedora**;
 - **GNOME on Wayland** (title bars, scaling), **a tiling window manager** (Sway, Hyprland, i3);
 - **NVIDIA's own driver**, an **Intel** GPU, an **older AMD** card (Polaris / Vega);
 - **HiDPI with fractional scaling** (125 %, 150 %) and **two or more monitors**, a 144 Hz+ screen;
-- the **Steam Deck** (gamescope, SteamOS; a file made as in 15.6);
+- the **Steam Deck** (gamescope, SteamOS; r3, 15.6);
 - wheels: **Thrustmaster** (T300 / T150 / TMX), **Fanatec**, **Moza / Simagic**, **Logitech G920 /
   G923**, a **G25 / G27 / Driving Force GT** (the known layouts);
 - pads: **DualShock 4 / DualSense**, **Switch Pro**, **8BitDo**;
@@ -1949,11 +1949,11 @@ each packed ELF file with `objdump -T` and stops if one needs more than 2.35, in
 
 **The highest GLIBC_ version each shipped file needs** (`objdump -T`, `g22_pack.sh`):
 
-| file | built in WSL (26.04) | built on 22.04 |
-|---|---|---|
-| `rustyac` | 2.43 | **2.35** |
-| `rustyac-launcher` | 2.39 | **2.34** |
-| `libfmod.so.14`, `libfmodstudio.so.14` (Firelight's) | 2.2.5 (GLIBCXX 3.4) | the same files |
+| file | built in WSL (26.04) | built on 22.04 here | built by CI (Resume 2) |
+|---|---|---|---|
+| `rustyac` | 2.43 | **2.35** | **2.35** |
+| `rustyac-launcher` | 2.39 | **2.34** | **2.34** |
+| `libfmod.so.14`, `libfmodstudio.so.14` (Firelight's) | 2.2.5 (GLIBCXX 3.4) | the same files | the same files |
 
 SDL loads the same libraries by name in both, plus `libfribidi` and `libthai` on 22.04.
 
@@ -1978,23 +1978,45 @@ folders and in ones with a space. A real Linux machine does not have that driver
 **Not a fault either:** in a first run on WSLg's screen the physics stopped after 1 step: another
 window had the focus, and the game pauses without it. The proofs now use a hidden display.
 
-**Not done: CI's own file.** The job can only run once the commits are pushed (Super's). Then, in
-the worktree:
+**CI's own file (Resume 2, 2026-11-29).** Run 46345661316 (`linux_only`, `web` at `1d48765a`) built
+on `ubuntu-22.04`, its tests passed, and its tar.gz has the sha256 its log prints (`7e66f734...`).
+`re/scratch/taskP3d/ci_pack.sh` makes the table above and the round-3 file from CI's programs:
+`re/scratch/taskP3/l8_dist/rustyAC-test-linux-x64-r3.tar.gz`, **608,993,549 bytes (581 MiB)**,
+sha256 `3d11f4c9...`; read back, the programs, FMOD and `linux_check.sh` in it are CI's byte for byte.
+Same code as r2 (no file under `crates/` changed between them), so it can also replace r2. Runs (`ci_e2e.sh`):
 
-```
-gh workflow run release.yml --ref web -f linux_only=true
-gh run watch
-gh run download --name linux-x64 --dir re/scratch/taskP3d/ci
-```
+| run | result |
+|---|---|
+| round 2's flow on 26.04 (`g22_e2e.sh`, folder `r2 Test ü`) | exit 0, 17586 steps at 333.33 Hz, no force feedback error, the archive made |
+| round 2's flow on 22.04, glibc 2.35 (`g22_e2e_home.sh`) | exit 0, 16334 steps at 333.33 Hz, the force test's +6554 / -6554 at the kernel, no library missing, the archive made |
+| the full checklist on 22.04 (`ci_all.sh`: `./linux_check.sh`, what new testers run) | exit 0 through all 9 steps: the frame drawn, the 60 s window (19983 steps), the drive, the archive made |
+| the launcher's close button on 22.04 (`ci_close.sh`) | AC's menu page up, WM_DELETE_WINDOW, exit 0 one second later |
 
-and in WSL, the next round's file from CI's programs:
+As before, nobody clicks Drive in AC's ESC menu in WSL, so the car stayed held in the drives; the
+answers were piped in. In the full checklist our helper killed the launcher: without `GDK_BACKEND=x11`
+GTK takes WSLg's `wayland-0` even when `WAYLAND_DISPLAY` is unset, so the window was not on the hidden
+X display. It likely was not in Resume 1's `g22_launch.sh` run either (same environment, its window list is empty).
+`ci_close.sh` sets `GDK_BACKEND=x11`.
 
-```
-mkdir -p re/scratch/taskP3d/ci && tar -xzf re/scratch/taskP3d/ci/rustyAC-v1.1.6-linux-x64.tar.gz -C re/scratch/taskP3d/ci
-TEST_PACK=re/scratch/taskP3/tp/rustyAC-test-pack.zip TEST_ROUND=<n> PROGRAMS=re/scratch/taskP3d/ci/rustyAC-v1.1.6-linux-x64 \
-    packaging/package_linux.sh 1.1.6 re/scratch/taskP3/l8_inputs re/scratch/taskP3/l8_dist
-```
+**The message for Super to send** (Ubuntu, Debian and Mint testers, with the r3 file):
 
-**Resume here:** run `g22_e2e.sh` (26.04) and `g22_e2e_home.sh` (22.04) on the file made from CI's
-programs (they read `g22_dist/rustyAC-test-linux-x64-r2.tar.gz`). Then the distro can go
-(6.5 GB): `wsl --unregister rustyac-2204`.
+  > rustyAC's Linux test, about 10 minutes (Ubuntu 22.04 / Debian 12 / Mint 21 or newer, about
+  > 2 GB of free disk). It brings its own game files. If you have an older one, this replaces it.
+  > 1. Delete the old folder, if you have one: `rm -rf rustyAC-test-linux-x64`
+  > 2. What it needs from your system:
+  >    `sudo apt install libwebkit2gtk-4.1-0 gstreamer1.0-plugins-good libvulkan1 mesa-vulkan-drivers`
+  >    (with an NVIDIA card, its own driver too)
+  > 3. In the folder where you saved the file: `tar -xzf rustyAC-test-linux-x64-r3.tar.gz`
+  > 4. `cd rustyAC-test-linux-x64 && ./linux_check.sh`
+  >
+  > It opens the launcher (press Drive, drive a bit, quit the race, close the launcher), then a
+  > 60 s drive by the AI (listen), then a drive of your own: click Drive in AC's menu, drive 30 s or so
+  > with your keyboard, pad or wheel, close the window with its close button. With a force feedback
+  > wheel it first pushes the wheel left and right: hold it lightly and press Enter. Answer the y / n
+  > questions and send back the `rustyac-check-<time>.tar.gz` it makes (it prints where). If it does not
+  > start, send what the terminal says.
+
+**The next round's file** from CI: `gh workflow run release.yml --ref web -f linux_only=true`, `gh run
+watch`, `gh run download --name linux-x64 --dir re/scratch/taskP3d/ci`, unpack it there, `ci_pack.sh`
+with the new round's number. **Resume here:** nothing left in 15.6. The distro `rustyac-2204` can go
+(`wsl --unregister rustyac-2204`); next is 15.5.
