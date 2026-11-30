@@ -13,7 +13,8 @@ Source, notes and newer versions: https://github.com/thesupersupersigma/rustyAC
 1. What you need
 ----------------
 
-- Linux on a 64-bit x86 PC, X11 or Wayland.
+- Linux on a 64-bit x86 PC, X11 or Wayland, with glibc 2.35 or newer
+  (Ubuntu 22.04, Debian 12, Mint 21, Fedora 36 and up).
 - Vulkan drivers for your graphics card (Mesa's radv / anv, or NVIDIA's).
   Arch / CachyOS: vulkan-icd-loader plus vulkan-radeon, vulkan-intel or
   nvidia-utils. Debian / Ubuntu: libvulkan1 plus mesa-vulkan-drivers.

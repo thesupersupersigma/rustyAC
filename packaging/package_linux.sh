@@ -12,18 +12,20 @@
 # below is the whole content; the archive is read back and compared with it. No Assetto Corsa file
 # is ever packed, except in a tester's build:
 #
-#   TEST_PACK=<rustyAC-test-pack.zip> TEST_ROUND=2 packaging/package_linux.sh 1.2.0 <inputs> <out>
+#   TEST_PACK=<rustyAC-test-pack.zip> TEST_ROUND=2 PROGRAMS=<folder> packaging/package_linux.sh 1.2.0 <inputs> <out>
 #
 # makes rustyAC-test-linux-x64-r2.tar.gz (folder rustyAC-test-linux-x64/) with the pack beside the
 # programs (docs/platforms.md 13.5): always the whole build, never an update over an older round
 # (prompts/_rules.md); built here only, sent privately, never by CI, never in a release.
+# PROGRAMS is the folder with rustyac and rustyac-launcher (CI's unpacked tar.gz); without it,
+# the release build's.
 set -euo pipefail
 version=${1:?the version, e.g. 1.2.0}
 inputs=${2:?the folder with libfmod.so.14, libfmodstudio.so.14 and required/}
 out=${3:-dist}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the version must look like 1.2.0, not '$version'" >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
-bin=${CARGO_TARGET_DIR:-$root/target}/release
+bin=${PROGRAMS:-${CARGO_TARGET_DIR:-$root/target}/release}
 [[ $bin = /* ]] || bin=$root/$bin
 name=rustyAC-v$version-linux-x64
 file=$name
@@ -56,6 +58,13 @@ for list in "$inputs"/required/*.json; do
 done
 for ((i = 0; i < ${#files[@]}; i += 2)); do
     [[ -f ${files[i]} ]] || { echo "${files[i]} is missing (build first, or the inputs)" >&2; exit 1; }
+done
+# every ELF file packed starts on glibc 2.35: Ubuntu 22.04, Debian 12, Mint 21, Fedora 36 and newer
+for elf in "$bin/rustyac" "$bin/rustyac-launcher" "$inputs"/libfmod{,studio}.so.14; do
+    glibc=$(objdump -T "$elf" | grep -o 'GLIBC_2[0-9.]*' | sort -uV | tail -1) || true
+    [[ -n $glibc ]] || { echo "no GLIBC_ version found in $elf" >&2; exit 1; }
+    echo "$(basename "$elf") needs $glibc"
+    [[ $(printf '%s\n' "$glibc" GLIBC_2.35 | sort -V | tail -1) = GLIBC_2.35 ]] || { echo "$elf needs $glibc, newer than 2.35: build it on Ubuntu 22.04 (release.yml's linux job)" >&2; exit 1; }
 done
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
