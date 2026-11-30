@@ -24,6 +24,8 @@
 pub mod appini;
 pub mod bridge;
 pub mod controls;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod controls_link;
 pub mod controls_wizard;
 pub mod files;
 pub mod folders;

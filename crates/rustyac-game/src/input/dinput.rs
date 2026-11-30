@@ -53,6 +53,8 @@ pub struct DiDevice {
     pub has_ff: bool,
     /// A steering wheel (`DI8DEVTYPE_DRIVING`).
     pub is_wheel: bool,
+    found: Found,
+    caps: DIDEVCAPS,
     device: Option<IDirectInputDevice8W>,
     pub state: DiState,
     effect: Option<IDirectInputEffect>,
@@ -61,7 +63,7 @@ pub struct DiDevice {
 }
 
 pub struct DirectInput {
-    _di: IDirectInput8W,
+    di: IDirectInput8W,
     pub devices: Vec<DiDevice>,
     window: HWND,
     /// Kept alive: the devices point into it.
@@ -102,7 +104,9 @@ fn prop(number: usize) -> *const GUID {
 
 struct Found {
     instance: GUID,
+    product: GUID,
     name: String,
+    instance_name: String,
     dev_type: u32,
 }
 
@@ -111,16 +115,35 @@ unsafe extern "system" fn enumerate(instance: *mut DIDEVICEINSTANCEW, context: *
     unsafe {
         let found = &mut *(context as *mut Vec<Found>);
         let instance = &*instance;
-        let length = instance.tszProductName.iter().position(|c| *c == 0).unwrap_or(260);
-        found.push(Found { instance: instance.guidInstance, name: String::from_utf16_lossy(&instance.tszProductName[..length]), dev_type: instance.dwDevType });
+        let text = |t: &[u16; 260]| String::from_utf16_lossy(&t[..t.iter().position(|c| *c == 0).unwrap_or(260)]);
+        found.push(Found {
+            instance: instance.guidInstance,
+            product: instance.guidProduct,
+            name: text(&instance.tszProductName),
+            instance_name: text(&instance.tszInstanceName),
+            dev_type: instance.dwDevType,
+        });
     }
     true.into()
+}
+
+fn attached(di: &IDirectInput8W) -> windows::core::Result<Vec<Found>> {
+    let mut found: Vec<Found> = Vec::new();
+    // SAFETY: the callback gets the Vec only while the call lasts.
+    unsafe { di.EnumDevices(DI8DEVCLASS_GAMECTRL, Some(enumerate), &mut found as *mut _ as *mut c_void, DIEDFL_ATTACHEDONLY) }?;
+    Ok(found)
 }
 
 impl DirectInput {
     /// Lists the attached game controllers in AC's order and opens those that are not XInput
     /// pads. `window` is the game's window (0: none, the desktop stands in).
     pub fn open(window: isize) -> Result<DirectInput, String> {
+        DirectInput::open_as(window, true)
+    }
+
+    /// `game`: as the game opens them; else as AC's launcher does (its controls window): every
+    /// device, an Xbox pad's twin too, with DirectInput's own range, 0..65535.
+    fn open_as(window: isize, game: bool) -> Result<DirectInput, String> {
         // SAFETY: COM calls with valid arguments; out pointers are to locals; the data
         // format outlives the devices (it is stored next to them).
         unsafe {
@@ -128,19 +151,19 @@ impl DirectInput {
             let mut raw: *mut c_void = std::ptr::null_mut();
             DirectInput8Create(instance, DIRECTINPUT_VERSION, &IDirectInput8W::IID, &mut raw, None).map_err(|e| format!("DirectInput: {e}"))?;
             let di = IDirectInput8W::from_raw(raw);
-            let mut found: Vec<Found> = Vec::new();
-            di.EnumDevices(DI8DEVCLASS_GAMECTRL, Some(enumerate), &mut found as *mut _ as *mut c_void, DIEDFL_ATTACHEDONLY)
-                .map_err(|e| format!("DirectInput device list: {e}"))?;
+            let found = attached(&di).map_err(|e| format!("DirectInput device list: {e}"))?;
             let window = if window == 0 { GetDesktopWindow() } else { HWND(window as *mut c_void) };
             let mut format = joystick_format();
             let mut devices = Vec::new();
             for (index, f) in found.into_iter().enumerate() {
                 let mut entry = DiDevice {
                     index,
-                    name: f.name,
+                    name: f.name.clone(),
                     is_xinput: false,
                     has_ff: false,
                     is_wheel: f.dev_type & 0xff == DI8DEVTYPE_DRIVING,
+                    found: f,
+                    caps: DIDEVCAPS { dwSize: std::mem::size_of::<DIDEVCAPS>() as u32, ..Default::default() },
                     device: None,
                     state: DiState::default(),
                     effect: None,
@@ -148,7 +171,7 @@ impl DirectInput {
                     last_magnitude: 0,
                 };
                 let mut device = None;
-                if di.CreateDevice(&f.instance, &mut device, None).is_ok() {
+                if di.CreateDevice(&entry.found.instance, &mut device, None).is_ok() {
                     if let Some(device) = device {
                         // an XInput pad's device path holds "IG_"
                         let mut path = DIPROPGUIDANDPATH {
@@ -159,7 +182,7 @@ impl DirectInput {
                             let length = path.wszPath.iter().position(|c| *c == 0).unwrap_or(260);
                             entry.is_xinput = String::from_utf16_lossy(&path.wszPath[..length]).to_ascii_uppercase().contains("IG_");
                         }
-                        if !entry.is_xinput {
+                        if !entry.is_xinput || !game {
                             let mut data_format = DIDATAFORMAT {
                                 dwSize: std::mem::size_of::<DIDATAFORMAT>() as u32,
                                 dwObjSize: std::mem::size_of::<DIOBJECTDATAFORMAT>() as u32,
@@ -176,10 +199,11 @@ impl DirectInput {
                                     lMin: -10000,
                                     lMax: 10000,
                                 };
-                                let _ = device.SetProperty(prop(4), &mut range.diph);
-                                let mut caps = DIDEVCAPS { dwSize: std::mem::size_of::<DIDEVCAPS>() as u32, ..Default::default() };
-                                if device.GetCapabilities(&mut caps).is_ok() {
-                                    entry.has_ff = caps.dwFlags & DIDC_FORCEFEEDBACK != 0;
+                                if game {
+                                    let _ = device.SetProperty(prop(4), &mut range.diph);
+                                }
+                                if device.GetCapabilities(&mut entry.caps).is_ok() {
+                                    entry.has_ff = entry.caps.dwFlags & DIDC_FORCEFEEDBACK != 0;
                                 }
                                 // may fail now; the poll tries again
                                 let _ = device.Acquire();
@@ -190,7 +214,7 @@ impl DirectInput {
                 }
                 devices.push(entry);
             }
-            Ok(DirectInput { _di: di, devices, window, _format: format })
+            Ok(DirectInput { di, devices, window, _format: format })
         }
     }
 
@@ -215,6 +239,50 @@ impl DirectInput {
                 }
             }
         }
+    }
+
+    /// `--controls-devices`: the devices as AC's launcher opens them.
+    pub fn open_raw(_ini: &super::ini::ControlsIni) -> Result<DirectInput, String> {
+        DirectInput::open_as(0, false)
+    }
+
+    /// Was a device plugged in or out since the devices were opened?
+    pub fn changed(&mut self) -> bool {
+        attached(&self.di).is_ok_and(|now| !now.iter().map(|f| f.instance).eq(self.devices.iter().map(|d| d.found.instance)))
+    }
+
+    /// The readings of devices opened with [`DirectInput::open_raw`], one line each; a device that
+    /// cannot be read is left out (AC's launcher takes it as unplugged).
+    pub fn raw_lines(&mut self) -> Vec<String> {
+        let mut lines = Vec::new();
+        for entry in &self.devices {
+            let Some(device) = &entry.device else { continue };
+            let mut js = DIJOYSTATE2::default();
+            // SAFETY: COM calls on a live device; the state struct is the format's size.
+            let read = unsafe {
+                let mut get = || {
+                    let _ = device.Poll();
+                    device.GetDeviceState(std::mem::size_of::<DIJOYSTATE2>() as u32, &mut js as *mut _ as *mut c_void)
+                };
+                get().is_ok() || (device.Acquire().is_ok() && get().is_ok())
+            };
+            if read {
+                let f = &entry.found;
+                let guid = |g: &GUID| format!("{g:?}").to_lowercase();
+                lines.push(super::raw_line(super::RawDevice {
+                    joy: entry.index,
+                    name: &f.instance_name,
+                    instance: &guid(&f.instance),
+                    product: &guid(&f.product),
+                    kind: f.dev_type & 0xff,
+                    has_axes: entry.caps.dwAxes != 0,
+                    buttons: entry.caps.dwButtons,
+                    axes: [js.lX, js.lY, js.lZ, js.lRx, js.lRy, js.lRz, js.rglSlider[0], js.rglSlider[1]],
+                    pressed: (0..128).filter(|b| js.rgbButtons[*b] & 0x80 != 0).collect(),
+                }));
+            }
+        }
+        lines
     }
 
     /// The state of `JOY` number `joy`, if that device is open.

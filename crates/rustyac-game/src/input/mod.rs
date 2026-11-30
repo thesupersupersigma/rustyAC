@@ -166,3 +166,35 @@ pub fn device_name(device: u32) -> &'static str {
         _ => "recorded / scripted",
     }
 }
+
+/// One device as `--controls-devices` shows it.
+pub struct RawDevice<'a> {
+    pub joy: usize,
+    pub name: &'a str,
+    pub instance: &'a str,
+    pub product: &'a str,
+    /// `DI8DEVTYPE_*`.
+    pub kind: u32,
+    pub has_axes: bool,
+    pub buttons: u32,
+    pub axes: [i32; 8],
+    pub pressed: Vec<usize>,
+}
+
+/// Its line: the fields of `tools/launcher_oracle/standin`'s files (the axes as a mask, all or none;
+/// no hats: the window has no use for them), then the `JOY` number.
+pub fn raw_line(d: RawDevice) -> String {
+    let list = |v: Vec<String>| v.join(",");
+    format!(
+        "{}|{}|{}|{:x}|{}|{}|0|{}|{}|-1|{}",
+        d.name.replace(['|', '\r', '\n'], " "),
+        d.instance,
+        d.product,
+        d.kind,
+        if d.has_axes { 255 } else { 0 },
+        d.buttons,
+        list(d.axes.iter().map(i32::to_string).collect()),
+        list(d.pressed.iter().map(usize::to_string).collect()),
+        d.joy
+    )
+}

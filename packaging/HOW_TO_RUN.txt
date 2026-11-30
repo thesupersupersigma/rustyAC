@@ -107,6 +107,10 @@ The first run writes rustyac_controls.ini next to rustyac.exe with the bindings
 it found (your Assetto Corsa bindings if there are any). That file is yours to
 edit; delete it to import the game's bindings again.
 
+rustyac-launcher's Options, Controls is Assetto Corsa's controls window. Once
+you have opened it, a drive started from the launcher uses what it saved
+(cfg\controls.ini), not rustyac_controls.ini.
+
 The window must have the keyboard focus to drive. Clicking another window
 pauses the drive.
 

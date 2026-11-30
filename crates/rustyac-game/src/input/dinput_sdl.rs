@@ -79,10 +79,18 @@ pub fn di_axis(value: i16, min: i32, max: i32) -> i32 {
     if max <= min {
         return 0;
     }
+    di_range(value, min, max, 20000) - 10000
+}
+
+/// The same for DirectInput's range 0..`span` (65535: the one a device has before a program sets it).
+pub fn di_range(value: i16, min: i32, max: i32, span: i64) -> i32 {
+    if max <= min {
+        return 0;
+    }
     let range = (max - min) as i64;
     let guess = min + ((value as i64 + 32768) * range / 65535) as i32;
     let raw = (guess - 2..=guess + 2).map(|r| r.clamp(min, max)).find(|r| sdl_axis(*r, min, max) == value as i32).unwrap_or(guess.clamp(min, max));
-    (((raw - min) as i64 * 20000 + range / 2) / range - 10000) as i32
+    (((raw - min) as i64 * span + range / 2) / range) as i32
 }
 
 /// SDL's haptic level of a DirectInput magnitude: the smallest that SDL's DirectInput backend
@@ -158,6 +166,8 @@ pub struct DiDevice {
     pub is_wheel: bool,
     /// The product GUID, as `[CONTROLLERS] PGUIDn` holds it.
     pub pguid: String,
+    /// SDL's id (0: no device).
+    id: u32,
     joystick: *mut SDL_Joystick,
     /// The DirectInput number and the device's range of each of SDL's axes.
     slots: Vec<Option<(usize, i32, i32)>>,
@@ -217,6 +227,7 @@ impl DirectInput {
                     has_ff: false,
                     is_wheel,
                     pguid: product_guid(SDL_GetJoystickVendorForID(id), SDL_GetJoystickProductForID(id)),
+                    id: id.0,
                     joystick: std::ptr::null_mut(),
                     slots: Vec::new(),
                     state: DiState::default(),
@@ -250,22 +261,98 @@ impl DirectInput {
     /// The `JOY` numbers of a Windows `controls.ini`: `[CONTROLLERS] PGUIDn` names device n.
     pub fn ordered(mut self, ini: &ControlsIni) -> DirectInput {
         let mut rest = std::mem::take(&mut self.devices);
-        let mut listed = Vec::new();
-        let mut n = 0;
-        while ini.has_key("CONTROLLERS", &format!("PGUID{n}")) {
-            let pguid = ini.get_string("CONTROLLERS", &format!("PGUID{n}")).trim().trim_matches(['{', '}']).to_ascii_uppercase();
-            match rest.iter().position(|d| d.pguid == pguid) {
-                Some(k) => listed.push(rest.remove(k)),
-                None => listed.push(DiDevice { name: format!("{} (not connected)", ini.get_string("CONTROLLERS", &format!("CON{n}"))), ..placeholder(pguid) }),
-            }
-            n += 1;
-        }
+        // (the controls window names only the devices it has bound: a number between two of them may
+        // have no line, and goes to a device that has none either)
+        let named: Vec<Option<DiDevice>> = (0..64)
+            .map(|n| {
+                if !ini.has_key("CONTROLLERS", &format!("PGUID{n}")) {
+                    return None;
+                }
+                let pguid = ini.get_string("CONTROLLERS", &format!("PGUID{n}")).trim().trim_matches(['{', '}']).to_ascii_uppercase();
+                Some(match rest.iter().position(|d| d.pguid == pguid) {
+                    Some(k) => rest.remove(k),
+                    None => DiDevice { name: format!("{} (not connected)", ini.get_string("CONTROLLERS", &format!("CON{n}"))), ..placeholder(pguid) },
+                })
+            })
+            .collect();
+        let count = named.iter().rposition(Option::is_some).map_or(0, |n| n + 1);
+        let mut rest = rest.into_iter();
+        let mut listed: Vec<DiDevice> = named.into_iter().take(count).map(|d| d.or_else(|| rest.next()).unwrap_or_else(|| placeholder(String::new()))).collect();
         listed.extend(rest);
         for (k, d) in listed.iter_mut().enumerate() {
             d.index = k;
         }
         self.devices = listed;
         self
+    }
+
+    /// `--controls-devices`: the devices under the numbers the game gives them.
+    pub fn open_raw(ini: &ControlsIni) -> Result<DirectInput, String> {
+        Ok(DirectInput::open(0)?.ordered(ini))
+    }
+
+    /// Was a device plugged in or out since the devices were opened?
+    pub fn changed(&mut self) -> bool {
+        // SAFETY: called on the main thread of a process without a window; SDL's list is read within
+        // its count and freed
+        let mut now: Vec<u32> = unsafe {
+            // (SDL hears of new devices from udev only here, not in SDL_UpdateJoysticks)
+            sdl3::sys::events::SDL_PumpEvents();
+            let mut count: c_int = 0;
+            let ids = SDL_GetJoysticks(&mut count);
+            let now = (0..if ids.is_null() { 0 } else { count.max(0) as usize }).map(|k| (*ids.add(k)).0).collect();
+            SDL_free(ids.cast());
+            now
+        };
+        now.sort();
+        let mut had: Vec<u32> = self.devices.iter().filter(|d| d.id != 0).map(|d| d.id).collect();
+        had.sort();
+        now != had
+    }
+
+    /// The readings as AC's launcher has DirectInput's (0..65535), one line per attached device. An
+    /// Xbox-layout pad is listed for its number but shows nothing to bind: the game reads it as the
+    /// pad, not as a wheel's device.
+    // shortcut: a second device of the same model is left out (a device is known by its product
+    // GUID, which is what `[CONTROLLERS] PGUIDn` finds it by); two of one button box need more
+    pub fn raw_lines(&mut self) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut seen: Vec<&str> = Vec::new();
+        // SAFETY: SDL calls on joysticks this struct opened
+        unsafe {
+            SDL_UpdateJoysticks();
+            for entry in &self.devices {
+                let readable = !entry.joystick.is_null();
+                if entry.id == 0 || seen.contains(&entry.pguid.as_str()) || (readable && !SDL_JoystickConnected(entry.joystick)) {
+                    continue;
+                }
+                seen.push(&entry.pguid);
+                let mut axes = [0; 8];
+                let mut buttons = 0;
+                if readable {
+                    for (k, slot) in entry.slots.iter().enumerate() {
+                        if let Some((slot, min, max)) = *slot {
+                            axes[slot] = di_range(SDL_GetJoystickAxis(entry.joystick, k as c_int), min, max, 65535);
+                        }
+                    }
+                    buttons = SDL_GetNumJoystickButtons(entry.joystick).clamp(0, 128);
+                }
+                let guid = entry.pguid.to_lowercase();
+                lines.push(super::raw_line(super::RawDevice {
+                    joy: entry.index,
+                    name: &entry.name,
+                    instance: &guid,
+                    product: &guid,
+                    // DI8DEVTYPE_GAMEPAD, _DRIVING, _JOYSTICK
+                    kind: if entry.is_xinput { 0x15 } else if entry.is_wheel { 0x16 } else { 0x14 },
+                    has_axes: entry.slots.iter().any(Option::is_some),
+                    buttons: buttons as u32,
+                    axes,
+                    pressed: (0..buttons).filter(|k| SDL_GetJoystickButton(entry.joystick, *k)).map(|k| k as usize).collect(),
+                }));
+            }
+        }
+        lines
     }
 
     /// `InputDevice::poll` for every open device: a device that went away keeps its last
@@ -385,6 +472,7 @@ fn placeholder(pguid: String) -> DiDevice {
         has_ff: false,
         is_wheel: false,
         pguid,
+        id: 0,
         joystick: std::ptr::null_mut(),
         slots: Vec::new(),
         state: DiState::default(),
@@ -486,5 +574,11 @@ mod tests {
         let di = di.ordered(&ini);
         let names: Vec<_> = di.devices.iter().map(|d| (d.index, d.name.as_str())).collect();
         assert_eq!(names, [(0, "Xbox One For Windows (not connected)"), (1, "G29"), (2, "pedals"), (3, "other")]);
+        // the controls window bound only device 1: 0 has no line, and device 1 stays 1 in any order
+        let ini = ControlsIni::parse("[CONTROLLERS]\r\nCON1=G29\r\nPGUID1=C24F046D-0000-0000-0000-504944564944\r\n");
+        let di = DirectInput { devices: vec![device("G29", "C24F046D-0000-0000-0000-504944564944"), device("shifter", "00010002-0000-0000-0000-504944564944")], sdl: false };
+        let di = di.ordered(&ini);
+        let names: Vec<_> = di.devices.iter().map(|d| (d.index, d.name.as_str())).collect();
+        assert_eq!(names, [(0, "shifter"), (1, "G29")]);
     }
 }
