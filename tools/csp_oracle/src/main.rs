@@ -1660,10 +1660,11 @@ unsafe fn csp_altitude(acs: &Acs, dll: usize, folder: &std::path::Path, pit_y: O
 /// Task C5l row 1: rustyAC's +0x8bc070 (`csp::tyre_ext`) on the car's files against CSP's object.
 /// Masked: heap pointers and vectors (their lengths compared), the padding byte +0x7ab and the three
 /// fields CSP never writes (+0x24c, +0x75c, +0x203c: heap garbage, no write after +0x8bc070 returns).
-/// "Not yet": the entry count +0x240 and the two per-entry vectors +0x2050/+0x2068 (36 B an entry)
-/// of the compound stage (+0x8c0e40). Prints counts and offsets only (rule 5).
+/// The compound stage (+0x8c0e40, `csp::tyre_compound`): the entry count +0x240, every entry's bytes
+/// and vectors, and the FREQUENCY records of +0x2050/+0x2068 (36 B an entry). Not yet: the
+/// THERMAL_MODEL per-wheel objects (entry +0xe8). Prints counts and offsets only (rule 5).
 unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
-    use rustyac_physics::csp::{inipp, inipp_lua, tyre_ext::Extended};
+    use rustyac_physics::csp::{inipp, inipp_lua, tyre_compound, tyre_ext::Extended};
     let mut name = [0u16; 512];
     let length = GetModuleFileNameW(dll as Handle, name.as_mut_ptr(), 512) as usize;
     let std = inipp_lua::ini_std(std::path::Path::new(&String::from_utf16_lossy(&name[..length]))).expect("INIpp's Lua std from dwrite.dll");
@@ -1673,7 +1674,7 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
     };
     // the extra-tyre generation (+0x914710): CSP's tyres.ini as the car files (extension+0x28) cache it,
     // flattened (+0x149ceb0), against the port's sections, both written beside CSP_ORACLE_EXT
-    {
+    let tyres = {
         let load: extern "C" fn(usize, *mut inipp_csp::MsvcString, u8) -> *mut u8 = std::mem::transmute(dll + 0x150_7a10);
         let mut file = inipp_csp::MsvcString { buf: [0; 16], len: 9, cap: 15 };
         file.buf[..9].copy_from_slice(b"tyres.ini");
@@ -1689,11 +1690,23 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
         let sections = |t: &[&str]| t.iter().filter(|l| l.starts_with('[')).count();
         println!("tyre_gen: extended {extended}, CSP {} lines {} sections, port {} lines {} sections, {}", a.len(), sections(&a), b.len(), sections(&b),
             first.map_or("equal".into(), |l| format!("first difference at line {}", l + 1)));
-    }
-    let port = Extended::load(&ini("tyres.ini"), &ini("suspensions.ini"), read::<u8>(ext + 0xb0) != 0, read::<u8>(dll + 0x281_2b96) != 0).csp_bytes();
+        tyres
+    };
+    let extended = Extended::load(&tyres, &ini("suspensions.ini"), read::<u8>(ext + 0xb0) != 0, read::<u8>(dll + 0x281_2b96) != 0);
+    // AC's PhysicsEngine::isTyreLegal as CSP calls it (+0x67ee40 through the registered pointer)
+    let legal = |short: &str| {
+        let call: extern "C" fn(usize, *const inipp_csp::MsvcString) -> u8 = std::mem::transmute(read::<usize>(dll + 0x27f_9430));
+        assert!(short.len() < 16, "a SHORT_NAME of 16 bytes or more");
+        let mut name = inipp_csp::MsvcString { buf: [0; 16], len: short.len(), cap: 15 };
+        name.buf[..short.len()].copy_from_slice(short.as_bytes());
+        call(read::<usize>(dll + 0x281_4e40), &name) != 0
+    };
+    let file = |name: &str| rustyac_physics::data::read(&std::path::Path::new("content/cars").join(car_name).join("data").join(name)).ok().flatten();
+    let compounds = tyre_compound::load(&tyres, extended.header_version, &legal, &file);
+    let mut port = extended.csp_bytes();
+    port[0x240..0x244].copy_from_slice(&(compounds.len() as u32).to_le_bytes());
     let mut masked = vec![false; 0x22a8];
-    let not_yet = [(0x240, 4), (0x2050, 0x30)];
-    for (at, n) in [(0x0, 0x28), (0x7ab, 1), (0x24c, 4), (0x75c, 4), (0x203c, 4)].into_iter().chain(not_yet).chain([0x38, 0x98, 0xf8, 0x168, 0x1c8, 0x330, 0x400, 0x2080].map(|a| (a, 0x60))).chain([0x760, 0x7d8, 0x7f0].map(|a| (a, 0x18))) {
+    for (at, n) in [(0x0, 0x28), (0x7ab, 1), (0x24c, 4), (0x75c, 4), (0x203c, 4), (0x2050, 0x30)].into_iter().chain([0x38, 0x98, 0xf8, 0x168, 0x1c8, 0x330, 0x400, 0x2080].map(|a| (a, 0x60))).chain([0x760, 0x7d8, 0x7f0].map(|a| (a, 0x18))) {
         masked[at..at + n].fill(true);
     }
     let len = |at: usize| read::<usize>(&game[at + 8] as *const u8 as usize) - read::<usize>(&game[at] as *const u8 as usize);
@@ -1708,7 +1721,50 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
         }
     }
     let shown: Vec<String> = ranges.iter().map(|(a, b)| format!("{a:#x}..{b:#x}")).collect();
-    println!("tyre_ext: {} of {} bytes equal, vector lengths {}, not yet {} (+0x240, +0x2050..+0x2080), differ {}", masked.iter().filter(|m| !**m).count() - differ.len(), masked.iter().filter(|m| !**m).count(), if lengths { "equal" } else { "DIFFER" }, not_yet.iter().map(|(_, n)| n).sum::<usize>(), shown.join(" "));
+    println!("tyre_ext: {} of {} bytes equal, vector lengths {}, differ {}", masked.iter().filter(|m| !**m).count() - differ.len(), masked.iter().filter(|m| !**m).count(), if lengths { "equal" } else { "DIFFER" }, shown.join(" "));
+    compound_compare(game, &compounds);
+}
+
+/// The compound entries (+0x8c0e40) against CSP's: per entry, the bytes outside its vectors (the
+/// thermal pointers +0xe8..+0x108 and the tail padding +0x5f4 masked: an entry the vector moves on
+/// growth keeps garbage there), every vector's elements, and the first 24 bytes of its two FREQUENCY
+/// records (the last 12 are +0x8c0e40's stack left-overs: a dead std::string temp).
+unsafe fn compound_compare(game: &[u8], compounds: &[rustyac_physics::csp::tyre_compound::Compound]) {
+    let at = |p: usize| read::<usize>(&game[p] as *const u8 as usize);
+    let count = (at(0x10) - at(0x8)) / 0x5f8;
+    let mut bad = Vec::new();
+    let (mut bytes, mut equal, mut elements) = (0, 0, 0);
+    for (k, c) in compounds.iter().enumerate().take(count) {
+        let entry = std::slice::from_raw_parts((at(0x8) + k * 0x5f8) as *const u8, 0x5f8);
+        let mut masked = vec![false; 0x5f8];
+        masked[0xe8..0x108].fill(true);
+        masked[0x5f4..].fill(true);
+        for (slot, want) in &c.vectors {
+            masked[*slot..slot + 0x18].fill(true);
+            let (b, e) = (read::<usize>(entry[*slot..].as_ptr() as usize), read::<usize>(entry[slot + 8..].as_ptr() as usize));
+            let got = std::slice::from_raw_parts(b as *const u8, e - b);
+            elements += got.len();
+            if got != &want[..] {
+                bad.push(format!("#{k} vector {slot:#x} ({} vs {} B)", got.len(), want.len()));
+            }
+        }
+        for i in (0..0x5f8).filter(|&i| !masked[i]) {
+            bytes += 1;
+            if entry[i] == c.bytes[i] {
+                equal += 1;
+            } else if !bad.iter().any(|b| b.starts_with(&format!("#{k} byte"))) {
+                bad.push(format!("#{k} byte {i:#x}"));
+            }
+        }
+        for (r, list) in [0x2050, 0x2068].into_iter().enumerate() {
+            let record = std::slice::from_raw_parts((at(list) + 36 * k) as *const u8, 36);
+            let want: Vec<u8> = c.frequency[r].iter().flat_map(|f| f.to_le_bytes()).collect();
+            if record[..24] != want[..] {
+                bad.push(format!("#{k} frequency {r}"));
+            }
+        }
+    }
+    println!("tyre_compound: CSP {count} entries, port {}, {equal} of {bytes} entry bytes equal, {elements} vector bytes, not yet the thermal pointers +0xe8, differ {}", compounds.len(), if bad.is_empty() { "none".into() } else { bad.join(" ") });
 }
 
 /// One `Car::Car` on `engine` (physics GUID `guid`) with CSP's per-car set-up around it.

@@ -2,10 +2,8 @@
 
 //! Task C5l row 1: CSP's extended physics object of a car (`car.ini [HEADER] VERSION=extended-2`), as
 //! dwrite.dll 4305's loader +0x8bc070 makes it from `tyres.ini` and `suspensions.ini`
-//! (docs/csp/core.md, "C5l"). Offsets in comments are the 0x22a8-byte object's.
-//!
-//! shortcut: the per-compound entries (+0x8c0e40) and tyres.ini's extra-tyre generation
-//! (+0x90c6c0, +0x914710) are not ported yet; upgrade in C5l's next steps.
+//! (docs/csp/core.md, "C5l"). Offsets in comments are the 0x22a8-byte object's. `tyres` is the
+//! generated tyres.ini (csp::tyre_gen); the per-compound entries it holds are csp::tyre_compound.
 
 use super::inipp::Sections;
 
@@ -44,18 +42,18 @@ pub struct Extended {
     pub promoted: bool,
 }
 
-fn values<'a>(s: &'a Sections, sec: &str, key: &str) -> Option<&'a [Vec<u8>]> {
+pub(super) fn values<'a>(s: &'a Sections, sec: &str, key: &str) -> Option<&'a [Vec<u8>]> {
     let (_, vars) = s.iter().find(|(n, _)| n == sec.as_bytes())?;
     vars.iter().find(|(k, _)| k == key.as_bytes()).map(|(_, v)| v.as_slice())
 }
 
 /// The key's first value (sub_1802CCC20 index 0), empty when it has none.
-fn text(v: &[Vec<u8>]) -> &str {
+pub(super) fn text(v: &[Vec<u8>]) -> &str {
     v.first().map_or("", |t| std::str::from_utf8(t).unwrap_or(""))
 }
 
 /// sub_1802E6CF0 / sub_1802E74B0: the number (an empty value is 0), else `default`.
-fn float(s: &Sections, sec: &str, key: &str, default: f32) -> f32 {
+pub(super) fn float(s: &Sections, sec: &str, key: &str, default: f32) -> f32 {
     values(s, sec, key).map_or(default, |v| super::parse_float(text(v), 0.0) as f32)
 }
 
