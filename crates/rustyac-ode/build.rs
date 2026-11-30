@@ -91,6 +91,9 @@ fn main() {
         }
     }
     println!("cargo:rustc-link-search=native={}", lib.display());
+    // Embree's static library asks for large pages (OpenProcessToken, AdjustTokenPrivileges):
+    // advapi32, which a test binary that links nothing else of Windows' would miss
+    println!("cargo:rustc-link-lib=advapi32");
     for f in std::fs::read_dir(&lib).unwrap() {
         let name = f.unwrap().file_name().into_string().unwrap();
         if let Some(stem) = name.strip_suffix(".lib") {
