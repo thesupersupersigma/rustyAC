@@ -39,7 +39,10 @@ pub fn format(file: &str) {
         out.push_str(&line.replace('\r', ""));
         out.push_str("\r\n");
     }
-    let _ = net::write_all_text(file, &out);
+    // not AC's: an unchanged file keeps its time (the game takes the newer of two controls files)
+    if !crate::files::with(|f| f.read(file)).is_ok_and(|now| now == out.as_bytes()) {
+        let _ = net::write_all_text(file, &out);
+    }
 }
 
 /// `AppIniFile.Merge(source, target)`: a newer `HEADER/VERSION` replaces the player's file,

@@ -3,10 +3,11 @@
 //! Which button does what. The file format is AC's `controls.ini`, read with AC's rules
 //! ([`super::ini`]); a few sections that start with `RUSTYAC` hold what AC has no name for.
 //!
-//! Where the bindings come from, in this order: `--controls <file>`; `rustyac_controls.ini`
-//! in rustyAC's own folder, beside the exe or `--cfg-dir`'s parent (yours to edit); AC's own `Documents\Assetto Corsa\cfg\controls.ini`
-//! (only ever read); the built-in layout. Whatever is in use is written to
-//! `rustyac_controls.ini` if that file does not exist yet.
+//! Where the bindings come from, in this order: `--controls <file>`; the newer of the two files
+//! in rustyAC's own folder (beside the exe or `--cfg-dir`'s parent): `rustyac_controls.ini` (yours
+//! to edit) and, once the launcher's controls window has been opened, its `cfg\controls.ini`; AC's
+//! own `Documents\Assetto Corsa\cfg\controls.ini` (only ever read); the built-in layout. What the
+//! last two give is written to `rustyac_controls.ini` if that file does not exist yet.
 
 use std::path::{Path, PathBuf};
 
@@ -33,6 +34,8 @@ const AC_SECTIONS: [&str; 14] = [
     "FF_SKIP_STEPS",
     "__EXT_KEYBOARD_CLUTCH",
 ];
+/// rustyAC's own sections.
+const OWN_SECTIONS: [&str; 4] = ["RUSTYAC", "RUSTYAC_RESET", "RUSTYAC_PAUSE", "RUSTYAC_KEYS_2"];
 /// AC's command keys (with Ctrl) that rustyAC knows.
 const COMMAND_SECTIONS: [&str; 3] = ["ABS", "TRACTION_CONTROL", "AUTO_SHIFTER"];
 /// AC's sections of the engine-brake and hybrid cockpit buttons, in the order used here:
@@ -278,7 +281,7 @@ fn add_own_sections(ini: &mut ControlsIni) {
 /// The part of a `controls.ini` that rustyAC uses, with its own sections added.
 pub fn effective(source: &ControlsIni) -> ControlsIni {
     let mut ini = ControlsIni::default();
-    for section in AC_SECTIONS.iter().chain(&PAD_ACTIONS).chain(&COMMAND_SECTIONS).chain(&["RUSTYAC", "RUSTYAC_RESET", "RUSTYAC_PAUSE", "RUSTYAC_KEYS_2"]) {
+    for section in AC_SECTIONS.iter().chain(&PAD_ACTIONS).chain(&COMMAND_SECTIONS).chain(&OWN_SECTIONS) {
         for key in source.keys(section) {
             ini.set(section, &key, source.get_string(section, &key));
         }
@@ -364,6 +367,11 @@ impl Bindings {
     /// Finds the bindings as the module's head describes; `notes` gets what happened on the way.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load(options: &Options, notes: &mut Vec<String>) -> Bindings {
+        Bindings::load_from(options, ac_controls_path(), notes)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_from(options: &Options, ac: Option<PathBuf>, notes: &mut Vec<String>) -> Bindings {
         let try_file = |path: &Path, notes: &mut Vec<String>| -> Option<ControlsIni> {
             match ControlsIni::load(path) {
                 Ok(ini) if usable(&ini) => Some(ini),
@@ -385,13 +393,41 @@ impl Bindings {
         if options.default_controls {
             return Bindings { keep: false, ..Bindings::from_ini(&default_ini(), "the built-in layout (--default-controls)".to_string()) };
         }
-        let path = own_controls_path(&crate::conditions::own_dir(options));
-        if path.is_file() {
-            if let Some(ini) = try_file(&path, notes) {
-                return Bindings::from_ini(&ini, format!("{} (yours to edit; delete it to read AC's bindings again)", path.display()));
+        let own = own_controls_path(&crate::conditions::own_dir(options));
+        let window = crate::conditions::cfg_dir(options).join("controls.ini");
+        // until the launcher's controls window has been opened (it makes this folder), its file is
+        // a copy of AC's that nobody has touched
+        let opened = window.with_file_name("controllers").join("savedsetups").is_dir();
+        let modified = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        let mut found: Vec<_> = [(&own, true), (&window, opened)]
+            .into_iter()
+            .filter(|(path, counts)| *counts && path.is_file())
+            .filter_map(|(path, _)| Some((path, try_file(path, notes)?, modified(path))))
+            .collect();
+        // a stable sort: of two equally old files, yours
+        found.sort_by_key(|file| std::cmp::Reverse(file.2));
+        if let Some((path, ini, _)) = found.first() {
+            let why = match found.get(1) {
+                Some((other, ..)) => format!("not older than {}", other.display()),
+                None => "the only one of the two".to_string(),
+            };
+            if *path == &own {
+                return Bindings::from_ini(ini, format!("{} ({why}; yours to edit; delete it to read the other bindings again)", own.display()));
             }
+            // what only rustyAC's own file can say stays in force
+            let mut ini = ini.clone();
+            if let Some((_, mine, _)) = found.get(1) {
+                for section in OWN_SECTIONS {
+                    for key in mine.keys(section) {
+                        if !ini.has_key(section, &key) {
+                            ini.set(section, &key, mine.get_string(section, &key));
+                        }
+                    }
+                }
+            }
+            return Bindings { keep: false, ..Bindings::from_ini(&ini, format!("{} ({why}; the launcher's controls window writes it)", window.display())) };
         }
-        if let Some(path) = ac_controls_path() {
+        if let Some(path) = ac {
             if path.is_file() {
                 if let Some(ini) = try_file(&path, notes) {
                     return Bindings::from_ini(&ini, format!("{} (AC's own, read only)", path.display()));
@@ -631,6 +667,52 @@ mod tests {
         assert_eq!(KeyboardCarControl::from_ini(&pad_only.ini).keys.left, 0x25);
         #[cfg(not(target_arch = "wasm32"))]
         assert!(!usable(&ControlsIni::parse("[VIDEO]\nX=1\n")));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_newer_of_the_two_controls_files_counts() {
+        use std::time::{Duration, SystemTime};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/controls_test");
+        let (own, window, ac) = (dir.join("rustyac_controls.ini"), dir.join("cfg/controls.ini"), dir.join("ac.ini"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("cfg")).unwrap();
+        let mut options = Options { cfg_dir: Some(dir.join("cfg")), ..Options::default() };
+        let load = |options: &Options| {
+            let b = Bindings::load_from(options, Some(ac.clone()), &mut Vec::new());
+            (b.input_method, b.keep, b.command_modifier, b.origin)
+        };
+        let write = |path: &Path, text: &str, at: u64| {
+            std::fs::write(path, text).unwrap();
+            std::fs::File::options().write(true).open(path).unwrap().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(at)).unwrap();
+        };
+        let mine = "[HEADER]\nINPUT_METHOD=KEYBOARD\n[KEYBOARD]\nGAS=0x26\n[RUSTYAC]\nCOMMAND_MODIFIER=RCTRL\n";
+        write(&ac, "[HEADER]\nINPUT_METHOD=X360\n[X360]\nSTEER_THUMB=LEFT\n", 900);
+        write(&window, "[HEADER]\nINPUT_METHOD=WHEEL\n[STEER]\nJOY=0\n", 300);
+        // the window was never opened: its file does not count, whatever its time
+        assert_eq!(load(&options).0, "X360");
+        write(&own, mine, 200);
+        assert_eq!(load(&options).0, "KEYBOARD");
+        std::fs::create_dir_all(dir.join("cfg/controllers/savedsetups")).unwrap();
+        // the window's file is newer: it drives, with rustyAC's own keys from the other
+        let (method, keep, modifier, origin) = load(&options);
+        assert_eq!((method.as_str(), keep, modifier), ("WHEEL", false, CommandModifier::RightCtrl));
+        assert!(origin.contains("controls.ini (not older than ") && origin.contains("rustyac_controls.ini;"), "{origin}");
+        // yours is newer, or of the same time
+        for at in [400, 300] {
+            write(&own, mine, at);
+            let (method, keep, _, origin) = load(&options);
+            assert_eq!((method.as_str(), keep), ("KEYBOARD", true));
+            assert!(origin.contains("rustyac_controls.ini (not older than "), "{origin}");
+        }
+        // a newer file that cannot be used; the only one; --controls before both
+        write(&own, "[VIDEO]\nX=1\n", 500);
+        assert_eq!(load(&options).0, "WHEEL");
+        std::fs::remove_file(&own).unwrap();
+        assert_eq!(load(&options).0, "WHEEL");
+        options.controls = Some(ac.clone());
+        assert_eq!(load(&options).0, "X360");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
