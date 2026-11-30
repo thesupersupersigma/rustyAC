@@ -389,7 +389,7 @@ impl DiCarControl {
             v = 0.0;
         }
         controls.clutch = sat(1.0 - v);
-        // not AC's: a pressed pedal tells the automatic clutch aid to stand back
+        // not AC's: a pressed pedal can tell the automatic clutch aid to stand back (`clutch_override`)
         extra.clutch_pressed = v > 0.0;
         let b = self.hand_brake.pressed(di, key_down) as i32 as f32;
         controls.hand_brake = sat(self.hand_brake_axis.get_value(di(self.hand_brake_axis.joy).as_ref(), true) + b);

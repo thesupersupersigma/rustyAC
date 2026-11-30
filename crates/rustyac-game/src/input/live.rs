@@ -323,10 +323,8 @@ impl DriverSource for LiveSource {
         if extra.brake_balance_dn && !last.brake_balance_dn {
             self.pending_bias -= 1;
         }
-        if extra.clutch_pressed {
-            // for the next step, and every step the clutch stays pressed
-            self.pending_events |= event::MANUAL_CLUTCH;
-        }
+        // for the next step, and every step the clutch stays pressed
+        self.pending_events |= self.bindings.clutch_event(&extra);
         self.extra = extra;
     }
 

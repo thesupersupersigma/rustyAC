@@ -162,6 +162,9 @@ pub struct Options {
     pub focus_script: Vec<(f64, String)>,
     /// `--auto-shifter`: the automatic gearbox aid on at start.
     pub auto_shifter: bool,
+    /// `--clutch-override` (not AC's): the automatic clutch stands back while the driver holds
+    /// the clutch. Also `[RUSTYAC] CLUTCH_OVERRIDE=1` in the bindings.
+    pub clutch_override: bool,
     /// `--no-auto-clutch`: the automatic clutch aid off.
     pub no_auto_clutch: bool,
     /// `--auto-clutch`, `--no-auto-shifter`, `--auto-blip`, `--no-auto-blip`: the other ways
@@ -465,6 +468,7 @@ impl Default for Options {
             focus: 0,
             focus_script: Vec::new(),
             auto_shifter: false,
+            clutch_override: false,
             no_auto_clutch: false,
             auto_clutch: false,
             no_auto_shifter: false,
@@ -791,6 +795,8 @@ usage: rustyac [options]
   --auto-clutch         the automatic clutch aid on / off; default: on with a pad or the
   --no-auto-clutch      keyboard (the game forces it there and refuses to switch it off), else
                         as assists.ini says
+  --clutch-override     not AC's: the automatic clutch stands back while you hold the clutch
+                        (also [RUSTYAC] CLUTCH_OVERRIDE=1 in rustyac_controls.ini)
   --auto-blip           the automatic throttle blip on / off; default: as assists.ini says.
   --no-auto-blip        Off: a car with an electronic blip blips anyway, and a car with an
                         H-pattern gearbox also stops cutting the ignition on up-shifts
@@ -1088,6 +1094,7 @@ impl Options {
                 }
                 "--auto-shifter" => o.auto_shifter = true,
                 "--no-auto-shifter" => o.no_auto_shifter = true,
+                "--clutch-override" => o.clutch_override = true,
                 "--no-auto-clutch" => o.no_auto_clutch = true,
                 "--auto-clutch" => o.auto_clutch = true,
                 "--auto-blip" => o.auto_blip = Some(true),

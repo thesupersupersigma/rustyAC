@@ -96,6 +96,7 @@ there is no such file. `rustyac.exe --help` prints the same list in short.
 | `--damage <percent>` | assists.ini's | Mechanical damage: 0 off, 100 full. At 0 a crash bends no suspension and no tyre can burst. |
 | `--auto-shifter`, `--no-auto-shifter` | assists.ini's, else off | The automatic gearbox on or off. Alt+G or Ctrl+G switches it while driving. |
 | `--auto-clutch`, `--no-auto-clutch` | on with a pad or the keyboard, else assists.ini's | The automatic clutch on or off. With a pad or the keyboard the game forces it on. |
+| `--clutch-override` | off | While you hold the clutch (pedal, button or key) the automatic clutch stands back. Without it the automatic clutch wins, as in Assetto Corsa. Also `[RUSTYAC] CLUTCH_OVERRIDE=1` in `rustyac_controls.ini`. **not AC** |
 | `--auto-blip`, `--no-auto-blip` | assists.ini's | The automatic throttle blip on down-shifts, on or off. |
 | `--ideal-line`, `--no-ideal-line` | assists.ini's | The ideal line (the coloured arrows on the road) on or off from the start. Ctrl+I switches it while driving. |
 
@@ -475,7 +476,7 @@ You make it yourself; two keys are read.
 Two more files of rustyAC's own sit beside the program and are not for editing by hand:
 `rustyac_net.ini` (your own player id, made once) and `rustyac_controls.ini` (bindings saved by
 rustyAC; yours to edit). Once the launcher's controls window has been opened, the newer of it and the
-window's `cfg\controls.ini` counts; "bindings from ..." at the start says which and why, and the
+window's `cfg\controls.ini` counts, with and without the launcher; "bindings from ..." at the start says which and why, and the
 `[RUSTYAC...]` sections come from `rustyac_controls.ini` either way. `--controls` wins over both, and
 both win over Assetto Corsa's own controls.ini.
 
