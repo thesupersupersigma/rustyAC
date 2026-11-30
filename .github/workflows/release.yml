@@ -47,7 +47,9 @@ jobs:
     # shortcut: tag runs skip Linux (no Linux asset) until the first Linux build's tester results
     # are in (docs/platforms.md 13); revert this commit to build and publish it with a tag again
     if: ${{ inputs.linux_only }}
-    runs-on: ubuntu-24.04
+    # glibc 2.35, so the programs start on Ubuntu 22.04, Debian 12, Mint 21, Fedora 36 and newer
+    # shortcut: GitHub removes this runner on 2027-04-17, then ubuntu-24.04 with `container: ubuntu:22.04`
+    runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
       - name: Check the tag's form
@@ -64,9 +66,15 @@ jobs:
           ref: ${{ inputs.linux_only && github.ref || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
           persist-credentials: false
 
-      # the launcher's browser (wry on WebKitGTK 4.1, GTK 3); SDL 3 is built into the game
-      - name: Install the launcher's libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev
+      # the launcher's browser (wry on WebKitGTK 4.1, GTK 3), and the headers of what SDL 3 (built
+      # into the game) loads at run time: a missing one leaves its driver out, or stops SDL's build
+      - name: Install the launcher's and SDL's libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev libdecor-0-dev libegl-dev libgl-dev libdrm-dev libgbm-dev \
+            libudev-dev libdbus-1-dev libusb-1.0-0-dev libasound2-dev libpulse-dev
 
       - name: Install Rust
         run: rustup toolchain install --no-self-update

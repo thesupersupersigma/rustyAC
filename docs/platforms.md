@@ -40,8 +40,9 @@ and the plan: [platform_differences.md](platform_differences.md).
   the install, never replacing it.
 - **P3d (branch `web`), section 15:** each tester round is one whole file (`TEST_ROUND=`), round
   2 built and proved; `docs/platform_differences.md`; the Linux gap hunt (the keyboard layouts and
-  the surface fixed, glibc 2.43 found, `linux_check.sh` records the tester's setup). **Resume at
-  15.5**: round 2's archive.
+  the surface fixed, glibc 2.43 found, `linux_check.sh` records the tester's setup). Resume 1
+  (15.6): the programs need glibc 2.35 at most. **Resume at 15.6** (CI's own file), then 15.5 (round
+  2's archive).
 
 ## 1. Plain-English summary
 
@@ -1871,7 +1872,7 @@ one monitor, and if so did the game open on the one you wanted.
 | F2 | Steam's folders | `install.rs`: native, `~/.steam/steam`, Flatpak | Snap's Steam, custom roots | tester | later (the chooser covers it) |
 | F3 | Case-insensitive files | `vfs::on_disk` | ext4, and NTFS through ntfs3 / ntfs-3g (case-sensitive lookups too) | 13.3's proof | none needed |
 | F4 | ASCII paths | Rust paths are bytes; `net::uri_path` percent-encodes every other byte | spaces, umlauts | **WSL: the e2e ran in a folder named `r2 Test ü`** | none needed; a non-ASCII user name: tester |
-| B1 | The system's glibc is as new as the build's | the build | **the WSL-built tester files need glibc 2.43** (2.38's `__isoc23_*` and `strlcpy` from SDL built with GCC's C23 default; 2.43's `atan2f`, `acosf`, `asinf`, `sinhf`, `coshf`, `log10f`); the launcher 2.39. Ubuntu 24.04 (2.39), Debian 12 (2.36) can't start it | **WSL: `objdump -T`** (`re/scratch/taskP3d/libs.txt`) | later, small: build tester files on an older base (CI's `ubuntu-24.04`, or an Ubuntu 24.04 WSL distro); `linux_check.sh` now says so |
+| B1 | The system's glibc is as new as the build's | the build | **the WSL-built tester files need glibc 2.43** (2.38's `__isoc23_*` and `strlcpy` from SDL built with GCC's C23 default; 2.43's `atan2f`, `acosf`, `asinf`, `sinhf`, `coshf`, `log10f`); the launcher 2.39. Ubuntu 24.04 (2.39), Debian 12 (2.36) can't start it | **WSL: `objdump -T`** (`re/scratch/taskP3d/libs.txt`) | **fixed** (15.6): built on Ubuntu 22.04, 2.35 at most, checked by `package_linux.sh` |
 | B2 | The libraries | the launcher needs webkit2gtk-4.1, GTK 3, libsoup 3, JavaScriptCore; the game only libc, libm, libgcc_s, the rest loaded when there (X11, Wayland, libdecor, Vulkan, PulseAudio, ALSA, udev, D-Bus) | missing packages | **WSL: `readelf -d`, `strings`** + `ldd` in `linux_check.sh` | none needed |
 
 None of the physics or the AI reaches glibc's float maths: they go through `rustyac_math::pure`;
@@ -1881,11 +1882,11 @@ no proved bit.
 
 **Tester coverage we still want** (for Super's Discord):
 - a German keyboard (the round-2 tester) and a **French AZERTY** one;
-- **Ubuntu 24.04 / Debian 12 / Mint** (after B1's build on an older base), **Fedora**;
+- **Ubuntu 22.04 / 24.04, Debian 12, Mint** (a file made as in 15.6, not r2), **Fedora**;
 - **GNOME on Wayland** (title bars, scaling), **a tiling window manager** (Sway, Hyprland, i3);
 - **NVIDIA's own driver**, an **Intel** GPU, an **older AMD** card (Polaris / Vega);
 - **HiDPI with fractional scaling** (125 %, 150 %) and **two or more monitors**, a 144 Hz+ screen;
-- the **Steam Deck** (gamescope, SteamOS; after B1);
+- the **Steam Deck** (gamescope, SteamOS; a file made as in 15.6);
 - wheels: **Thrustmaster** (T300 / T150 / TMX), **Fanatec**, **Moza / Simagic**, **Logitech G920 /
   G923**, a **G25 / G27 / Driving Force GT** (the known layouts);
 - pads: **DualShock 4 / DualSense**, **Switch Pro**, **8BitDo**;
@@ -1921,8 +1922,7 @@ no proved bit.
   (left first?), `hand.txt`'s force feedback lines and slowest / latest step, the pedal answer, and
   the new facts (the setup line should say `qwertzuiop` on the German tester's keyboard; the title
   bar, sharpness and monitor answers).
-- **Later, sized in 15.3:** B1 (tester files on an older glibc base, small: before any tester not
-  on a rolling distro), W6 (the controls window, about 2), W1 (known wheels as testers report
+- **Later, sized in 15.3:** W6 (the controls window, about 2), W1 (known wheels as testers report
   them), K6 (the browser's keys by layout, small), D1 (a high-density window, small), A1 (log
   FMOD's output, small).
 - **Super:** disk is 16 GB free (19 GB at the start); `archive_kept.sh --move` could not reach
@@ -1930,3 +1930,71 @@ no proved bit.
   recordings wait). Build folders to decide on: `rustyAC-web/target` 31 GB,
   `re/scratch/taskP2/target-linux` 19 GB, `rustyAC/target` 15 GB. The round-1 file
   `l8_dist/rustyAC-test-linux-x64.tar.gz` (581 MiB) is superseded by r2 and can go when you like.
+
+### 15.6 Resume 1: every Linux file starts on glibc 2.35
+
+**Route.** CI builds the programs, the tester's pack is added here: `release.yml`'s Linux job now
+runs on `ubuntu-22.04` (glibc 2.35), and `package_linux.sh` takes the programs from
+`PROGRAMS=<folder>` (CI's unpacked tar.gz). Kunos' files never reach CI. `package_linux.sh` reads
+each packed ELF file with `objdump -T` and stops if one needs more than 2.35, in CI as well as here.
+
+**Two things found on the way:**
+- **The job had never built.** Its one run (45938901615, 2026-11-27) failed in SDL 3's CMake step:
+  the job installed only the launcher's libraries, and a missing SDL header stops SDL's build. It
+  now installs all of them; a clean Ubuntu 22.04 with that list, a compiler, CMake and pkg-config
+  builds both programs.
+- **GitHub removes the `ubuntu-22.04` machine on 2027-04-17** (actions/runner-images issue 14254;
+  jobs fail on purpose on 2027-03-23, 03-30, 04-06 and 04-13). Marked `shortcut:` in the job: then
+  `ubuntu-24.04` with `container: ubuntu:22.04`.
+
+**The highest GLIBC_ version each shipped file needs** (`objdump -T`, `g22_pack.sh`):
+
+| file | built in WSL (26.04) | built on 22.04 |
+|---|---|---|
+| `rustyac` | 2.43 | **2.35** |
+| `rustyac-launcher` | 2.39 | **2.34** |
+| `libfmod.so.14`, `libfmodstudio.so.14` (Firelight's) | 2.2.5 (GLIBCXX 3.4) | the same files |
+
+SDL loads the same libraries by name in both, plus `libfribidi` and `libthai` on 22.04.
+
+**Proved** with programs built by the job's own steps (`re/scratch/taskP3d/glibc22.sh` reads the
+package list, Build and Test out of `release.yml`) in a clean Ubuntu 22.04 WSL distro
+(`rustyac-2204`, its disk in `re/scratch/taskP3d/ubuntu2204`), packed with the test pack
+(`re/scratch/taskP3d/g22_dist/`):
+- the job's tests on 22.04: all pass;
+- the guard: exit 1 and nothing packed for the 2.43 build, exit 0 for the 22.04 build;
+- round 2's flow (`g22_e2e.sh`: a hidden X display, the fake G29) on **26.04**, in the folder
+  `r2 Test ü`: exit 0, 19216 physics steps, force feedback without errors, the archive made;
+- the same file on **22.04** (glibc 2.35, `g22_e2e_home.sh`): exit 0, 16194 steps at 331.9 Hz, the
+  force test's three forces at the kernel, no library missing; its launcher ran AC's menu page until
+  our 90 s limit stopped it (`g22_launch.sh`, 577 log lines; its 28 `_localized` lines are the
+  theme's, as in 13.2's runs on 26.04). The flow's folder there is `r2 Test`, see the next paragraph.
+
+**A crash on 22.04 that isn't rustyAC's:** in a folder with a non-ASCII letter the game crashed in
+AMD's Windows driver inside WSL (`amdxc64.so`, loaded by Mesa 23.2's EGL). `vkegl.c`, a few lines of C
+without rustyAC, crashes in `/home/.../ü` too and runs in a plain folder; rustyAC runs in plain
+folders and in ones with a space. A real Linux machine does not have that driver.
+
+**Not a fault either:** in a first run on WSLg's screen the physics stopped after 1 step: another
+window had the focus, and the game pauses without it. The proofs now use a hidden display.
+
+**Not done: CI's own file.** The job can only run once the commits are pushed (Super's). Then, in
+the worktree:
+
+```
+gh workflow run release.yml --ref web -f linux_only=true
+gh run watch
+gh run download --name linux-x64 --dir re/scratch/taskP3d/ci
+```
+
+and in WSL, the next round's file from CI's programs:
+
+```
+mkdir -p re/scratch/taskP3d/ci && tar -xzf re/scratch/taskP3d/ci/rustyAC-v1.1.6-linux-x64.tar.gz -C re/scratch/taskP3d/ci
+TEST_PACK=re/scratch/taskP3/tp/rustyAC-test-pack.zip TEST_ROUND=<n> PROGRAMS=re/scratch/taskP3d/ci/rustyAC-v1.1.6-linux-x64 \
+    packaging/package_linux.sh 1.1.6 re/scratch/taskP3/l8_inputs re/scratch/taskP3/l8_dist
+```
+
+**Resume here:** run `g22_e2e.sh` (26.04) and `g22_e2e_home.sh` (22.04) on the file made from CI's
+programs (they read `g22_dist/rustyAC-test-linux-x64-r2.tar.gz`). Then the distro can go
+(6.5 GB): `wsl --unregister rustyac-2204`.
