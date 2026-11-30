@@ -2020,3 +2020,59 @@ X display. It likely was not in Resume 1's `g22_launch.sh` run either (same envi
 watch`, `gh run download --name linux-x64 --dir re/scratch/taskP3d/ci`, unpack it there, `ci_pack.sh`
 with the new round's number. **Resume here:** nothing left in 15.6. The distro `rustyac-2204` can go
 (`wsl --unregister rustyac-2204`); next is 15.5.
+
+## 16. Task W6: AC's controls window in the launcher (Windows and Linux)
+
+### 16.1 Survey
+
+**Where it lives:** nothing of it is in the theme. The theme's button asks `ac://showcontrols`, and
+the launcher's native side (`AssettoCorsa.exe`, C#) shows a WPF control over the browser:
+`AC.Launcher.Controls.ControllerSetupSlimDX` (2,269 lines of code, 836 of XAML, 98 boxes to bind,
+24 sliders), with the preset lists (`ControllerConfigList`), the calibration wizard
+(`WizardControl`, 969 + 302 lines) and about 1,500 lines of small parts. It reads devices through
+SlimDX (DirectInput and XInput) on a 50 ms timer. The page makes no `ac://` call: the only bridge
+traffic is `showcontrols` (answered today) and the `ACControlsEvent` the window sends the theme
+(`Visible`, `Error`: not sent today).
+
+| Page or feature | AC's call | The bridge today | Needed |
+|---|---|---|---|
+| open and close | `ac://showcontrols`; event `ACControlsEvent Visible true/false` (the theme then rereads `controls?HEADER/INPUT_METHOD`) | opens rustyAC's own sliders page; no event | the window; the event |
+| errors at start ("... not connected") | event `ACControlsEvent Error <text>` | none | the event, with the window |
+| device list, plugging and unplugging | DirectInput 8 `EnumDevices` (game controllers, attached), every 41st tick; writes `cfg\controllers\<instance guid>.ini` (NAME, PRODUCT) | none | the game's device layer, raw values 0..65535 |
+| bind an axis (steer, throttle, brakes, clutch, handbrake) | the axis' moves added up until a threshold (3000 steer, 6000 pedals, 15000 on a gamepad); writes `AXLE`, `JOY`, `MIN`, `MAX` / `SCALE`, `[CONTROLLERS] CONn`, `PGUIDn` (the **instance** GUID, upper case) | none | port |
+| bind a button (gears, shifter, 25 secondary ones) | a button's **release**; the same writes; "already assigned: press again" | none | port |
+| hats | listed by DirectInput, but AC never shows or binds them (`ListPOVs` stays empty) | none | nothing |
+| pedals' range, invert, combined | `MIN` / `MAX` swapped or set from a two-thumb slider | none | port |
+| degrees, FF gain / filter / minimum force / kerb / road / slip / ABS, understeer, half rate, brake gamma, steering gamma / filter / speed, debouncing | one ini key per slider or tick (`IniWriteValue`), snapped as WPF's `Slider` does | `savejsontoini` writes five of them from rustyAC's page | port |
+| X360 tab | XInput pad 0; `XBOXBUTTON`, `[X360]` | none | port |
+| keyboard / mouse tab | WPF keys; `KEY=0x..; Name`, `[KEYBOARD]` | none | port |
+| input method | the tab itself: `[HEADER] INPUT_METHOD` | none | port |
+| presets (load), saved setups (save, load, delete) | file copies in `cfg\controllers\presets` and `savedsetups`, then `AppIniFile.Merge` with the game's `controls.ini` | `copyini`, `Merge` ported | port |
+| calibration wizard | the window's own wizard: wheel, pedals, shifter in steps, then the same writes with `MIN` / `MAX` measured | none | port |
+| **test force** | **AC has none** (no force effect is ever made by the launcher) | none | nothing; `rustyac --ffb-test` stays |
+| labels | `launcher\locales\<language>.ini` of the player's install, English text in the code | none | port (read from the install) |
+
+**Not expected, found on the way:** the game itself does not read `[SHIFTER]` yet
+(`input/wheel.rs`: "Not ported: the H-pattern shifter"), on any system. Binding gears that do
+nothing would be no use, so it is part of this task.
+
+**Estimate:** 3 to 3.5 sessions (the prompt: 2): the real window in an oracle with stand-in devices
+0.5, the window's model 0.75, the wizard 0.5, the page on both shells with the device source 0.75,
+the H-shifter 0.5, the Linux proofs 0.5. Done in committed, proven parts.
+
+### 16.2 The oracle (done)
+
+`tools/launcher_oracle --controls <script>` (`Controls.cs`) shows **the real
+`ControllerSetupSlimDX`** off the screen, its timer stopped, and does what a player does line by line
+(click a box, press a key, drag a slider, tick a box, pick a preset, `TICK n` polls). The devices come
+from a stand-in `dinput8.dll` / `xinput1_3.dll` (`standin/standin.c`) that reads a text file, so
+wheels, shifters and pads can be made up, moved, pressed and unplugged without hardware. After each
+line the parts of the window's state that changed and the files it wrote go to a transcript. The
+player's folder is a fake one and `Documents\Assetto Corsa` is checked to be unchanged.
+
+### 16.3 Resume here (W6)
+
+Next: the window's model in `rustyac-launcher` (`controls.rs`), compared with 16.2's transcripts and
+the `cfg` folders both sides leave; then the page, the device source, the wizard, the H-shifter, the
+Linux proofs. Scripts: `re/scratch/taskW6/` (`b.sh` builds the oracle, `o.sh <name>` runs
+`s/<name>.txt`; `tools\launcher_oracle\standin\build.cmd x86 target\standin\x86` the stand-ins).

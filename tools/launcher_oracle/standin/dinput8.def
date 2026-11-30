@@ -1,0 +1,2 @@
+EXPORTS
+  DirectInput8Create=Fake_DirectInput8Create
