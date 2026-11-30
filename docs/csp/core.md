@@ -85,16 +85,17 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 5. +0x8c0e40 ported | `csp::tyre_compound` (+0x8c0e40) on the generated tyres.ini: entries, count +0x240 and FREQUENCY records equal in process on BDC S14 (4 entries), VRC alpha 2026 (7) and the other nine BDC cars; `CSP_ORACLE_ILLEGAL` forces isTyreLegal (dropped and all-refused compounds equal); THERMAL_MODEL per-wheel objects (+0x8e6fb0) and `_MAP` objects (+0x8bbce0) not built |
 | C5l Resume 4. extra tyres ported | `csp::tyre_gen` (+0x914710: +0x90c6c0, rain +0x9153f0, post passes); CSP's flattened tyres.ini after generation equal in process: BDC S14 516 lines 22 sections (4 compounds, rain added), VRC alpha 2026 1672 lines 35 sections; ice generators not ported (not reached) |
 | C5l Resume 3. +0x8bc070 ported | `csp::tyre_ext`; in process 7927/7927 compared bytes equal on BDC S14 and VRC alpha 2026; 52 B not yet (+0x240, +0x2050..+0x2080, compound stage); extra-tyre generation mapped, not ported |
 | C5l Resume 2 s1. key survey, dump | acd_check --keys: BDC sets only Vanilla keys (CSP keys all default), VRC alpha 2026 sets 88 (second car); CSP_ORACLE_EXT dump; LUTs already ported; extra-tyre generation is new row-1 scope; no port yet |
 | C5l Resume 1 s1. row 1 keys | csp_oracle kind `K` logs the ini names: 137 tyre keys (21 LUTs) in a second loader +0x8c0e40; rows 1-2 about 3-3.5 sessions, not 1-2; stopped before a port (rule 32, disk under 18 GB) |
 
-**Resume here:** C5l Resume 3 ported the first loader, +0x8bc070 (`csp::tyre_ext`). It matches
-CSP byte for byte on BDC S14 and VRC alpha 2026 in process, except 52 "not yet" bytes from the
-compound stage. C5l Resume 4 ported extra-tyre generation (`csp::tyre_gen`): CSP's generated
-tyres.ini equal on both cars. Next is the compound stage +0x8c0e40. The path is about 12-16 sessions (see
-"Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+**Resume here:** C5l Resume 5 ported the compound loader +0x8c0e40 (`csp::tyre_compound`); the
+extended object and its compound entries match CSP byte for byte in process on all ten BDC cars and
+VRC alpha 2026, except the THERMAL_MODEL per-wheel pointers (+0xe8). Next: the thermal objects
+(+0x8e6fb0), the `_MAP` objects, the test-car root, then this task's open branches. The path is about
+10-14 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 Phase 2's Lua host is still open
 ([C5k](#c5k-the-cars-csp-record)).
 
@@ -1978,5 +1979,34 @@ the whole path is about 12-16 (task: 10-14). Session 1 stopped before a port. Di
 **Re-estimate.** The generation is about 1-1.5 sessions, and +0x8c0e40 about 1.5-2. Rows 1-2 are
 about 3-4 sessions; the path is about 12-16.
 
-**Resume here (C5l):** extra-tyre generation is done (Resume 4). Next: +0x8c0e40 against
-`CSP_ORACLE_EXT`'s entries and the 52 "not yet" bytes, then row 2. Sessions left: about 12-16.
+### C5l Resume 5: the compound loader
+
+- `csp::tyre_compound::load(tyres, header_version, legal, file)` ports +0x8c0e40 for every
+  compound ([FRONT]/[REAR], then [FRONT_n]/[REAR_n] while [FRONT_n] has a NAME). `csp::lut` now holds
+  the LUT parser (moved from `lua_natives`). `Extended::load` reads the generated tyres.ini.
+- Oracle: `ext_compare` passes CSP's own `PhysicsEngine::isTyreLegal` (pointer dll+0x27f9430, `this`
+  = dll+0x2814e40). It takes a **`std::wstring`**: a narrow string makes CSP see "C " and keep every
+  compound. `compound_compare` reads CSP's entry vector (object +0x8/+0x10). It masks +0xe8..+0x108
+  (thermal pointers) and +0x5f4..+0x5f8 (tail padding, garbage after the vector grows). It compares
+  the first 24 B of each 36-B FREQUENCY record; the last 12 are stack leftovers of a dead `std::string`.
+- `CSP_ORACLE_ILLEGAL=<SHORT_NAME,...|*>` swaps the isTyreLegal pointer for a stub that refuses
+  those names. VRC alpha 2026 with C4,WET refused: 5 entries equal. With all 7 refused: CSP's second
+  pass loads all 7, equal.
+- Results, in process (`re/scratch/taskC5l/survey.sh`, `r5all.sh`): BDC S14 4 entries 2800/2800
+  bytes, 1264 vector bytes; VRC alpha 2026 7 entries 4900/4900, 4340 vector bytes; tyre_ext 7931/7931
+  with +0x240. The other nine BDC cars: tyre_gen 516 lines, tyre_ext and tyre_compound the same.
+- Not built: the THERMAL_MODEL per-wheel objects (VRC reaches them: [THERMAL_MODEL] VERSION > 0).
+  +0x8e6fb0(ctx, entry, wheel, ini, version) allocates 864 B, constructor +0x8e4eb0, keys through
+  +0x8ea8c0 (BRAKE_TO_CORE, CONDUCTIVITY, RIM_*, EFFUSIVITY, ...) and +0x8e5e10. About 7400
+  instructions, 1-1.5 sessions. 33 of its key names are built by a different stack-string table
+  (0x1808e7c73..0x1808e8307), not yet decoded by `decode_keys.py`.
+- Not built: the `_MAP` objects (+0x8bbce0 into +0x190, +0x208, +0x218, +0x228, +0x268, +0x278).
+- Test cars: `re/csp/fakeac/content` is a link to the real AC content, so a test car must not go there.
+  The plan is a second fake root under `ignored/testcars/` with its own content/ (junctions for the
+  track and the cars, the test car unpacked with `tools/acd_extract.py --car <dir> --out <dir>`).
+  Not built yet.
+
+**Resume here (C5l):** +0x8c0e40 is ported (Resume 5). Next: the thermal objects +0x8e6fb0, the
+`_MAP` objects, the test-car root, then Resume 5 item 2 (ice, drm_* rain, FRICTION_K/ROLLING_K
+missing) and the untaken +0x8c0e40 branches (header version < 4, inline LUT, missing LUT file), then
+row 2. Sessions left: about 10-14 (rows 1-2 about 3 of them).
