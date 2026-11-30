@@ -38,5 +38,33 @@ for req in ${LAUNCHER_LISTS:-$gold/launcher}/*.req; do
         verdict "launcher $name" DIFFERENT "$(grep -m1 -E '^DIFFERENT|^Only|differ' "$out/$name.diff.txt") $res"
     fi
 done
+# The controls window (Task W6): AC's own WPF window off the screen, with the devices of a stand-in
+# dinput8.dll / xinput1_3.dll, and the port's, through the same script (tools/proofs/launcher/controls):
+# after every step the window's state and the files it wrote, at the end the whole cfg folder.
+scripts=$(for s in tools/proofs/launcher/controls/*.txt; do keep "controls_$(basename "$s" .txt)" && echo "$s"; done)
+if [ -n "$scripts" ]; then
+    MSYS_NO_PATHCONV=1 cmd /c "tools\\launcher_oracle\\standin\\build.cmd x86 target\\standin\\x86" > "$out/standin.txt" 2>&1 || { echo "the stand-in DLLs did not build (see $out/standin.txt)" >&2; exit 2; }
+    build controls cargo build --release --locked --quiet -p rustyac-launcher --example controls
+    printf 'SETUP x\n' > "$out/setup.req"
+fi
+for script in $scripts; do
+    name=controls_$(basename "$script" .txt)
+    for side in o p; do
+        rm -rf "$fake/docs"; mkdir -p "$fake/docs/cfg"
+        "$LO" --docs "$(cygpath -w "$fake/docs")" --requests "$(cygpath -w "$out/setup.req")" --out "$(cygpath -w "$out/setup.txt")" > "$out/$name.setup.log" 2>&1
+        if [ $side = o ]; then
+            timeout 300 "$LO" --docs "$(cygpath -w "$fake/docs")" --controls "$(cygpath -w "$script")" --standin "$(cygpath -w "$repo/target/standin/x86")" --out "$(cygpath -w "$out/$name.oracle.txt")" > "$out/$name.oracle.log" 2>&1
+        else
+            timeout 300 target/release/examples/controls.exe "$ac" "$fake/docs" "$script" "$out/$name.port.txt" > "$out/$name.port.log" 2>&1
+        fi
+        rm -rf "$fake/$side"; mv "$fake/docs/cfg" "$fake/$side"
+    done
+    diff "$out/$name.oracle.txt" "$out/$name.port.txt" > "$out/$name.diff.txt" 2>&1 && diff -r "$fake/o" "$fake/p" >> "$out/$name.diff.txt" 2>&1; same=$?
+    if [ $same = 0 ] && grep -q 'unchanged' "$out/$name.oracle.log"; then
+        verdict "launcher $name" IDENTICAL "$(grep -c '^== ' "$out/$name.oracle.txt") steps, $(grep -c '^file ' "$out/$name.oracle.txt") files written"
+    else
+        verdict "launcher $name" DIFFERENT "$(head -n 2 "$out/$name.diff.txt" | tr '\n' ' ' | cut -c1-200)"
+    fi
+done
 rm -rf "$fake"
 summary

@@ -8,8 +8,9 @@
 // See docs/port/launcher.md.
 //
 //   launcher_oracle --docs <fake folder> --requests <file> --out <transcript> [--lobby 127.0.0.1:<port>]
+//   launcher_oracle --docs <fake folder> --controls <script> --standin <folder of the stand-in DLLs> --out <transcript>
 //
-// --lobby moves the launcher's lobby host (ACRequestHandler._lobbyserver) to the stand-in of
+// --controls drives the launcher's controls window (Controls.cs). --lobby moves the launcher's lobby host (ACRequestHandler._lobbyserver) to the stand-in of
 // LobbyServer.cs and lets the online handlers run; without it they are refused.
 //
 // A request file has one line a request: `GET <url>`, `POST <url><TAB><body>`, or
@@ -69,7 +70,7 @@ static class Program
 
     static int Main(string[] args)
     {
-        string docs = null, requests = null, outFile = null, lobby = null, serve = null, log = null;
+        string docs = null, requests = null, outFile = null, lobby = null, serve = null, log = null, controls = null, standin = null;
         int port = 0;
         for (int i = 0; i + 1 < args.Length; i += 2)
         {
@@ -81,13 +82,15 @@ static class Program
                 case "--lobby": lobby = args[i + 1]; break;
                 case "--serve": serve = args[i + 1]; break;
                 case "--port": port = int.Parse(args[i + 1]); break;
+                case "--controls": controls = args[i + 1]; break;
+                case "--standin": standin = Path.GetFullPath(args[i + 1]); break;
                 case "--log": log = args[i + 1]; break;
                 default: Console.Error.WriteLine("unknown option " + args[i]); return 2;
             }
         }
         if (serve != null && port > 0 && log != null)
             return LobbyServer.Serve(serve, port, log);
-        if (docs == null || requests == null || outFile == null)
+        if (docs == null || (requests == null && controls == null) || (controls != null && standin == null) || outFile == null)
         {
             Console.Error.WriteLine("usage: launcher_oracle --docs <fake folder> --requests <file> --out <transcript> [--lobby 127.0.0.1:<port>]");
             Console.Error.WriteLine("       launcher_oracle --serve <recordings> --port <n> --log <file>");
@@ -154,7 +157,9 @@ static class Program
         Type appIni = launcher.GetType("AC.Launcher.Utility.AppIniFile", true);
         MethodInfo message = handlerType.GetMethod("Message", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, null, new[] { typeof(string), typeof(bool) }, null);
 
-        using (var transcript = new FileStream(outFile, FileMode.Create))
+        if (controls != null)
+            Controls.Run(launcher, docs, standin, controls, outFile);
+        else using (var transcript = new FileStream(outFile, FileMode.Create))
         {
             foreach (string raw in File.ReadAllLines(requests, Encoding.UTF8))
             {

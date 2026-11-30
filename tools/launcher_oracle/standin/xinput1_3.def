@@ -1,0 +1,8 @@
+EXPORTS
+  XInputGetState=Fake_XInputGetState @2
+  XInputSetState=Fake_XInputSetState @3
+  XInputGetCapabilities=Fake_XInputGetCapabilities @4
+  XInputEnable=Fake_XInputEnable @5
+  XInputGetDSoundAudioDeviceGuids=Fake_XInputGetDSoundAudioDeviceGuids @6
+  XInputGetBatteryInformation=Fake_XInputGetBatteryInformation @7
+  XInputGetKeystroke=Fake_XInputGetKeystroke @8
