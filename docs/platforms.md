@@ -2167,5 +2167,42 @@ own start (before its theme listens) come when the window is opened instead; the
 ### 16.5 Resume here (W6)
 
 W6 is done. The H-pattern shifter in the game (`wheel.rs`, `DICarControl::acquireControls` @
-0x14007fe70, the branch left out) is **Task I1**: the gears are bound and written, the game does not read
-`[SHIFTER]` yet.
+0x14007fe70, the branch left out) was Task I1 (section 17).
+
+## 17. The H-pattern shifter and the two controls files (Task I1, done)
+
+**The rules** (`DICarControl` in acs.exe; `input/wheel.rs`):
+
+| Key / event | What it does |
+|---|---|
+| `[SHIFTER] ACTIVE` | 0 or missing: nothing else is read, the paddles shift. Else the lever is on ("preferred") |
+| `JOY` | the device of the lever; not there: neutral, always |
+| `GEAR_1` ... `GEAR_7`, `GEAR_R` | the buttons; -1: none; a missing key is button 0. Numbers outside 0..127 read the bytes beside the buttons (axes before, hats behind), and so do we; past those (-33 and less, 144 and more) it is the game's own memory: `unproven:`, taken as not held, one line in the log |
+| the car | `drivetrain.ini [GEARBOX] SUPPORTS_SHIFTER=1`, else the paddles shift |
+| a gear held | the request goes to the gearbox as it is: 0 reverse, 1 neutral, n + 1 gear n. Nothing held: neutral. Several held: the highest. The paddles and their keys do nothing |
+| the clutch pedal | does not matter to the request; whether the gear goes in is `Drivetrain::setCurrentGear`'s rule (clutch, revs, grinding), ported long ago |
+| the automatic gearbox (`AUTO_SHIFTER`, Ctrl+G) | on: the lever is off, the paddles and the aid shift. Off again: the lever is back. An AI driver that has taken over (Ctrl+C) keeps the key's news from the device |
+| the automatic clutch | does not know the lever |
+
+**Not AC's** (`docs/game/first_drive.md` 5): AC has one device a session. When a pad or the keyboard
+takes over from the wheel, the lever's request ends.
+
+**The two files.** `rustyac_controls.ini` (yours) and the launcher's `cfg\controls.ini`: `--controls`
+first; then, once the controls window has been opened (it makes `cfg\controllers\savedsetups`), the newer
+of the two, yours when they are equally old, with rustyAC's own sections from `rustyac_controls.ini` either
+way; before that only yours; then AC's own; then the built-in layout. `bindings from <file> (<why>)` at
+the start. The launcher still passes `--controls`. Its start used to write `cfg\controls.ini` again unchanged
+(`AppIniFile.Format`), which would have made it the newer one every time: unchanged, it now keeps its time.
+
+| Proof | Result |
+|---|---|
+| the game's own `DICarControl` (constructor, `acquireControls`, `onAutoShifterChanged`) against ours on 4 tapes of made-up files and devices, on Windows and the same tapes on Linux: 200,000 calls in 400 settings, every gear, neutral, reverse, the clutch up and down, the aid on and off, cars with and without the support | IDENTICAL, every output bit (request, paddles, axes, 15 buttons, the triggers); the deliberate fault is caught |
+| the gearbox behind it: `pt_lever` / `pt_lever_aid` (the lever through R, N, 1 to 7 and back, the clutch down and up; the automatic clutch off / on) through the game's `Car` and ours, BMW M3 E30 and GT86 | bit-exact, 4 x 5,334 steps (the E30's are kept in `oracle/car_lever`, area `physics`) |
+| Linux, the kernel's devices: a G29, a G25-style shifter, the game started without the launcher | E30 (automatic clutch on) and GT86 (off): every gear the car has and R reach the gearbox, nothing held is neutral, gear 6 in the five-speed E30 is neutral, the paddle does nothing, the car drives off in 1st. Automatic gearbox on: the lever does nothing. 458 GT2 (paddles): the lever does nothing, the paddle shifts. `bindings from .../cfg/controls.ini (not older than .../rustyac_controls.ini ...)` |
+| the two files: both orders, equal times, the window never opened, one unusable, one missing, `--controls` | unit test `the_newer_of_the_two_controls_files_counts` |
+
+**Rerun:** `car_oracle wheel-micro --seed <n> --steps <calls> --root <scratch>`, then the example
+`wheel_check <scratch>/wheel.tape [--fault]`; `car_oracle all --car <car> --out <dir> --only
+pt_lever,pt_lever_aid`, `chassis_compare run --dir <dir>` (the oracle's own tyre-only check says
+"pressureStatic" for cars with a setup; it is not this proof). Linux: `re/scratch/taskI1/drive.sh <name>
+<car>` as root in WSL.

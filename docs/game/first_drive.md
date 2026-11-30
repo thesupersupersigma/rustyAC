@@ -153,7 +153,7 @@ Options:
 | `--setup <name or file>` | a saved setup, loaded as AC's setup screen loads it: a file, or a name in `Documents\Assetto Corsa\setups\<car>\<track>` (then `...\generic`) |
 | `--air-density <kg/m3>` | NOT Assetto Corsa: a fixed air density instead of the game's `1.2922 - 0.0041 x air temperature`, to try what Custom Shaders Patch's thinner air at altitude does (see `docs/port/conditions.md`) |
 | `--no-rumble`, `--ffb` | no pad rumble; force feedback to a DirectInput wheel (see 5.4) |
-| `--controls <ini>`, `--default-controls` | another bindings file; the built-in layout (neither is written to `rustyac_controls.ini`) |
+| `--controls <ini>`, `--default-controls` | another bindings file; the built-in layout (neither is written to `rustyac_controls.ini`, and nor is the launcher's `cfg\controls.ini`, see `docs/platforms.md` 17) |
 | `--list-devices` | print the devices found and the active bindings, then stop |
 | `--headless`, `--realtime`, `--duration <s>`, `--dump-states <file>`, `--screenshot <png>`, `--at <s>`, `--bench-render`, `--no-focus` | the unattended modes used by the checks (section 4) |
 
@@ -416,7 +416,10 @@ was never run on hardware: reading a real wheel, and force feedback.
 - With `INPUT_METHOD=WHEEL` the three wheel settings the physics reads (`[STEER] FF_GAIN`, `FILTER_FF`,
   `[FF_ENHANCEMENT_2] UNDERSTEER`) go into the session's set-up as in AC. `cfg/user_ff.ini` (the per-car gain) is
   not read: the gain is 1. A wheel's clutch pedal makes the automatic clutch stand back like the pad's button.
-- The H-pattern shifter is not ported (the Rust car's controls do not say whether the car supports one).
+- The H-pattern shifter (`[SHIFTER]`) is AC's (Task I1, `docs/platforms.md` 17). Not AC's, because AC has
+  one device a session: when a pad or the keyboard takes over, the lever's request ends (else the car
+  would stay in the lever's gear); and the lever of a device that is not there is left out when the
+  bindings' wheel is not there either (AC: neutral for good).
 
 ## 6. How it is put together
 

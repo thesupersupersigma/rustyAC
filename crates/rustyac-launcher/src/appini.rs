@@ -108,3 +108,31 @@ pub fn get_as_json(ininame: &str, asarray: bool, ignoresections: &[String], uppe
     }
     Ok(format!("{{\"aaData\":{}}}", jss::serialize(&Value::Array(list))))
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// What the launcher does to each cfg file at its start.
+    #[test]
+    fn an_unchanged_file_keeps_its_time() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/appini_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| std::path::absolute(dir.join(name)).unwrap().to_string_lossy().into_owned();
+        let (source, target) = (path("default.ini"), path("player.ini"));
+        std::fs::write(&source, "[A]\r\nX=1\r\nKEY=\r\n").unwrap();
+        std::fs::write(&target, "[A]\r\nX=2\r\nKEY=\r\n").unwrap();
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::options().write(true).open(&target).unwrap().set_modified(old).unwrap();
+        let start = || {
+            merge(&source, &target).unwrap();
+            format(&target);
+            std::fs::metadata(&target).unwrap().modified().unwrap()
+        };
+        assert_eq!(start(), old);
+        std::fs::write(&source, "[A]\r\nX=1\r\nKEY=\r\nNEW=3\r\n").unwrap();
+        assert!(start() > old);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "[A]\r\nX=2\r\nKEY=\r\nNEW=3\r\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
