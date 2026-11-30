@@ -5,9 +5,8 @@
 //! axis and button bindings, ported from the disassembly
 //! (`re/scratch/task11/spec_wheel_ffb.md` sections 3 and 4), on top of [`super::dinput`].
 //!
-//! Not ported: the H-pattern shifter (the Rust car does not say whether it supports one),
-//! the damper effect, the force post-processor, the soft lock, the rev LEDs. Nobody had a
-//! wheel on the desk when this was written: the arithmetic is tested against AC's numbers,
+//! Not ported: the damper effect, the force post-processor, the soft lock, the rev LEDs. Nobody
+//! had a wheel on the desk when this was written: the arithmetic is tested against AC's numbers,
 //! the hardware path is not.
 
 use rustyac_math::powf;
@@ -136,6 +135,65 @@ impl Trigger {
     }
 }
 
+/// AC's `DIShifter`: the H-pattern shifter of `[SHIFTER]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shifter {
+    /// It drives now: the automatic gearbox aid switches it off and on.
+    pub is_active: bool,
+    /// `isShifterPrefered`: the file has `ACTIVE=1`.
+    pub is_preferred: bool,
+    pub joy: i32,
+    /// `GEAR_R`, `GEAR_1` ... `GEAR_7`; -1 = none.
+    pub buttons: [i32; 8],
+}
+
+impl Shifter {
+    pub const NONE: Shifter = Shifter { is_active: false, is_preferred: false, joy: -1, buttons: [-1; 8] };
+
+    /// `DICarControl::initShifter` @ 0x1400807f0: with `ACTIVE=0` nothing else is read; a missing
+    /// `GEAR_n` is button 0.
+    pub fn load(ini: &ControlsIni) -> Shifter {
+        if ini.get_int("SHIFTER", "ACTIVE") == 0 {
+            return Shifter::NONE;
+        }
+        Shifter {
+            is_active: true,
+            is_preferred: true,
+            joy: ini.get_int("SHIFTER", "JOY"),
+            buttons: ["GEAR_R", "GEAR_1", "GEAR_2", "GEAR_3", "GEAR_4", "GEAR_5", "GEAR_6", "GEAR_7"].map(|key| ini.get_int("SHIFTER", key)),
+        }
+    }
+
+    /// The gear request: 0 reverse, 1 neutral (nothing held, or no such device), 2 first ...; of
+    /// several held gears the last counts.
+    fn requested_gear(&self, state: Option<&DiState>) -> i32 {
+        let Some(state) = state else { return 1 };
+        let held = |n: &i32| *n != -1 && Shifter::byte(state, *n) != 0;
+        match self.buttons.iter().rposition(held) {
+            None => 1,
+            Some(0) => 0,
+            Some(gear) => gear as i32 + 1,
+        }
+    }
+
+    /// `state.buttons[n]` as the class reads it, unchecked: the axes lie before the buttons, the
+    /// hats behind them.
+    fn byte(state: &DiState, n: i32) -> u8 {
+        match n {
+            -32..0 => state.axes[(n + 32) as usize / 4].to_le_bytes()[(n + 32) as usize % 4],
+            0..128 => state.buttons[n as usize],
+            128..144 => state.povs[(n - 128) as usize / 4].to_le_bytes()[(n - 128) as usize % 4],
+            // unproven: the game reads its own pointers and heap there, other bytes every run
+            _ => 0,
+        }
+    }
+
+    /// A button number outside the device's state ([`Shifter::byte`]).
+    fn unproven(&self) -> bool {
+        self.buttons.iter().any(|n| !(-32..144).contains(n))
+    }
+}
+
 fn sat(x: f32) -> f32 {
     if x > 1.0 {
         1.0
@@ -174,6 +232,7 @@ pub struct DiCarControl {
     pub hybrid: [Button; 7],
     pub shift_up_trigger: Trigger,
     pub shift_dn_trigger: Trigger,
+    pub shifter: Shifter,
     pub steer_scale: f32,
     /// `[STEER] STEER_GAMMA`
     pub linearity: f32,
@@ -235,6 +294,7 @@ impl DiCarControl {
             hybrid: crate::input::bindings::HYBRID_SECTIONS.map(|section| Button::load_optional(ini, section)),
             shift_up_trigger: Trigger { accumulator: 0.0, limit },
             shift_dn_trigger: Trigger { accumulator: 0.0, limit },
+            shifter: Shifter::load(ini),
             steer_scale: zero_means(ini.get_float("STEER", "SCALE"), 1.0),
             linearity: zero_means(ini.get_float("STEER", "STEER_GAMMA"), 1.0),
             steer_lock: zero_means(ini.get_float("STEER", "LOCK") * 0.5, 200.0),
@@ -269,8 +329,13 @@ impl DiCarControl {
         }
     }
 
+    /// `DICarControl::onAutoShifterChanged` @ 0x140080e20.
+    pub fn on_auto_shifter_changed(&mut self, on: bool) {
+        self.shifter.is_active = !on && (self.shifter.is_preferred || self.shifter.is_active);
+    }
+
     /// `DICarControl::acquireControls` @ 0x14007fe70. `di` gives the state of a `JOY`
-    /// number. The H-pattern branch is not ported: the paddles always count.
+    /// number; `shifter_supported`: `CarControls::isShifterSupported`.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     pub fn acquire_controls(
         &mut self,
@@ -279,6 +344,7 @@ impl DiCarControl {
         extra: &mut Extra,
         dt: f32,
         input: &CarControlsInput,
+        shifter_supported: bool,
         key_down: &dyn Fn(i32) -> bool,
     ) {
         self.last_speed = input.speed;
@@ -327,13 +393,18 @@ impl DiCarControl {
         extra.clutch_pressed = v > 0.0;
         let b = self.hand_brake.pressed(di, key_down) as i32 as f32;
         controls.hand_brake = sat(self.hand_brake_axis.get_value(di(self.hand_brake_axis.joy).as_ref(), true) + b);
-        // gears: the paddles, each press held for the debouncing time
-        controls.requested_gear_index = -1;
-        let none: &dyn Fn(i32) -> bool = &|_| false;
-        let up = self.shift_up_trigger.keep_steady(dt, self.gear_up.pressed(di, none));
-        controls.gear_up = up || (self.gear_up.combine_with_keyboard && self.gear_up.key != -1 && key_down(self.gear_up.key));
-        let dn = self.shift_dn_trigger.keep_steady(dt, self.gear_dn.pressed(di, none));
-        controls.gear_dn = dn || (self.gear_dn.combine_with_keyboard && self.gear_dn.key != -1 && key_down(self.gear_dn.key));
+        // gears: the H-pattern's lever (the paddles' flags and triggers then stay as they are)
+        if self.shifter.is_active && shifter_supported {
+            controls.requested_gear_index = self.shifter.requested_gear(di(self.shifter.joy).as_ref());
+        } else {
+            // the paddles, each press held for the debouncing time
+            controls.requested_gear_index = -1;
+            let none: &dyn Fn(i32) -> bool = &|_| false;
+            let up = self.shift_up_trigger.keep_steady(dt, self.gear_up.pressed(di, none));
+            controls.gear_up = up || (self.gear_up.combine_with_keyboard && self.gear_up.key != -1 && key_down(self.gear_up.key));
+            let dn = self.shift_dn_trigger.keep_steady(dt, self.gear_dn.pressed(di, none));
+            controls.gear_dn = dn || (self.gear_dn.combine_with_keyboard && self.gear_dn.key != -1 && key_down(self.gear_dn.key));
+        }
         // level buttons
         extra.brake_balance_dn = self.brake_balance_dn.pressed(di, key_down);
         extra.brake_balance_up = self.brake_balance_up.pressed(di, key_down);
@@ -507,6 +578,10 @@ impl WheelDevice {
         if !usable(control.steer.joy) {
             // the bindings do not name a device that is there (and is not an Xbox pad)
             control.steer = Axis::NONE;
+            if !usable(control.shifter.joy) {
+                // (the lever of a device that is not there would hold the car in neutral)
+                control.shifter = Shifter::NONE;
+            }
             if let Some(wheel) = di.devices.iter().find(|d| d.is_wheel && !d.is_xinput) {
                 let joy = wheel.index as i32;
                 control.clutch = Axis::NONE;
@@ -555,6 +630,9 @@ impl WheelDevice {
                 notes.push("a DirectInput controller is attached but [STEER] JOY in the bindings does not point at it: it is not used".to_string());
             }
         }
+        if control.shifter.unproven() {
+            notes.push(format!("unproven: [SHIFTER] has a button number outside -32..143 ({:?}): taken as not held (the game reads whatever lies in its memory there)", control.shifter.buttons));
+        }
         let mut device = WheelDevice { di, control, ffb: false, notes, last_axes: [0.0; 3], moved: false, force_on: false, ff_stats: FfStats::default() };
         if ffb {
             match device.steer_joy() {
@@ -600,9 +678,9 @@ impl WheelDevice {
         self.connected() && (self.moved || self.control.gear_up.pressed(&di, &|_| false) || self.control.gear_dn.pressed(&di, &|_| false))
     }
 
-    pub fn acquire_controls(&mut self, controls: &mut CarControls, extra: &mut Extra, dt: f32, input: &CarControlsInput, key_down: &dyn Fn(i32) -> bool) {
+    pub fn acquire_controls(&mut self, controls: &mut CarControls, extra: &mut Extra, dt: f32, input: &CarControlsInput, shifter_supported: bool, key_down: &dyn Fn(i32) -> bool) {
         let di = &self.di;
-        self.control.acquire_controls(&|joy| di.state(joy).copied(), controls, extra, dt, input, key_down);
+        self.control.acquire_controls(&|joy| di.state(joy).copied(), controls, extra, dt, input, shifter_supported, key_down);
     }
 
     pub fn get_action(&self, action: i32, key_down: &dyn Fn(i32) -> bool) -> bool {
@@ -766,7 +844,7 @@ mod tests {
     fn drive(control: &mut DiCarControl, s: DiState, from: f32, speed: f32) -> CarControls {
         let mut controls = CarControls { steer: from, ..CarControls::default() };
         let mut extra = Extra::default();
-        control.acquire_controls(&|joy| (joy == 0).then_some(s), &mut controls, &mut extra, 0.003, &CarControlsInput { steer_lock: 180.0, speed }, NO_KEYS);
+        control.acquire_controls(&|joy| (joy == 0).then_some(s), &mut controls, &mut extra, 0.003, &CarControlsInput { steer_lock: 180.0, speed }, true, NO_KEYS);
         controls
     }
 
@@ -816,6 +894,25 @@ mod tests {
         assert_eq!(c.gas, 0.0);
         assert!((c.clutch - 0.7).abs() < 1e-6);
         assert_eq!(c.requested_gear_index, -1);
+    }
+
+    #[test]
+    fn the_h_pattern_lever() {
+        let mut w = wheel("[SHIFTER]\nACTIVE=1\nJOY=0\nGEAR_1=8\nGEAR_2=9\nGEAR_3=10\nGEAR_4=11\nGEAR_5=12\nGEAR_6=13\nGEAR_7=-1\nGEAR_R=14\n");
+        let gear = |w: &mut DiCarControl, held: &[usize]| {
+            let mut s = DiState::default();
+            held.iter().for_each(|b| s.buttons[*b] = 128);
+            drive(w, s, 0.0, 0.0).requested_gear_index
+        };
+        // neutral, the paddles (they do nothing), reverse, first, sixth, two at once
+        assert_eq!([&[][..], &[4], &[14], &[8], &[13], &[14, 9]].map(|held| gear(&mut w, held)), [1, 1, 0, 2, 7, 3]);
+        w.on_auto_shifter_changed(true);
+        assert_eq!(gear(&mut w, &[8]), -1);
+        w.on_auto_shifter_changed(false);
+        assert_eq!(gear(&mut w, &[8]), 2);
+        let mut off = wheel("[SHIFTER]\nACTIVE=0\nJOY=0\nGEAR_1=8\n");
+        off.on_auto_shifter_changed(false);
+        assert_eq!((gear(&mut off, &[8]), off.shifter), (-1, Shifter::NONE));
     }
 
     #[test]

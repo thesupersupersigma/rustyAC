@@ -96,8 +96,11 @@ clutch = 1 - axis (0.02 dead zone);  handBrake = clamp(button or key + axis)
 ```
 Gear paddles are debounced with `Trigger::keepSteady` 0x14023b3c0 (`[STEER] DEBOUNCING_MS`). H-pattern: when
 `[SHIFTER] ACTIVE` and the car supports it (`DICarControl::initShifter` 0x1400807f0 reads `JOY`, `GEAR_1..7`,
-`GEAR_R`), `requestedGearIndex` = 0 for the reverse button, n + 1 for gear n, 1 (neutral) when no button is held;
-otherwise -1 and the sequential `gearUp` / `gearDn` flags are used. Every button also accepts its keyboard key
+`GEAR_R`), `requestedGearIndex` = 0 for the reverse button, n + 1 for gear n, 1 (neutral) when no button is held
+or the device is missing (the highest gear held counts; `gearUp` / `gearDn` and the debouncing stay as they were);
+otherwise -1 and the sequential `gearUp` / `gearDn` flags are used. The automatic gearbox aid switches the shifter
+off and on (`onAutoShifterChanged` 0x140080e20, called by `CarAvatar::setAutoShifter`'s job 0x1400d09b0: at the
+start and on the key). Every button also accepts its keyboard key
 through `DIControlButton::getKeyboardValue` 0x140081c50.
 
 Force feedback output (confirmed)

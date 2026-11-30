@@ -147,6 +147,8 @@ impl IniFile {
                 None => Ok(()),
                 Some(section) => match profile::write_string(self.bytes().as_deref(), &section, key.as_deref(), value.as_deref()) {
                     None => Ok(()),
+                    // (Windows leaves a file alone that an empty value already stands in: its time stays)
+                    Some(bytes) if value.as_ref().is_some_and(|v| v.is_empty()) && self.bytes().as_ref() == Some(&bytes) => Ok(()),
                     // ERROR_PATH_NOT_FOUND, ERROR_ACCESS_DENIED as Windows answers
                     Some(bytes) => crate::files::with(|f| f.write(&self.path, &bytes)).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { 3 } else { 5 }),
                 },

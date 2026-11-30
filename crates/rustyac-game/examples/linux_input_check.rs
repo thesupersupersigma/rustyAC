@@ -111,8 +111,8 @@ fn main() {
                 wheel.poll();
                 let linux = *wheel.di.state(joy).expect("the wheel");
                 let mut extras = [Extra::default(); 2];
-                wheel.acquire_controls(&mut controls[2], &mut extras[0], 1.0 / 333.0, &input, &|_| false);
-                windows_wheel.acquire_controls(&|j| (j == joy).then_some(windows), &mut controls[3], &mut extras[1], 1.0 / 333.0, &input, &|_| false);
+                wheel.acquire_controls(&mut controls[2], &mut extras[0], 1.0 / 333.0, &input, true, &|_| false);
+                windows_wheel.acquire_controls(&|j| (j == joy).then_some(windows), &mut controls[3], &mut extras[1], 1.0 / 333.0, &input, true, &|_| false);
                 let axes = |s: &DiState| s.axes.map(f32::to_bits);
                 (
                     axes(&linux) == axes(&windows) && linux.povs == windows.povs && linux.buttons == windows.buttons && controls[2] == controls[3] && extras[0] == extras[1],

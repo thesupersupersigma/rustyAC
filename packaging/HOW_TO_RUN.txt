@@ -109,7 +109,15 @@ edit; delete it to import the game's bindings again.
 
 rustyac-launcher's Options, Controls is Assetto Corsa's controls window. Once
 you have opened it, a drive started from the launcher uses what it saved
-(cfg\controls.ini), not rustyac_controls.ini.
+(cfg\controls.ini), and rustyac.exe started on its own uses the newer of
+cfg\controls.ini and rustyac_controls.ini ("bindings from ..." at the start
+says which and why). With cfg\controls.ini the [RUSTYAC...] sections still
+come from rustyac_controls.ini. --controls <file> wins over both.
+
+An H-pattern shifter (the [SHIFTER] section: Gear 1 to 7 and reverse in the
+controls window) works in cars that have an H-pattern gearbox, as in
+Assetto Corsa: no gear held is neutral, and the paddles do nothing then.
+With the automatic gearbox on, or in a paddle car, the paddles shift.
 
 The window must have the keyboard focus to drive. Clicking another window
 pauses the drive.

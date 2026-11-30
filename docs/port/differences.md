@@ -32,7 +32,9 @@ does something else on purpose, each with its reason and the report that has the
 ## rustyAC's own files and settings
 
 - **rustyac_controls.ini**: rustyAC's copy of the bindings, made once from AC's controls.ini, with
-  rustyAC-only keys (`[RUSTYAC] COMMAND_MODIFIER`, `[RUSTYAC_KEYS_2]`). (conditions.md, awd_ers.md)
+  rustyAC-only keys (`[RUSTYAC] COMMAND_MODIFIER`, `[RUSTYAC_KEYS_2]`). Once the launcher's controls
+  window has been opened, the newer of it and the window's `cfg\controls.ini` drives, with the
+  rustyAC-only keys from this file either way. (conditions.md, awd_ers.md, platforms.md 17)
 - **rustyac_net.ini**: the online id when Steam is not running, made once (`--net-identity`
   names another file). (multiplayer.md)
 - **`[KEYBOARD] RUSTYAC_SPEED_SENSITIVITY`**: rustyAC's own; 1 or no key is AC's rule. (web_launcher.md)

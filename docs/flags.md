@@ -227,7 +227,7 @@ game does. Set them in the launcher or in Content Manager.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--controls <ini>` | Assetto Corsa's `controls.ini` | The bindings file to use. |
+| `--controls <ini>` | see `rustyac_controls.ini` below | The bindings file to use. |
 | `--default-controls` | | Ignores controls.ini and uses the built-in Xbox pad and keyboard layout. |
 | `--list-devices` | | Prints the detected devices and the active bindings, then stops. |
 | `--controls-devices` | | For the launcher's controls window, which starts it: the devices' readings on the standard output, 20 times a second, until nobody reads them. |
@@ -474,7 +474,10 @@ You make it yourself; two keys are read.
 
 Two more files of rustyAC's own sit beside the program and are not for editing by hand:
 `rustyac_net.ini` (your own player id, made once) and `rustyac_controls.ini` (bindings saved by
-rustyAC; `--controls` wins over it, and it wins over Assetto Corsa's controls.ini).
+rustyAC; yours to edit). Once the launcher's controls window has been opened, the newer of it and the
+window's `cfg\controls.ini` counts; "bindings from ..." at the start says which and why, and the
+`[RUSTYAC...]` sections come from `rustyac_controls.ini` either way. `--controls` wins over both, and
+both win over Assetto Corsa's own controls.ini.
 
 ## Environment variables
 

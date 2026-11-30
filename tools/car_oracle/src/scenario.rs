@@ -277,6 +277,7 @@ enum Kind {
     Random,
     Handbrake,
     Shifter,
+    Lever,
     AutoShift,
     Protect,
     PtRandom,
@@ -416,6 +417,16 @@ pub fn powertrain() -> Vec<Scenario> {
             1,
             Kind::Shifter,
         ),
+        pt(
+            "pt_lever",
+            "H-shifter, every gear of the lever: reverse, neutral, 1st to 7th and back, a moment each, with the clutch down and then with it up (Task I1)",
+            16.0,
+            false,
+            false,
+            1,
+            Kind::Lever,
+        ),
+        pt("pt_lever_aid", "as pt_lever, with the automatic clutch", 16.0, true, false, 1, Kind::Lever),
         pt(
             "pt_autoshift",
             "automatic gearbox and clutch aids: flat out from neutral, brake to a stop, flat out again",
@@ -880,7 +891,7 @@ impl Driver {
     /// The controls for this step.
     pub fn controls(&mut self, car: &CarView) -> Controls {
         let mut c = Controls { clutch: 1.0, ..Controls::default() };
-        if matches!(self.kind, Kind::Shifter) {
+        if matches!(self.kind, Kind::Shifter | Kind::Lever) {
             // the lever is in neutral while the car settles
             c.requested_gear = self.lever;
         }
@@ -975,6 +986,15 @@ impl Driver {
             }
             Kind::Handbrake => self.handbrake(car, t, &mut c),
             Kind::Shifter => self.shifter(car, t, &mut c),
+            Kind::Lever => {
+                // half a second each: the first half of it with the clutch down, the second round without
+                const GEARS: [i32; 15] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 1, 6, 4, 2, 1, 0];
+                let place = (t / 0.5) as usize;
+                let down = place < GEARS.len() && t % 0.5 < 0.25;
+                c.requested_gear = GEARS[place % GEARS.len()];
+                c.clutch = if down { 0.0 } else { 1.0 };
+                c.gas = if down { 0.1 } else { 0.7 };
+            }
             Kind::AutoShift => {
                 // the aids do the clutch and the gears; the car starts in neutral
                 if t < 5.5 {

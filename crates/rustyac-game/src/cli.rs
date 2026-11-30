@@ -794,7 +794,8 @@ usage: rustyac [options]
   --auto-blip           the automatic throttle blip on / off; default: as assists.ini says.
   --no-auto-blip        Off: a car with an electronic blip blips anyway, and a car with an
                         H-pattern gearbox also stops cutting the ignition on up-shifts
-  --controls <ini>      bindings file to use (default: AC's own controls.ini, read-only)
+  --controls <ini>      bindings file to use (default: the newer of rustyac_controls.ini and
+                        the launcher's cfg/controls.ini, else AC's own, read-only)
   --default-controls    ignore AC's controls.ini and use the built-in Xbox / keyboard layout
   --camera <name>       the view to start in: chase (default), chase2, bonnet, bumper, dash,
                         cockpit, track (F3's), or car0, car1 ... (the cameras of the car's cameras.ini);
