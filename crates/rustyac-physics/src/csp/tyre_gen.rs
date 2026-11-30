@@ -109,6 +109,8 @@ struct Tyre {
     radius: f32,
 }
 
+/// shortcut: for a gravel compound CSP also loads surfaces_fx.ini (+0x439f90 on byte +0x27f8858),
+/// surface effects outside tyres.ini; port it with the surface effects.
 fn tyre(vars: &Vars) -> Tyre {
     let width = f32_of(vars, b"WIDTH", 0.0);
     Tyre { kind: classify(vars), width: if width <= 0.0 { 0.15 } else { width }, radius: f32_of(vars, b"RADIUS", 0.0) }
@@ -173,7 +175,7 @@ fn ice(vars: &mut Vars, t: &Tyre) {
     let mut stiff = 0.001f32;
     let mut size = r * 1750.0 + w * 3500.0;
     let damp = (r + r) + (w + w);
-    let mut force = if t.kind == 8 { r * 0.32258067 + w * 0.6451613 } else { 0.0 };
+    let mut force = if t.kind == 8 { r * 0.32258067 + w * 0.645_161_33 } else { 0.0 };
     if touch(vars, b"TYPE_HINT_MODIFIER").first().is_some_and(|m| m == b"RALLY") {
         stiff = 0.0005;
         size = r * 2150.0 + w * 4300.0;
@@ -287,6 +289,85 @@ fn rain(tyres: &mut Sections, count: &mut usize, names: &mut Vec<Vec<u8>>, car_i
     names.extend([compound(true, dst), compound(false, dst)]);
 }
 
+/// +0x9184b0: the compound ice tyres are made from: the last with the best score (semislick 0,
+/// vintage 1, racing treaded 2, treaded 3, slick -1); None when the car already has an ice rally tyre
+/// (type 7, SHORT_NAME `IR`), Some(None) when no compound scores.
+fn ice_source(tyres: &Sections, count: usize) -> Option<Option<usize>> {
+    let empty = Vars::new();
+    let (mut best, mut src) = (-1, None);
+    for i in 0..count {
+        let vars = tyres.iter().find(|(n, _)| *n == compound(true, i)).map_or(&empty, |(_, v)| v);
+        let kind = classify(vars);
+        if kind == 7 && first(vars, b"SHORT_NAME") == Some(b"IR") {
+            // unproven: a gravel compound makes CSP load surfaces_fx.ini (+0x439f90, from +0x911b00),
+            // which crashes in csp_oracle (its listeners need the game's car context)
+            static LOGGED: std::sync::Once = std::sync::Once::new();
+            LOGGED.call_once(|| eprintln!("CSP tyres: no ice tyres, the car has an IR gravel compound (unproven: tyre_gen.rs ice_source)"));
+            return None;
+        }
+        let score = match kind {
+            4 => 0,
+            2 => 1,
+            3 => 2,
+            1 => 3,
+            5 => -1,
+            _ => -2,
+        };
+        if score >= best {
+            (best, src) = (score, Some(i));
+        }
+    }
+    Some(src)
+}
+
+/// +0x9187b0 (street) / +0x917900 (rally): a compound turned into its ice version.
+fn ice_tyre(vars: &mut Vars, src: usize, rally: bool) {
+    *touch(vars, b"TYPE_HINT") = vec![b"ICE".to_vec()];
+    if rally {
+        *touch(vars, b"TYPE_HINT_MODIFIER") = vec![b"RALLY".to_vec()];
+    } else {
+        vars.retain(|(n, _)| n != b"TYPE_HINT_MODIFIER");
+    }
+    *touch(vars, b"NAME") = vec![if rally { b"Ice Rally".to_vec() } else { b"Ice Street".to_vec() }];
+    *touch(vars, b"SHORT_NAME") = vec![if rally { b"ICE-R".to_vec() } else { b"ICE-S".to_vec() }];
+    let k = if rally { 0.93 } else { 0.96 };
+    let grip = if get(vars, b"GRIP_MULT").is_some() { f32_of(vars, b"GRIP_MULT", 1.0) * k } else { k };
+    put(vars, b"GRIP_MULT", grip);
+    *touch(vars, b"_VIRTUAL_ORIGIN") = vec![src.to_string().into_bytes()];
+}
+
+/// +0x9174f0: a compound's thermal section for its ice version.
+fn ice_thermal(vars: &mut Vars) {
+    *touch(vars, b"PERFORMANCE_CURVE") = vec![b"__INLINED:(|20=1|40=1.0|80=0.97|160=0.9|250=0.83|)".to_vec()];
+    let v = f32_of(vars, b"FRICTION_K", 0.0) * 1.5;
+    put(vars, b"FRICTION_K", v);
+}
+
+/// +0x915d00 (street) / +0x916600 (rally): an ice compound and its thermal sections at index `count`.
+/// unproven: no installed track sets CSP's ice gate; the oracle forces it (CSP_ORACLE_ICE=1).
+fn ice_compound(tyres: &mut Sections, count: &mut usize, names: &mut Vec<Vec<u8>>, rally: bool) {
+    let Some(Some(src)) = ice_source(tyres, *count) else { return };
+    let dst = *count;
+    *count += 1;
+    for part in 0..3 {
+        for front in [true, false] {
+            let name = |i| match part {
+                0 => compound(front, i),
+                1 => thermal("THERMAL", front, i),
+                _ => thermal("THERMAL2", front, i),
+            };
+            let mut vars = section(tyres, &name(src)).clone();
+            match part {
+                0 => ice_tyre(&mut vars, src, rally),
+                1 => ice_thermal(&mut vars),
+                _ => {}
+            }
+            *section(tyres, &name(dst)) = vars;
+        }
+    }
+    names.extend([compound(true, dst), compound(false, dst)]);
+}
+
 /// +0x90d9f0: the car is extended (`car.ini [HEADER] VERSION=extended-...|extendedV2-...`), or CSP
 /// was told every car is (`force`, the byte +0x280f31e).
 pub fn extended(car: &Sections, force: bool) -> bool {
@@ -295,8 +376,9 @@ pub fn extended(car: &Sections, force: bool) -> bool {
 }
 
 /// +0x914710 on `tyres` (`car`: the car's car.ini); true when the car is extended.
-/// `car_id`: the car's folder name.
-pub fn generate(tyres: &mut Sections, car: &Sections, car_id: &str, force_extended: bool) -> bool {
+/// `car_id`: the car's folder name. `ice_gate`: CSP's ice gate (byte +0x2812945, set by the surface
+/// loader +0x6edd00 when the track has ice surfaces, or +0x26b9958 while +0x2821078's +22 is clear).
+pub fn generate(tyres: &mut Sections, car: &Sections, car_id: &str, force_extended: bool, ice_gate: bool) -> bool {
     // +0x90c6c0: sections an earlier generation saved into the file go first (CSP also saves the file
     // back; the port never writes car files). The port's file is always fresh, so +0x914710's
     // "a compound has _VIRTUAL_ORIGIN: post passes only" never happens here.
@@ -314,7 +396,12 @@ pub fn generate(tyres: &mut Sections, car: &Sections, car_id: &str, force_extend
     let mut count = (0..).take_while(|&i| tyres.iter().any(|(n, _)| *n == compound(true, i))).count();
     let mut names: Vec<Vec<u8>> = (0..count).flat_map(|i| [compound(true, i), compound(false, i)]).collect();
     rain(tyres, &mut count, &mut names, car_id);
-    // shortcut: ice (+0x915d00/+0x916600, behind CSP globals +0x2812945, +0x26b9958) is not ported; the proof cars never reach it.
+    if ice_gate {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
+        LOGGED.call_once(|| eprintln!("CSP tyres: ice tyres generated (unproven on a real ice track: tyre_gen.rs ice_compound)"));
+        ice_compound(tyres, &mut count, &mut names, false);
+        ice_compound(tyres, &mut count, &mut names, true);
+    }
     for name in &names {
         let vars = section(tyres, name); // find-or-create, as +0x911b00 does
         let t = tyre(vars);
@@ -333,7 +420,7 @@ mod tests {
     fn rain_from_the_softest_slick() {
         let car = parse(b"[HEADER]\nVERSION=extended-2\n");
         let mut t = parse(b"[FRONT]\nNAME=Hard\nFRICTION_LIMIT_ANGLE=10\n[FRONT_1]\nNAME=Soft\nFRICTION_LIMIT_ANGLE=10\nGRIP_MULT=0.5\n[REAR]\nNAME=Hard\n[REAR_1]\nNAME=Soft\n[OLD]\n_VIRTUAL_ORIGIN=0\n");
-        assert!(super::generate(&mut t, &car, "x", false));
+        assert!(super::generate(&mut t, &car, "x", false, false));
         let out = text(&t);
         assert!(!out.contains("[OLD]") && out.contains("[FRONT_2]") && out.contains("[REAR_2]") && out.contains("[THERMAL2_FRONT_2]"));
         let f2 = &t.iter().find(|(n, _)| n == b"FRONT_2").unwrap().1;
@@ -343,10 +430,10 @@ mod tests {
         // a car with its own rain tyres gets none, unless it is on CSP's list
         let wet = b"[FRONT]\nNAME=Soft\n[FRONT_1]\nTYPE_HINT=RAIN\n[REAR]\n[REAR_1]\n";
         let mut t = parse(wet);
-        super::generate(&mut t, &car, "x", false);
+        super::generate(&mut t, &car, "x", false, false);
         assert!(!text(&t).contains("FRONT_2"));
         let mut t = parse(wet);
-        super::generate(&mut t, &car, "drm_aero", false);
+        super::generate(&mut t, &car, "drm_aero", false, false);
         assert_eq!(super::first(&t.iter().find(|(n, _)| n == b"FRONT_1").unwrap().1, b"_VIRTUAL_ORIGIN"), Some(&b"0"[..]));
     }
 }

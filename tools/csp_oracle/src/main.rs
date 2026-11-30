@@ -1687,7 +1687,9 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
         file.buf[..9].copy_from_slice(b"tyres.ini");
         let csp_text = inipp_csp::flatten_ini(dll, load(ext + 0x28, &mut file, 1));
         let mut tyres = ini("tyres.ini");
-        let extended = rustyac_physics::csp::tyre_gen::generate(&mut tyres, &ini("car.ini"), car_name, read::<u8>(dll + 0x280_f31e) != 0);
+        // +0x914710's ice gate, as CSP read it
+        let ice = read::<u8>(dll + 0x281_2945) != 0 || (read::<u8>(read::<usize>(dll + 0x282_1078) + 22) == 0 && read::<u8>(dll + 0x26b_9958) != 0);
+        let extended = rustyac_physics::csp::tyre_gen::generate(&mut tyres, &ini("car.ini"), car_name, read::<u8>(dll + 0x280_f31e) != 0, ice);
         let port_text = inipp::text(&tyres);
         let base = std::env::var("CSP_ORACLE_EXT").unwrap();
         std::fs::write(format!("{base}.csp.ini"), &csp_text).unwrap();
@@ -1901,6 +1903,12 @@ unsafe fn build_car(acs: &Acs, engine: *mut u8, car_name: &str, csp: Option<usiz
             ILLEGAL.get_or_init(|| (list.split(',').map(str::to_string).collect(), read::<usize>(dll + 0x27f_9430)));
             *((dll + 0x27f_9430) as *mut usize) = refuse as *const () as usize;
             println!("CSP_ORACLE_ILLEGAL: {list}");
+        }
+        // Task C5l: CSP_ORACLE_ICE=1 sets CSP's ice gate (+0x2812945, the surface loader sets it for
+        // tracks with ice), so +0x914710 generates the two ice compounds
+        if std::env::var_os("CSP_ORACLE_ICE").is_some() {
+            *((dll + 0x281_2945) as *mut u8) = 1;
+            println!("CSP_ORACLE_ICE: ice gate set");
         }
     }
 

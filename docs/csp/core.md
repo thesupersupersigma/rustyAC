@@ -85,7 +85,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
-| C5l Resume 6. thermal + `_MAP` ported | `csp::tyre_thermal` (+0x8e6fb0) and the six `_MAP` holders; test-car root `tools/csp_oracle/testcars.py`; equal in process on VRC alpha 2026 (28 thermal), BDC S14 and tc_thermal / tc_v3 / tc_nofk / drm_aero; master curve, DEBUG and ice not ported |
+| C5l Resume 6. thermal + `_MAP` ported | `csp::tyre_thermal` (+0x8e6fb0) and the six `_MAP` holders; test-car root `tools/csp_oracle/testcars.py`; equal in process on VRC alpha 2026 (28 thermal), BDC S14 and tc_thermal / tc_v3 / tc_nofk / drm_aero; ice tyres equal with `CSP_ORACLE_ICE=1`; master curve, DEBUG, the IR-gravel skip not proven |
 | C5l Resume 5. +0x8c0e40 ported | `csp::tyre_compound` (+0x8c0e40) on the generated tyres.ini: entries, count +0x240 and FREQUENCY records equal in process on BDC S14 (4 entries), VRC alpha 2026 (7) and the other nine BDC cars; `CSP_ORACLE_ILLEGAL` forces isTyreLegal (dropped and all-refused compounds equal); THERMAL_MODEL per-wheel objects (+0x8e6fb0) and `_MAP` objects (+0x8bbce0) not built |
 | C5l Resume 4. extra tyres ported | `csp::tyre_gen` (+0x914710: +0x90c6c0, rain +0x9153f0, post passes); CSP's flattened tyres.ini after generation equal in process: BDC S14 516 lines 22 sections (4 compounds, rain added), VRC alpha 2026 1672 lines 35 sections; ice generators not ported (not reached) |
 | C5l Resume 3. +0x8bc070 ported | `csp::tyre_ext`; in process 7927/7927 compared bytes equal on BDC S14 and VRC alpha 2026; 52 B not yet (+0x240, +0x2050..+0x2080, compound stage); extra-tyre generation mapped, not ported |
@@ -2027,9 +2027,21 @@ about 3-4 sessions; the path is about 12-16.
 - Results, in process, all equal: VRC alpha 2026 7 entries, 28 thermal objects; BDC S14 4 entries;
   tc_thermal 615 lines, 4 entries, 16 thermal, 10 maps; tc_v3 680 lines, 16 thermal; tc_nofk 581
   lines (the generated rain compound has FRICTION_K=0 ROLLING_K=0 in CSP too); drm_aero 449 lines.
+- Ice tyres: `tyre_gen::generate(.., ice_gate)` ports +0x915d00 (Ice Street, ICE-S, GRIP_MULT
+  x0.96) and +0x916600 (Ice Rally, ICE-R, TYPE_HINT_MODIFIER=RALLY, x0.93), their source +0x9184b0 and
+  the thermal +0x9174f0 (inline PERFORMANCE_CURVE, FRICTION_K x1.5). The gate is byte dll+0x2812945
+  (the surface loader +0x6edd00 sets it for tracks with ice; no installed track has ice), or
+  +0x26b9958 while +0x2821078's +22 is clear. `CSP_ORACLE_ICE=1` sets the byte: equal on BDC S14
+  (784 lines, 6 entries), VRC alpha 2026 (2172 lines, 9 entries, 36 thermal), tc_thermal (931 lines,
+  24 thermal, 10 maps) and tc_v3 (996 lines). It also fixed `_SFX_ICE_FORCE_MULT_K`'s width factor
+  (0.64516133, one ulp off before). The port logs once when it makes ice tyres.
+- Unproven, with a log line: "no ice tyres, the car has an IR gravel compound". Any gravel compound
+  makes +0x911b00 run the surfaces_fx.ini loader +0x439f90, which crashes in csp_oracle (its listeners
+  at dll+0x28213d8 need the game's car context); that loader is not ported (surface effects).
 - Not ported: USE_MASTER_CURVE (+0x8e5e10's fit), DEBUG graphs (+0x8e5200), a PERFORMANCE_MAP holder
-  without values, and the ice generators: CSP's gate byte dll+0x2812945 is set by the surface loader
-  sub_1806EDD00 for tracks with ice surfaces; no proof track has one.
+  without values.
+- VRC alpha 2026's one-step drive after the compare still crashes in `Car::resetSuspensionDamageLevel`
+  (as since Resume 4); the compare lines come first.
 
 **Resume here (C5l):** row 1's loaders (+0x8bc070, generation, +0x8c0e40, +0x8e6fb0, `_MAP`) are
 ported and equal in process on VRC, BDC and four test cars. Next: row 2. Sessions left: about 8-12.
