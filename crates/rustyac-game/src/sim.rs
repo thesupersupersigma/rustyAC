@@ -91,11 +91,14 @@ pub trait DriverSource: Send {
     /// What the device may know of the car before the step, if it [wants](Self::wants_probe) it.
     fn set_probe(&mut self, _probe: &CarProbe) {}
 
+    /// `ICarControlsProvider::onAutoShifterChanged` (+0x38): the automatic gearbox aid was set.
+    fn on_auto_shifter_changed(&mut self, _on: bool) {}
+
     /// The track the car is on, once it is loaded (a driver that follows its line wants it).
     fn set_track(&mut self, _track: &Arc<Track>) {}
 }
 
-/// What AC's keyboard class reads off its car: values the last step left behind.
+/// What AC's keyboard and wheel classes read off their car: values the last step left behind.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CarProbe {
     /// `status.ndSlip` of the left and right driven tyre (slip over the slip at peak grip).
@@ -113,6 +116,8 @@ pub struct CarProbe {
     pub offset: f32,
     pub max_wheel_angle: f32,
     pub wheelbase: f32,
+    /// `CarControls::isShifterSupported`: drivetrain.ini `[GEARBOX] SUPPORTS_SHIFTER`.
+    pub is_shifter_supported: bool,
 }
 
 impl CarProbe {
@@ -135,6 +140,7 @@ impl CarProbe {
             offset: car.spline_locator.offset,
             max_wheel_angle: if car.steer_ratio != 0.0 { (car.steer_lock / car.steer_ratio).to_radians() } else { 0.3 },
             wheelbase,
+            is_shifter_supported: car.drivetrain.as_ref().is_some_and(|d| d.base().is_shifter_supported),
         }
     }
 }
@@ -367,6 +373,10 @@ impl<S: DriverSource> DriverSource for SpawnSequence<S> {
 
     fn set_probe(&mut self, probe: &CarProbe) {
         self.inner.set_probe(probe);
+    }
+
+    fn on_auto_shifter_changed(&mut self, on: bool) {
+        self.inner.on_auto_shifter_changed(on);
     }
 
     fn set_track(&mut self, track: &Arc<Track>) {
@@ -1184,7 +1194,9 @@ fn build_physics_car(
     if auto_clutch {
         car.car.autoclutch.use_auto_on_change = true;
     }
+    // `CarAvatar::setAutoShifter`'s job (0x1400d09b0)
     car.car.auto_shifter.is_active = setup.auto_shifter;
+    car.device.source.on_auto_shifter_changed(setup.auto_shifter);
     // `CarAvatar::setAutoBlip` (assists.ini AUTO_BLIP): the flag of `AutoBlip`; a car with an
     // electronic blip blips whatever it says
     if let Some(blip) = setup.auto_blip {
@@ -2129,7 +2141,13 @@ impl GameSim {
             self.aid_note = AidNote::new("ABS not fitted", steps);
         }
         if events & event::AUTO_SHIFTER != 0 {
-            self.car.car.auto_shifter.is_active = !self.car.car.auto_shifter.is_active;
+            let on = !self.car.car.auto_shifter.is_active;
+            self.car.car.auto_shifter.is_active = on;
+            // only the car's controls at the moment hear it: an AI driver that has taken over keeps
+            // it from the device
+            if !rustyac_physics::car::ControlsProvider::is_ai(&self.car.device) {
+                self.car.device.source.on_auto_shifter_changed(on);
+            }
         }
         // the cockpit of the hybrid system and the engine brake: what the game's notifiers
         // and key handler do on a press, with the game's messages on the console

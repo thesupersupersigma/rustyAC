@@ -107,7 +107,7 @@ const BUTTONS: [&str; 18] = [
 /// The XInput state of the next call: dwPacketNumber, then the gamepad (16 bytes).
 static PAD: [AtomicU32; 4] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 /// Keys 0x41..0x58 held: bit (key - 0x41).
-static KEYS: AtomicU32 = AtomicU32::new(0);
+pub static KEYS: AtomicU32 = AtomicU32::new(0);
 
 /// `XInputGetState(user, state)`: the oracle's pad.
 pub extern "system" fn xinput_get_state(_user: u32, state: *mut u32) -> u32 {
@@ -136,10 +136,10 @@ pub fn overrides() -> Vec<(&'static str, &'static str, usize)> {
     ]
 }
 
-struct Rng(u64);
+pub struct Rng(pub u64);
 
 impl Rng {
-    fn next(&mut self) -> u64 {
+    pub fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -148,11 +148,11 @@ impl Rng {
     }
 
     /// In `lo..hi`.
-    fn float(&mut self, lo: f32, hi: f32) -> f32 {
+    pub fn float(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (self.next() >> 40) as f32 / (1u64 << 24) as f32 * (hi - lo)
     }
 
-    fn pick<'a, T>(&mut self, of: &'a [T]) -> &'a T {
+    pub fn pick<'a, T>(&mut self, of: &'a [T]) -> &'a T {
         &of[(self.next() % of.len() as u64) as usize]
     }
 }

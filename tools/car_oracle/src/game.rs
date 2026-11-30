@@ -15,6 +15,7 @@ pub mod mouse;
 pub mod multi;
 pub mod net;
 pub mod pad;
+pub mod wheel;
 pub mod pit;
 pub mod race;
 pub mod modes;

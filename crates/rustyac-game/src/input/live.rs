@@ -205,12 +205,18 @@ impl DriverSource for LiveSource {
     }
 
     fn wants_probe(&self) -> bool {
-        // only the keyboard's class looks at the car
+        // the keyboard's class looks at the car, the wheel's asks for its gearbox
         true
     }
 
     fn set_probe(&mut self, probe: &CarProbe) {
         self.probe = *probe;
+    }
+
+    fn on_auto_shifter_changed(&mut self, on: bool) {
+        if let Some(wheel) = &mut self.wheel {
+            wheel.control.on_auto_shifter_changed(on);
+        }
     }
 
     fn set_track(&mut self, track: &Arc<rustyac_physics::track::Track>) {
@@ -248,7 +254,12 @@ impl DriverSource for LiveSource {
                 tuning.0 = Some(self.pad.tuning());
             }
         }
+        let before = self.active;
         self.choose(controls, self.keyboard.in_use(key_down));
+        if before == DEVICE_WHEEL && self.active != before {
+            // the other classes never write the lever's request: it would keep the car in its gear
+            controls.requested_gear_index = -1;
+        }
         let mut extra = Extra::default();
         match self.active {
             DEVICE_PAD => {
@@ -257,7 +268,7 @@ impl DriverSource for LiveSource {
             }
             DEVICE_WHEEL => {
                 if let Some(wheel) = &mut self.wheel {
-                    wheel.acquire_controls(controls, &mut extra, dt, input, key_down);
+                    wheel.acquire_controls(controls, &mut extra, dt, input, self.probe.is_shifter_supported, key_down);
                 }
             }
             _ => self.keyboard.acquire_controls(controls, &mut extra, dt, input, &self.probe, key_down, &mut CursorOnWindow(self.window)),

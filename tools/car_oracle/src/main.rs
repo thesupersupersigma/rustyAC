@@ -349,6 +349,7 @@ fn main() {
         "mouse-micro" => mouse_micro(&args),
         "steer-micro" => steer_micro(&args),
         "pad-micro" => pad_micro(&args),
+        "wheel-micro" => wheel_micro(&args),
         "start-camera-micro" => start_camera_micro(&args),
         "steam-micro" => steam_micro(&args),
         "mirror-micro" => mirror_micro(&args),
@@ -547,6 +548,26 @@ fn pad_micro(args: &Args) -> Result<(), String> {
     let tape = unsafe { game::pad::micro(&acs, args.seed as u32, args.steps.unwrap_or(20_000))? };
     std::fs::write(&out, &tape).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("pad-micro seed {}: {} lines of the game into {}", args.seed, tape.lines().count(), out.display());
+    Ok(())
+}
+
+/// Task I1: `car_oracle wheel-micro [--seed <n>] [--steps <calls>] [--root <dir>]` (tape:
+/// `<root>/wheel.tape`): the game's own wheel car control (`DICarControl`) read from made-up
+/// controls.ini files and fed made-up DirectInput devices, for the port's `wheel_check` example.
+fn wheel_micro(args: &Args) -> Result<(), String> {
+    let root = std::path::absolute(&args.root).map_err(|e| e.to_string())?;
+    if root.join("acs.exe").is_file() {
+        return Err(format!("{} is a game folder: the oracle writes only into a scratch folder of its own", root.display()));
+    }
+    let out = root.join("wheel.tape");
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    std::env::set_current_dir(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    acs::set_extra_overrides(game::wheel::overrides());
+    let acs = acs::Acs::load(&args.acs)?;
+    acs.silence_game_stdout();
+    let tape = unsafe { game::wheel::micro(&acs, args.seed as u32, args.steps.unwrap_or(20_000))? };
+    std::fs::write(&out, &tape).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("wheel-micro seed {}: {} lines of the game into {}", args.seed, tape.lines().count(), out.display());
     Ok(())
 }
 
