@@ -1245,7 +1245,8 @@ PRESET=AI Debug
             let to = root.join("system/cfg/ppfilters");
             let _ = std::fs::remove_dir_all(&to);
             std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-            for e in std::fs::read_dir(args.game.join("system/cfg/ppfilters")).map_err(|e| e.to_string())?.flatten() {
+            // files only: filter packs (Pure) add script folders next to their .ini files
+            for e in std::fs::read_dir(args.game.join("system/cfg/ppfilters")).map_err(|e| e.to_string())?.flatten().filter(|e| e.path().is_file()) {
                 std::fs::copy(e.path(), to.join(e.file_name())).map_err(|e| e.to_string())?;
             }
             let _ = std::fs::remove_dir_all(docs.join("ppfilters"));
