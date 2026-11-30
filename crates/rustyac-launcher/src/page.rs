@@ -12,8 +12,33 @@ use crate::folders::AppFolder;
 use crate::ini::IniFile;
 use crate::{appini, net};
 
-/// rustyAC's controls page (`showcontrols`), not the launcher's.
-pub const CONTROLS_PAGE: &str = include_str!("controls.html");
+/// The controls window's page (`showcontrols`).
+const CONTROLS_PAGE: &str = include_str!("controls.html");
+
+/// Shows it over the theme, which stays there underneath as it does under the launcher's window.
+pub fn show_controls_js() -> String {
+    let mut page = String::new();
+    crate::jss::quote(CONTROLS_PAGE, &mut page);
+    let hide = HIDE_CONTROLS_JS;
+    let visible = js_event("ACControlsEvent", &["Visible", "true"]);
+    format!(
+        "{hide}(function(){{var f=document.createElement('iframe');f.id='rustyac-controls';\
+         f.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;border:0;margin:0;z-index:2147483647';\
+         f.onload=function(){{f.contentWindow.focus()}};f.srcdoc={page};document.body.appendChild(f)}})();{visible}"
+    )
+}
+
+const HIDE_CONTROLS_JS: &str = "(function(){var f=document.getElementById('rustyac-controls');if(f)f.parentNode.removeChild(f)})();";
+
+/// `TheControllerSetup.IsVisibleChanged`: the page goes, the theme is told.
+pub fn hide_controls_js() -> String {
+    format!("{HIDE_CONTROLS_JS}{}", js_event("ACControlsEvent", &["Visible", "false"]))
+}
+
+/// `TheControllerSetup.ControlsError`.
+pub fn controls_error_js(text: &str) -> String {
+    js_event("ACControlsEvent", &["Error", &text.replace('\n', "")])
+}
 
 /// The launcher's theme (`Theme`): the default one, or launcher.ini's `[WINDOW] THEME`.
 pub struct Theme {
@@ -143,6 +168,11 @@ pub fn game_command(f: &AppFolder, game: &Path, game_args: &[String]) -> Command
         if !value.is_empty() {
             cmd.arg(flag).arg(value);
         }
+    }
+    // once the controls window has been opened here, its controls.ini is what drives: the game's own
+    // copy of the bindings (rustyac_controls.ini, made at its first drive) would come before it
+    if net::dir_exists(&format!("{}controllers\\savedsetups", f.user_config_dir)) {
+        cmd.arg("--controls").arg(os_path(&format!("{}controls.ini", f.user_config_dir)));
     }
     cmd.args(game_args);
     // the extra cars and tracks laid over the install (Task W5): the game mounts the same

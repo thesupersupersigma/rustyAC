@@ -1441,6 +1441,33 @@ fn ffb_test(options: &Options) -> Result<(), String> {
     Ok(())
 }
 
+/// `--controls-devices`: the launcher's controls window reads the devices here, in a process of its
+/// own (SDL stays out of the launcher's GTK one). Every 50 ms, as AC's window polls: a `dev` line per
+/// device, `pad <buttons>` with a pad, `end`. It stops when nobody reads any more.
+fn controls_devices(options: &Options) -> Result<(), String> {
+    use rustyac_game::input::dinput::DirectInput;
+    use std::io::Write;
+    let open = || DirectInput::open_raw(&Bindings::load(options, &mut Vec::new()).ini);
+    let mut pad = XInput::new();
+    let mut devices = open()?;
+    let mut out = std::io::stdout().lock();
+    for frame in 1u32.. {
+        // (asking Windows for its list takes a while: once a second; SDL knows)
+        if frame.is_multiple_of(if cfg!(windows) { 20 } else { 1 }) && devices.changed() {
+            devices = open()?;
+        }
+        let mut text: String = devices.raw_lines().iter().map(|line| format!("dev {line}\n")).collect();
+        if let Some(pad) = pad.poll() {
+            text += &format!("pad {}\n", pad.buttons);
+        }
+        if out.write_all((text + "end\n").as_bytes()).and_then(|_| out.flush()).is_err() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 /// The normal way to run: a window, the live devices (or a recorded drive to watch).
 fn run_window(options: &Options) -> Result<(), String> {
     let joined = join_server(options)?;
@@ -3037,6 +3064,9 @@ fn run(options: &Options) -> Result<(), String> {
     if options.list_tracks {
         print!("{}", list_tracks());
         return Ok(());
+    }
+    if options.controls_devices {
+        return controls_devices(options);
     }
     if options.ffb_test {
         return ffb_test(options);

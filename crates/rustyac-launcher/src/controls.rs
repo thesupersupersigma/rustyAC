@@ -30,6 +30,37 @@ pub struct Reading {
     /// x, y, z, rx, ry, rz, slider 0, slider 1 in DirectInput's own range (0..65535).
     pub axes: [i32; 8],
     pub pressed: Vec<usize>,
+    /// The `JOY` number: the place in DirectInput's list (on Linux the game's number for it).
+    pub joy: i32,
+}
+
+impl Reading {
+    /// A device's line, as `tools/launcher_oracle/standin` and `rustyac --controls-devices` write it;
+    /// `place`: its `JOY` number when the line has none.
+    pub fn parse(line: &str, place: usize) -> Option<Reading> {
+        let f: Vec<&str> = line.split('|').collect();
+        if f.len() < 9 {
+            return None;
+        }
+        let mask: u32 = f[4].parse().ok()?;
+        let mut axes = [0; 8];
+        for (i, v) in f[7].split(',').enumerate().take(8) {
+            if mask >> i & 1 != 0 {
+                axes[i] = v.parse().ok()?;
+            }
+        }
+        Some(Reading {
+            name: f[0].into(),
+            instance: f[1].into(),
+            product: f[2].into(),
+            kind: (u32::from_str_radix(f[3], 16).ok()? & 0xff) as u8,
+            has_axes: mask != 0,
+            buttons: f[5].parse().ok()?,
+            axes,
+            pressed: f[8].split(',').filter_map(|b| b.parse().ok()).collect(),
+            joy: f.get(10).and_then(|j| j.parse().ok()).unwrap_or(place as i32),
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -558,9 +589,10 @@ impl ControlsWindow {
         if self.devices.len() == input.devices.len() {
             return;
         }
-        for (number, reading) in input.devices.iter().enumerate() {
+        for reading in &input.devices {
+            let number = reading.joy;
             match self.devices.iter_mut().find(|d| d.reading.instance == reading.instance) {
-                Some(known) => known.index = number as i32,
+                Some(known) => known.index = number,
                 None => {
                     let file = IniFile::new(format!("{}{}.ini", self.store, reading.instance));
                     for (key, value) in [("NAME", &reading.name), ("PRODUCT", &reading.product)] {
@@ -571,7 +603,7 @@ impl ControlsWindow {
                     self.devices.push(Device {
                         id: self.next_device,
                         reading: reading.clone(),
-                        index: number as i32,
+                        index: number,
                         axes: vec![Part::default(); if reading.has_axes { 8 } else { 0 }],
                         buttons: vec![Part::default(); reading.buttons],
                     });
@@ -1534,6 +1566,47 @@ impl ControlsWindow {
         }
     }
 
+    /// One thing a player does, as the page and the checks' scripts write it (`CLICK STEER AXLE`);
+    /// false: no such thing.
+    pub fn act(&mut self, line: &str) -> bool {
+        let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let mut words = rest.split(' ');
+        let mut word = || words.next().unwrap_or("");
+        let (a, b, c) = (word(), word(), word());
+        let value = |s: &str| s.parse::<f64>().ok().filter(|v| v.is_finite());
+        match verb {
+            "METHOD" => self.set_method(a),
+            "TAB" => self.set_tab(a, b.parse().unwrap_or(0)),
+            "CLICK" => self.click(a, b),
+            "DELETE" => self.delete(a, b),
+            "KEY" => self.key(a, false),
+            "SYSKEY" => self.key(a, true),
+            // the same by the key's virtual-key code
+            "VK" | "SYSVK" => self.key(key_of(a.parse().unwrap_or(0)).0, verb == "SYSVK"),
+            "SLIDER" | "STEP" => {
+                if let Some(v) = value(b) {
+                    self.slide(a, v, verb == "SLIDER");
+                }
+            }
+            "RANGE" => {
+                if let Some(v) = value(c) {
+                    self.range(a, b == "upper", v);
+                }
+            }
+            "CHECK" => self.check(a, b == "1"),
+            "PRESET" => self.load(true, rest),
+            "SAVED" => self.load(false, rest),
+            "SAVE" | "SAVEOVER" => self.save(rest),
+            "REMOVE" => self.remove(rest),
+            "WIZARD" => self.wizard_open(),
+            "WIZBACK" => self.wizard.go_back(),
+            "WIZEXIT" => self.wizard.close(),
+            "WIZAPPLY" => self.wizard_apply(),
+            _ => return false,
+        }
+        true
+    }
+
     // ---- what the page and the checks see
 
     fn box_inverted(&self, i: usize) -> bool {
@@ -1634,6 +1707,7 @@ impl ControlsWindow {
         let mut boxes = Value::obj();
         for (i, b) in self.boxes.iter().enumerate() {
             let mut x = Value::obj();
+            x.set("label", Value::str(if b.section == "SHIFTER" { b.key.replace("GEAR_", "") } else { self.label_of(i) }));
             x.set("object", Value::str(b.device_object.clone()));
             x.set("device", Value::str(b.device_name.clone()));
             x.set("waiting", Value::Bool(b.highlight));
@@ -1648,7 +1722,8 @@ impl ControlsWindow {
         v.set("boxes", boxes);
         let mut sliders = Value::obj();
         for (s, d) in self.sliders.iter().zip(&SLIDERS) {
-            sliders.set(d.0, Value::str(double_r(s.value)));
+            // the value, and the slider's smallest, largest and step
+            sliders.set(d.0, array([s.value, d.1, d.2, d.3].map(|n| Value::str(double_r(n))).to_vec()));
         }
         v.set("sliders", sliders);
         let mut checks = Value::obj();
@@ -1665,7 +1740,21 @@ impl ControlsWindow {
             ranges.set(d.0, x);
         }
         v.set("ranges", ranges);
-        v.set("wizard", Value::Bool(self.wizard_enabled));
+        v.set("can_wizard", Value::Bool(self.wizard_enabled));
+        let mut wizard = Value::obj();
+        wizard.set("visible", Value::Bool(self.wizard.visible));
+        wizard.set("stage", Value::str(format!("{:?}", self.wizard.stage)));
+        wizard.set("continue", Value::Bool(self.wizard.continue_shown));
+        wizard.set("back", Value::Bool(self.wizard.back_shown));
+        wizard.set("redo", Value::Bool(self.wizard.redo_shown));
+        wizard.set("degrees", Value::str(self.wizard.degrees_text.clone()));
+        wizard.set("assigned", array(self.wizard.assignments.iter().filter(|a| a.1.is_some()).map(|a| Value::str(a.0)).collect()));
+        v.set("wizard", wizard);
+        let mut labels = Value::obj();
+        for (key, text) in &self.language {
+            labels.set(key, Value::str(text.clone()));
+        }
+        v.set("labels", labels);
         for presets in [false, true] {
             v.set(if presets { "presets" } else { "saved" }, array(self.list(presets).into_iter().map(|l| Value::str(l.0)).collect()));
         }

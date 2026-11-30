@@ -9,27 +9,6 @@ use rustyac_launcher::controls::{ControlsWindow, Input, Notice, Reading};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-fn reading(line: &str) -> Reading {
-    let f: Vec<&str> = line.split('|').collect();
-    let mut axes = [0; 8];
-    let mask: u32 = f[4].parse().unwrap();
-    for (i, v) in f[7].split(',').enumerate() {
-        if mask >> i & 1 != 0 {
-            axes[i] = v.parse().unwrap();
-        }
-    }
-    Reading {
-        name: f[0].into(),
-        instance: f[1].into(),
-        product: f[2].into(),
-        kind: (u32::from_str_radix(f[3], 16).unwrap() & 0xff) as u8,
-        has_axes: mask != 0,
-        buttons: f[5].parse().unwrap(),
-        axes,
-        pressed: f[8].split(',').filter_map(|b| b.parse().ok()).collect(),
-    }
-}
-
 fn ini_files(folder: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
@@ -99,7 +78,7 @@ fn main() {
         if ["DEV", "UNPLUG", "AXIS", "BTN", "HAT", "PAD"].contains(&w[0]) {
             continue;
         }
-        let input = Input { devices: lines.iter().map(|l| reading(l)).collect(), pad };
+        let input = Input { devices: lines.iter().enumerate().map(|(i, l)| Reading::parse(l, i).expect("a device line")).collect(), pad };
         if w[0] == "OPEN" {
             window = Some(ControlsWindow::open(&folders, &input));
         }
@@ -107,25 +86,7 @@ fn main() {
         match w[0] {
             "OPEN" => {}
             "TICK" => (0..n(1)).for_each(|_| window.tick(&input)),
-            "METHOD" => window.set_method(w[1]),
-            "TAB" => window.set_tab(w[1], n(2)),
-            "CLICK" => window.click(w[1], w[2]),
-            "DELETE" => window.delete(w[1], w[2]),
-            "KEY" => window.key(w[1], false),
-            "SYSKEY" => window.key(w[1], true),
-            "SLIDER" => window.slide(w[1], w[2].parse().unwrap(), true),
-            "STEP" => window.slide(w[1], w[2].parse().unwrap(), false),
-            "RANGE" => window.range(w[1], w[2] == "upper", w[3].parse().unwrap()),
-            "CHECK" => window.check(w[1], w[2] == "1"),
-            "PRESET" => window.load(true, rest),
-            "SAVED" => window.load(false, rest),
-            "SAVE" | "SAVEOVER" => window.save(rest),
-            "REMOVE" => window.remove(rest),
-            "WIZARD" => window.wizard_open(),
-            "WIZBACK" => window.wizard.go_back(),
-            "WIZEXIT" => window.wizard.close(),
-            "WIZAPPLY" => window.wizard_apply(),
-            _ => panic!("unknown step {line}"),
+            _ => assert!(window.act(line), "unknown step {line}"),
         }
         for notice in window.notices.drain(..) {
             let Notice::Error(text) = notice;

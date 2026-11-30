@@ -33,7 +33,7 @@ use rustyac_content::required::Lists;
 use crate::bridge::{split_url, Answer, Bridge, Event};
 use crate::folders::AppFolder;
 use crate::ini::IniFile;
-use crate::page::{current_theme, js_event, parse_step, Step, Theme, CONTROLS_PAGE, WIZARD_JS};
+use crate::page::{current_theme, js_event, parse_step, Step, Theme, WIZARD_JS};
 use crate::{appini, net, setup, sys};
 
 /// How the launcher is started (as on Windows).
@@ -285,9 +285,9 @@ impl App {
             }
             Event::Exit => self.window.close(),
             Event::ContentErrors(list) => self.log(&format!("ERRORS with content: {list} view log for details")),
-            Event::OpenControls => {
-                let _ = self.webview.load_html(CONTROLS_PAGE);
-            }
+            Event::OpenControls => self.exec(&crate::page::show_controls_js()),
+            Event::CloseControls => self.exec(&crate::page::hide_controls_js()),
+            Event::ControlsError(text) => self.exec(&crate::page::controls_error_js(&text)),
             // (the game-files chooser has the extras here: the bridge never asks for this off Windows)
             Event::StartMusic | Event::StopMusic | Event::SetVolume | Event::AddExtra(_) => {}
         }
@@ -579,8 +579,11 @@ fn bridge_call(url: String, body: Option<String>, sync: bool, reply: Box<dyn FnO
     }
     let answered = with_app(|app| {
         let (answer, events) = app.bridge.request(&url, body.as_deref());
-        let line = format!("bridge {url}{} -> {} {} {}", body.as_ref().map_or(String::new(), |b| format!(" POST {b}")), answer.mime, answer.ok, answer.body.len());
-        app.log(&line);
+        // (the controls window's page looks ten times a second: only what it does is logged)
+        if !url.contains("://rustyaccontrols") || url.contains("do=") {
+            let line = format!("bridge {url}{} -> {} {} {}", body.as_ref().map_or(String::new(), |b| format!(" POST {b}")), answer.mime, answer.ok, answer.body.len());
+            app.log(&line);
+        }
         for name in app.bridge.not_ported.drain(..).collect::<Vec<_>>() {
             app.log(&format!("not ported: {name}"));
         }
@@ -936,6 +939,7 @@ pub fn run(options: Options) -> Result<i32, String> {
     let url = theme_url(&theme.path);
     let host = sys::Unix { player_name: options.player_name.clone() };
     let mut bridge = Bridge::new(folders, Box::new(host));
+    bridge.game = Some(options.game.clone());
     bridge.lobby = Arc::new(Mutex::new(crate::online::Lobby::new(options.lobby.clone())));
     APP.with(|a| {
         *a.borrow_mut() = Some(App {

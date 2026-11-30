@@ -264,6 +264,9 @@ fn event_name(e: &Event) -> String {
         Event::Home => "Home".into(),
         Event::Exit => "Exit".into(),
         Event::OpenControls => "OpenControls".into(),
+        // (the controls window's: there is none in the browser)
+        Event::CloseControls => "CloseControls".into(),
+        Event::ControlsError(text) => format!("ControlsError:{text}"),
         Event::StartMusic => "StartMusic".into(),
         Event::StopMusic => "StopMusic".into(),
         Event::SetVolume => "SetVolume".into(),

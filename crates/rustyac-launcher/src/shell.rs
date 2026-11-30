@@ -36,7 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::bridge::{split_url, Answer, Bridge, Event};
 use crate::folders::AppFolder;
 use crate::ini::IniFile;
-use crate::page::{current_theme, js_event, parse_step, Step, Theme, CONTROLS_PAGE, WIZARD_JS};
+use crate::page::{current_theme, js_event, parse_step, Step, Theme, WIZARD_JS};
 use crate::{net, setup, sys};
 
 /// How the launcher is started.
@@ -218,11 +218,10 @@ impl App {
                 // the launcher shows a message box; the log has it
                 self.log(&format!("ERRORS with content: {list} view log for details"));
             }
-            // the launcher's WPF controls window is rustyAC's own page here, in this window;
-            // its Back goes home to the theme
-            Event::OpenControls => {
-                let _ = unsafe { self.webview.NavigateToString(&HSTRING::from(CONTROLS_PAGE)) };
-            }
+            // the launcher's WPF controls window is a page over the theme
+            Event::OpenControls => self.exec(&crate::page::show_controls_js()),
+            Event::CloseControls => self.exec(&crate::page::hide_controls_js()),
+            Event::ControlsError(text) => self.exec(&crate::page::controls_error_js(&text)),
             // rustyAC's settings page (Task W5): a folder or zip of cars and tracks, laid over the
             // install from now on (the theme lists them when it is shown again), and the page again
             Event::AddExtra(zip) => {
@@ -233,7 +232,7 @@ impl App {
                         Err(e) => self.log(&format!("extras: {e}")),
                     }
                 }
-                let _ = unsafe { self.webview.NavigateToString(&HSTRING::from(CONTROLS_PAGE)) };
+                self.exec("(function(){var f=document.getElementById('rustyac-controls');if(f)f.contentWindow.extras()})();");
             }
             Event::StartMusic | Event::StopMusic | Event::SetVolume => {}
         }
@@ -503,8 +502,11 @@ fn answer_request(args: &ICoreWebView2WebResourceRequestedEventArgs) -> windows:
     }
     let answered = with_app(|app| {
         let (answer, events) = app.bridge.request(&url, body.as_deref());
-        let line = format!("bridge {url}{} -> {} {} {}", body.as_ref().map_or(String::new(), |b| format!(" POST {b}")), answer.mime, answer.ok, answer.body.len());
-        app.log(&line);
+        // (the controls window's page looks ten times a second: only what it does is logged)
+        if !url.contains("://rustyaccontrols") || url.contains("do=") {
+            let line = format!("bridge {url}{} -> {} {} {}", body.as_ref().map_or(String::new(), |b| format!(" POST {b}")), answer.mime, answer.ok, answer.body.len());
+            app.log(&line);
+        }
         for name in app.bridge.not_ported.drain(..).collect::<Vec<_>>() {
             app.log(&format!("not ported: {name}"));
         }
@@ -654,6 +656,7 @@ pub fn run(options: Options) -> Result<i32, String> {
     let scripted = options.script.is_some();
     let host = sys::Windows { player_name: options.player_name.clone() };
     let mut bridge = Bridge::new(folders, Box::new(host));
+    bridge.game = Some(options.game.clone());
     bridge.lobby = std::sync::Arc::new(std::sync::Mutex::new(crate::online::Lobby::new(options.lobby.clone())));
     APP.with(|a| {
         *a.borrow_mut() = Some(App {

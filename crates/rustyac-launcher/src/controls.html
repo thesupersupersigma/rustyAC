@@ -1,8 +1,8 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- rustyAC's own controls page (not the launcher's): the steering's speed sensitivity and the
-     steering keys' speeds, saved to the launcher's cfg\controls.ini for the next drive.
-     The desktop launcher shows it for the theme's controls button; the browser's too. -->
+<!-- The controls window's page. On the desktop: AC's window (its state and what each click does are
+     controls.rs's; this page draws it and passes on what the player does), then rustyAC's own
+     settings. Without a device source (the browser): rustyAC's sliders, saved to controls.ini. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -29,11 +29,62 @@
   #extras ul { list-style: none; padding: 0; margin: 0 0 10px; }
   #extras li { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin: 6px 0; overflow-wrap: anywhere; }
   #extras li .why { color: #e06050; display: block; }
+  main.wide { max-width: 1180px; }
+  #window { display: grid; grid-template-columns: 1fr 300px; gap: 16px; }
+  @media (max-width: 860px) { #window { grid-template-columns: 1fr; } }
+  #window aside section { padding: 12px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .tabs button[aria-selected=true] { background: var(--accent); color: #111; border-color: var(--accent); }
+  .boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .box { display: flex; background: #181b20; border: 1px solid #3a4049; border-radius: 6px; overflow: hidden; }
+  .box.waiting { border-color: var(--accent); }
+  .box.active { background: #3b4a2c; }
+  .box button { border: 0; border-radius: 0; background: none; padding: 6px 10px; }
+  .box .bind { flex: 1; text-align: left; min-width: 0; }
+  .box .name, .box .what, .box .device { display: block; overflow-wrap: anywhere; }
+  .box .what { font-weight: 600; }
+  .box .free { color: var(--dim); font-weight: 400; }
+  .box .device { color: var(--dim); font-size: 12px; min-height: 1.4em; }
+  .box .bar { display: block; height: 6px; background: #2e343c; margin-top: 4px; }
+  .box .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .set { display: grid; grid-template-columns: 1fr 180px 52px; gap: 10px; align-items: center; margin: 6px 0; }
+  .set output { text-align: right; font-variant-numeric: tabular-nums; }
+  .two { display: grid; gap: 2px; }
+  .tick { display: block; margin: 6px 0; }
+  #message { white-space: pre-line; min-height: 4.2em; }
+  #window select, #window input[type=text] { width: 100%; box-sizing: border-box; background: #181b20; color: var(--text); border: 1px solid #444b55; border-radius: 6px; padding: 5px; font: inherit; margin-bottom: 6px; }
+  #devices { list-style: none; padding: 0; margin: 0; }
+  #devices li { margin-bottom: 10px; overflow-wrap: anywhere; }
+  #devices .live { display: flex; flex-wrap: wrap; gap: 2px; }
+  #devices meter { width: 62px; height: 10px; }
+  #devices .key { font-size: 11px; color: var(--dim); min-width: 18px; text-align: center; border-radius: 3px; background: #181b20; }
+  #devices .key.on { background: var(--accent); color: #111; }
+  #wizard { text-align: center; padding: 40px 16px; font-size: 18px; white-space: pre-line; }
 </style>
 </head>
 <body>
 <main>
   <h1>Controls</h1>
+  <div id="window" hidden>
+    <div>
+      <section id="message" role="status" aria-live="polite"></section>
+      <section id="manual">
+        <div class="tabs" id="methods" role="tablist"></div>
+        <div class="tabs" id="pages" role="tablist"></div>
+        <div id="page"></div>
+      </section>
+      <section id="wizard" hidden></section>
+    </div>
+    <aside>
+      <section><h2 data-l="Detected Controllers"></h2><ul id="devices"></ul>
+        <button id="wizard-start"><span data-l="configuration wizard"></span></button></section>
+      <section><h2 data-l="Configuration Presets$PRESET_CONFIGS"></h2><select id="presets" size="6" aria-label="Presets"></select>
+        <button id="preset-load" data-l="load selected"></button></section>
+      <section><h2 data-l="saved controller configurations$SAVED_CONFIGS"></h2><select id="saved" size="4" aria-label="Saved"></select>
+        <div class="tabs"><button id="saved-load" data-l="load selected"></button><button id="saved-delete" data-l="delete selected"></button></div>
+        <input type="text" id="save-name"><button id="save-as" data-l="save current"></button></section>
+    </aside>
+  </div>
   <p class="note">rustyAC's own settings. Speed sensitivity 1 is Assetto Corsa's own rule; the keyboard's is a rustyAC setting, not part of vanilla AC. Changes take effect on the next drive.</p>
   <section>
     <h2>Keyboard</h2>
@@ -69,8 +120,15 @@
 </main>
 <script>
 // the launcher's bridge: on desktop http://ac/... reaches it, the browser page sets its own
-const bridge = window.rustyacBridge || (path => fetch('http://ac/' + path, { method: 'POST' }).then(r => r.text()));
-const rows = [...document.querySelectorAll('.row')];
+// (the theme's own XMLHttpRequest, around this page: the one the launcher answers on every system)
+const bridge = window.rustyacBridge || (path => new Promise((done, failed) => {
+  const request = new (window.parent || window).XMLHttpRequest();
+  request.open('POST', 'http://ac/' + path, true);
+  request.onload = () => done(request.responseText);
+  request.onerror = () => failed(new Error('no answer'));
+  request.send();
+}));
+let rows = [...document.querySelectorAll('.row')];
 const status = text => { document.getElementById('status').textContent = text; };
 
 for (const row of rows) {
@@ -114,13 +172,281 @@ document.getElementById('save').addEventListener('click', async () => {
   const answer = await bridge('savejsontoini/cfg/controls.ini?' + query).catch(() => '');
   status(answer.includes('"true"') ? 'Saved: the next drive uses it.' : 'Not saved.');
 });
-document.getElementById('back').addEventListener('click', () => bridge('home'));
+let windowShown = false;
+let extrasChanged = false;
+// over the theme: back to it as it was, but with other cars or tracks it is loaded again
+document.getElementById('back').addEventListener('click', () => bridge(windowShown && !extrasChanged ? 'rustyaccontrols?do=CLOSE' : 'home'));
 load();
+
+// ---- AC's window
+let view = null;
+let labels = {};
+let methodShown = '';
+const pageShown = { WHEEL: 0, X360: 0, KEYBOARD: 0 };
+let held = null; // the slider being dragged: the window's answers leave it alone
+const $ = id => document.getElementById(id);
+const make = (tag, props, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+// `l18n[text$NAME]`
+const L = key => {
+  const [text, name] = key.split('$');
+  const label = labels[name || text.toUpperCase().replace(/ /g, '_').trim()];
+  return (label === undefined ? text : label).replace(/\\n/g, '\n');
+};
+// one request at a time, in the order the player made them
+let queue = Promise.resolve();
+const ask = action => (queue = queue.then(async () => {
+  const answer = JSON.parse(await bridge('rustyaccontrols' + (action ? '?do=' + encodeURIComponent(action) : '')));
+  if (answer.window) draw(answer.window);
+  return answer;
+}));
+const act = action => { ask(action).catch(() => {}); };
+
+const PAGES = { WHEEL: ['Main Controls', 'Shifters', 'Secondary', 'Advanced'], X360: ['Main Controls', 'Secondary', 'Advanced'], KEYBOARD: ['Main Controls', 'Secondary'] };
+const TABS = { WHEEL: 'AssignmentTabs', X360: 'XboxAssignmentTabs', KEYBOARD: 'KeyboardAssignmentTabs' };
+const METHODS = { WHEEL: 'wheel / custom$WHEEL_CUSTOM', X360: 'xbox 360 gamepad$X360', KEYBOARD: 'keyboard / mouse' };
+const secondary = key => Object.keys(view.boxes).filter(b => b.endsWith('/' + key) && !/^GEAR(UP|DN)\//.test(b));
+
+// what each page has: boxes, sliders [name, label, unit], ticks [name, label], ranges [name, label], titles
+const LAYOUT = {
+  WHEEL: [
+    () => [['boxes', ['STEER', 'THROTTLE', 'BRAKES', 'CLUTCH', 'HANDBRAKE'].map(s => s + '/AXLE')],
+      ['slider', 'WheelDegrees', 'degrees of rotation', '\u00b0'],
+      ['tick', 'InvertSteering', 'Steering', 'invert'], ['tick', 'CombineThrottle', 'combined'],
+      ['range', 'LimitsThrottle', 'Throttle'], ['tick', 'InvertThrottle', 'Throttle', 'invert'], ['range', 'LimitsBrakes', 'Brakes'], ['tick', 'InvertBrakes', 'Brakes', 'invert'],
+      ['range', 'LimitsClutch', 'Clutch'], ['tick', 'InvertClutch', 'Clutch', 'invert'], ['range', 'LimitsHandbrake', 'Handbrake'], ['tick', 'InvertHandbrake', 'Handbrake', 'invert']],
+    () => [['boxes', ['GEARUP/BUTTON', 'GEARDN/BUTTON']], ['tick', 'HShifterEnable', 'Use Separate Shifter'],
+      ['boxes', ['1', '2', '3', '4', '5', '6', '7', 'R'].map(g => 'SHIFTER/GEAR_' + g)], ['slider', 'SliderGearshiftDebounce', 'Gear Shift Debouncing', ' ms']],
+    () => [['boxes', secondary('BUTTON')]],
+    () => [['title', 'Force Feedback'], ['tick', 'InvertFFB', 'invert'], ['slider', 'SliderFfbGain', 'Gain', '%'], ['slider', 'SliderFfbFilter', 'Filter', '%'],
+      ['slider', 'SliderFfbDamping', 'Damping', '%'], ['slider', 'SliderFfbMinForce', 'Minimum Force', '%'], ['slider', 'SliderFxKerb', 'Kerb Effects', '%'],
+      ['slider', 'SliderFxRoad', 'Road Effects', '%'], ['slider', 'SliderFxSlip', 'Slip Effects', '%'], ['slider', 'SliderFxABS', 'ABS Effects', '%'],
+      ['tick', 'Understeer', 'Enhanced Understeer Effect'], ['tick', 'HalfRate', 'Half FFB Update Rate'],
+      ['title', 'Pedal Settings'], ['slider', 'SliderBrakeGamma', 'Brake Gamma', ''],
+      ['title', 'Steering Settings'], ['slider', 'WheelSteerGamma', 'Gamma', ''], ['slider', 'WheelSteerFilter', 'Filter', ''], ['slider', 'WheelSteerSpeedSens', 'Speed Sensitivity', ''],
+      ['tick', 'CombineKeyboardWheel', 'Combine with keyboard input']],
+  ],
+  X360: [
+    () => [['boxes', ['GEARUP/XBOXBUTTON', 'GEARDN/XBOXBUTTON']], ['text', 'Left Thumb', 'Steering'], ['text', 'Right Trigger', 'Throttle'], ['text', 'Left Trigger', 'Brakes'],
+      ['slider', 'Xbox360SteerSpeedSens', 'Speed Sensitivity', '%']],
+    () => [['boxes', secondary('XBOXBUTTON')]],
+    () => [['title', 'Rumble Effects'], ['slider', 'Xbox360RumbleIntensity', 'Intensity', '%'], ['title', 'Steering Settings'], ['slider', 'Xbox360SteerSpeed', 'Steering Speed', '%'],
+      ['slider', 'Xbox360SteerGamma', 'Gamma', ''], ['slider', 'Xbox360SteerFilter', 'Filter', ''], ['slider', 'Xbox360SteerDeadzone', 'Deadzone', ''],
+      ['tick', 'CombineKeyboardWheel1', 'Combine with keyboard input']],
+  ],
+  KEYBOARD: [
+    () => [['boxes', ['KEYBOARD/LEFT', 'KEYBOARD/RIGHT', 'KEYBOARD/GAS', 'KEYBOARD/BRAKE', 'GEARUP/KEY', 'GEARDN/KEY']],
+      ['title', 'Keyboard Steering Settings'], ['slider', 'KeyboardSteeringSpeed', 'Steering Speed', ''], ['slider', 'KeyboardSteeringOppositeLock', 'Opposite Lock Speed', ''],
+      ['slider', 'KeyboardSteeringReturnRate', 'Return Rate', ''],
+      ['title', 'Mouse Steering Settings'], ['tick', 'cbUseMouseSteer', 'Enable Mouse Steering'], ['tick', 'cbUseMouseThrottleBrakes', 'Mouse Buttons for Throttle & Brakes'],
+      ['slider', 'MouseSteeringSpeed', 'Steering Speed', '']],
+    () => [['boxes', secondary('KEY')]],
+  ],
+};
+
+function range(name, min, max, step, label, send) {
+  const input = make('input', { type: 'range', min, max, step, id: name, ariaLabel: label });
+  input.addEventListener('pointerdown', () => { held = input; });
+  input.addEventListener('input', () => { send(input.value); });
+  return input;
+}
+window.addEventListener('pointerup', () => { held = null; });
+
+function box(id) {
+  const [section, key] = id.split('/');
+  const bind = make('button', { className: 'bind', type: 'button' }, make('span', { className: 'name' }), make('span', { className: 'what' }), make('span', { className: 'device' }));
+  if (key === 'AXLE') bind.append(make('span', { className: 'bar' }, make('i', {})));
+  bind.addEventListener('click', () => act(`CLICK ${section} ${key}`));
+  const clear = make('button', { className: 'clear', type: 'button', textContent: '\u00d7', title: L('clear') });
+  clear.addEventListener('click', () => act(`DELETE ${section} ${key}`));
+  const e = make('div', { className: 'box' }, bind, clear);
+  e.dataset.box = id;
+  return e;
+}
+
+const parts = {
+  boxes: ids => make('div', { className: 'boxes' }, ...ids.map(box)),
+  title: text => make('h2', { textContent: L(text) }),
+  text: (control, does) => make('p', { textContent: `${L(control)}: ${L(does)}` }),
+  slider: (name, label, unit) => {
+    const [, min, max, step] = view.sliders[name];
+    const input = range(name, min, max, step, L(label), value => act(`SLIDER ${name} ${value}`));
+    const row = make('div', { className: 'set' }, make('label', { htmlFor: name, textContent: L(label) }), input, make('output', {}));
+    Object.assign(row.dataset, { slider: name, unit });
+    return row;
+  },
+  tick: (name, label, more) => {
+    const input = make('input', { type: 'checkbox', id: name });
+    input.addEventListener('change', () => act(`CHECK ${name} ${input.checked ? 1 : 0}`));
+    const row = make('label', { className: 'tick' }, input, ' ' + L(label) + (more ? ': ' + L(more) : ''));
+    row.dataset.tick = name;
+    return row;
+  },
+  range: (name, label) => {
+    const thumb = which => range(name + '_' + which, 0, 100, 'any', `${L(label)} ${L('range')}, ${which}`, value => act(`RANGE ${name} ${which} ${value}`));
+    const row = make('div', { className: 'set' }, make('span', { textContent: `${L(label)}: ${L('range')}` }), make('div', { className: 'two' }, thumb('lower'), thumb('upper')), make('output', {}));
+    row.dataset.range = name;
+    return row;
+  },
+};
+
+function build() {
+  for (const e of document.querySelectorAll('[data-l]')) e.textContent = L(e.dataset.l);
+  $('save-name').placeholder = L('enter name for configuration$ENTER_CONFIG_NAME');
+  $('methods').replaceChildren(...Object.keys(METHODS).map(m => {
+    const b = make('button', { type: 'button', role: 'tab', ariaSelected: String(m === view.method), textContent: L(METHODS[m]) });
+    b.dataset.method = m;
+    b.addEventListener('click', () => act('METHOD ' + m));
+    return b;
+  }));
+  const pages = PAGES[view.method] || [];
+  $('pages').replaceChildren(...pages.map((name, n) => {
+    const b = make('button', { type: 'button', role: 'tab', ariaSelected: String(n === pageShown[view.method]), textContent: L(name) });
+    b.dataset.page = n;
+    b.addEventListener('click', () => {
+      pageShown[view.method] = n;
+      methodShown = '';
+      act(`TAB ${TABS[view.method]} ${n}`);
+    });
+    return b;
+  }));
+  $('page').replaceChildren(...(view.method ? LAYOUT[view.method][pageShown[view.method]]().map(([kind, ...rest]) => parts[kind](...rest)) : []));
+}
+
+function fill(select, names) {
+  const had = [...select.options].map(o => o.value);
+  if (had.join('\n') !== names.join('\n')) select.replaceChildren(...names.map(n => make('option', { value: n, textContent: n })));
+}
+
+const fixed = text => String(Math.round(Number(text) * 100) / 100);
+
+function draw(now) {
+  view = now;
+  labels = now.labels;
+  if (methodShown !== view.method || !view.method) { methodShown = view.method; build(); }
+  $('message').textContent = view.text;
+  for (const e of $('page').querySelectorAll('.box')) {
+    const b = view.boxes[e.dataset.box];
+    e.classList.toggle('waiting', b.waiting);
+    e.classList.toggle('active', b.active);
+    e.querySelector('.name').textContent = b.label;
+    const what = e.querySelector('.what');
+    what.classList.toggle('free', b.free || b.waiting);
+    what.textContent = b.waiting ? L('waiting for input') : b.free ? L('click to assign') : b.object;
+    e.querySelector('.device').textContent = b.free ? '' : b.device;
+    const bar = e.querySelector('.bar i');
+    if (bar) bar.style.width = b.live ? (b.inverted ? 100 - b.value / 655.35 : b.value / 655.35) + '%' : '0';
+  }
+  for (const e of $('page').querySelectorAll('[data-slider]')) {
+    const [value] = view.sliders[e.dataset.slider];
+    const input = e.querySelector('input');
+    if (input !== held) input.value = value;
+    e.querySelector('output').value = fixed(value) + e.dataset.unit;
+  }
+  for (const e of $('page').querySelectorAll('[data-tick]')) e.querySelector('input').checked = view.checks[e.dataset.tick];
+  for (const e of $('page').querySelectorAll('[data-range]')) {
+    const r = view.ranges[e.dataset.range];
+    const [lower, upper] = e.querySelectorAll('input');
+    for (const [input, value] of [[lower, r.lower], [upper, r.upper]]) {
+      input.disabled = !r.enabled;
+      if (input !== held) input.value = value;
+    }
+    e.querySelector('output').value = `${Math.round(r.lower)}..${Math.round(r.upper)}`;
+  }
+  $('devices').replaceChildren(...view.devices.map(d => make('li', {}, d.name, make('div', { className: 'live' },
+    ...d.axes.map(v => make('meter', { max: 65535, value: Number(v) })),
+    ...d.buttons.map((on, n) => make('span', { className: on ? 'key on' : 'key', textContent: n + 1 }))))),
+    ...(view.pad ? [make('li', { textContent: 'XInput' })] : []));
+  fill($('presets'), view.presets);
+  fill($('saved'), view.saved);
+  $('wizard-start').disabled = !view.can_wizard;
+  drawWizard();
+}
+
+// the wizard's texts by its stage (the key's number in the launcher's language file)
+const TEXT = {
+  Welcome: [['Welcome to the quick configuration wizard$WIZTEXT_WELCOME'], ['to get started please make sure your steering wheel is centered and no pedals are currently pressed$WIZTEXT_INSTRUCTIONS_0']],
+  SteeringMove: [['move your steering wheel in any direction$WIZTEXT_INSTRUCTIONS_1_1']],
+  SteeringCenter: [['center your steering wheel$WIZTEXT_INSTRUCTIONS_1_2']],
+  SteeringDegrees: [['turn your steering wheel 90 degrees to the right$WIZTEXT_INSTRUCTIONS_1_3']],
+  SteeringDegreesSet: [['wheel rotation lock-to-lock:$WIZTEXT_INSTRUCTIONS_1_4_1', 'degrees'], ['try out the setting by turning your wheel$WIZTEXT_INSTRUCTIONS_1_4_2'],
+    ["if the on-screen wheel's rotation does not match the actual wheel then press a pedal (or move a joystick) to redo the procedure$WIZTEXT_INSTRUCTIONS_1_4_3"]],
+  PedalsThrottle: [['press and hold the throttle pedal all the way down$WIZTEXT_INSTRUCTIONS_2_1']],
+  PedalsBrake: [['press and hold the brake pedal all the way down$WIZTEXT_INSTRUCTIONS_2_2']],
+  PedalsClutch: [['to assign a clutch pedal press and hold it all the way down$WIZTEXT_INSTRUCTIONS_2_3_1'], ['to skip this step press the throttle$WIZTEXT_INSTRUCTIONS_2_3_2']],
+  PedalsDone: [['pedal configuration complete$WIZTEXT_INSTRUCTIONS_2_4_1'], ['if you would like to redo the pedal\\nassignments please click on the\\n"back" button below$WIZTEXT_INSTRUCTIONS_2_4_2']],
+  GearsSequentialUp: [['press the button for sequential gear upshift$WIZTEXT_INSTRUCTIONS_3_1']],
+  GearsSequentialDown: [['press the button for sequential gear downshift$WIZTEXT_INSTRUCTIONS_3_2']],
+  GearsHShifterActive: [['if you want to configure an H-shifter engage 1st gear$WIZTEXT_INSTRUCTIONS_3_3_1'], ['to skip this step press the throttle$WIZTEXT_INSTRUCTIONS_3_3_2']],
+  Gears2: [['engage 2nd gear$WIZTEXT_INSTRUCTIONS_3_5']], Gears3: [['engage 3rd gear$WIZTEXT_INSTRUCTIONS_3_6']], Gears4: [['engage 4th gear$WIZTEXT_INSTRUCTIONS_3_7']],
+  Gears5: [['engage 5th gear$WIZTEXT_INSTRUCTIONS_3_8']], Gears6: [['engage 6th gear$WIZTEXT_INSTRUCTIONS_3_9']],
+  Gears7: [['engage 7th gear$WIZTEXT_INSTRUCTIONS_3_10_1'], ['to skip this step press the throttle$WIZTEXT_INSTRUCTIONS_3_10_2']],
+  GearsR: [['engage Reverse$WIZTEXT_INSTRUCTIONS_3_11_1']],
+  Completed: [['Control configuration complete$WIZTEXT_COMPLETE_1'],
+    ['please take some time to use your controls and verify that the activity indicators below correspond to the desired configuration$WIZTEXT_COMPLETE_2'],
+    ['any additional fine-tuning or assignments can be made via the manual configuration interface$WIZTEXT_COMPLETE_3']],
+};
+for (const s of ['PedalsThrottleRelease', 'PedalsBrakeRelease', 'PedalsClutchRelease']) TEXT[s] = [['release the pedal$WIZTEXT_INSTRUCTIONS_RELEASE']];
+let wizardShown = '';
+
+function drawWizard() {
+  const w = view.wizard;
+  $('wizard').hidden = !w.visible;
+  $('manual').hidden = w.visible;
+  const state = JSON.stringify(w);
+  if (state === wizardShown) return; // (its buttons keep the focus)
+  wizardShown = state;
+  if (!w.visible) return;
+  const button = (id, text, action) => { const b = make('button', { type: 'button', id, textContent: text }); b.addEventListener('click', () => act(action)); return b; };
+  $('wizard').replaceChildren(
+    ...TEXT[w.stage].map(([text, degrees]) => make('p', { textContent: L(text) + (degrees ? ' ' + w.degrees : '') })),
+    ...(w.redo ? [make('p', { textContent: L('if you would like to redo the gearnassignments press the throttle$WIZTEXT_INSTRUCTIONS_3_11_2') })] : []),
+    ...(w.continue ? [make('p', { className: 'note', textContent: L('to continue press a button on your controller$WIZTEXT_CONTINUE') })] : []),
+    make('p', { className: 'note', textContent: w.assigned.join(', ') }),
+    ...(w.back ? [button('wizard-back', L('Return to the previous stage$WIZTEXT_RETURN'), 'WIZBACK'), ' '] : []),
+    ...(w.stage === 'Completed' ? [button('wizard-apply', L('Apply'), 'WIZAPPLY'), ' '] : []),
+    button('wizard-exit', L('Discard settings and quit wizard$WIZARD_BACK_SUB'), 'WIZEXIT'));
+}
+
+$('wizard-start').addEventListener('click', () => act('WIZARD'));
+const chosen = (select, verb) => { if ($(select).value) act(`${verb} ${$(select).value}`); };
+$('preset-load').addEventListener('click', () => chosen('presets', 'PRESET'));
+$('saved-load').addEventListener('click', () => chosen('saved', 'SAVED'));
+$('saved-delete').addEventListener('click', () => chosen('saved', 'REMOVE'));
+$('save-as').addEventListener('click', () => { if ($('save-name').value.trim()) act('SAVE ' + $('save-name').value); });
+
+// a key for the box that waits; its Windows code (Shift, Ctrl and Alt by their side)
+document.addEventListener('keydown', event => {
+  if (!view || !view.waiting) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  let code = event.keyCode;
+  if (code >= 16 && code <= 18) code = 160 + (code - 16) * 2 + (event.location === 2 ? 1 : 0);
+  act(`${event.altKey || code === 121 ? 'SYSVK' : 'VK'} ${code}`);
+});
+
+// is there a device source? Ten looks a second while this page is shown
+(async () => {
+  let answer;
+  try { answer = JSON.parse(await bridge('rustyaccontrols')); } catch (e) { return; }
+  if (!answer || typeof answer !== 'object') return;
+  windowShown = true;
+  document.querySelector('main').classList.add('wide');
+  $('window').hidden = false;
+  // the window has the other sliders itself
+  for (const row of rows.filter(r => !/RUSTYAC_/.test(r.dataset.key))) row.remove();
+  rows = rows.filter(r => r.isConnected);
+  for (const s of document.querySelectorAll('main > section')) if (s.id !== 'extras' && !s.querySelector('.row')) s.remove();
+  for (;;) {
+    try { await ask(); } catch (e) { $('message').textContent = 'The launcher does not answer.'; }
+    await new Promise(next => setTimeout(next, 100));
+  }
+})();
 
 // the extra cars and tracks (Task W5): the Windows launcher's (elsewhere the bridge answers nothing
 // here and the section stays hidden)
 async function extras(query) {
   let answer;
+  if (query) extrasChanged = true;
   try {
     answer = JSON.parse(await bridge('rustyacextras' + (query || '')));
   } catch (e) {

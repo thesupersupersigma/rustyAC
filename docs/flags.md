@@ -230,6 +230,7 @@ game does. Set them in the launcher or in Content Manager.
 | `--controls <ini>` | Assetto Corsa's `controls.ini` | The bindings file to use. |
 | `--default-controls` | | Ignores controls.ini and uses the built-in Xbox pad and keyboard layout. |
 | `--list-devices` | | Prints the detected devices and the active bindings, then stops. |
+| `--controls-devices` | | For the launcher's controls window, which starts it: the devices' readings on the standard output, 20 times a second, until nobody reads them. |
 | `--ffb` | off | Force feedback to a DirectInput wheel, if one is found. |
 | `--ffb-test` | | No car: the bound wheel (or a known wheel with no bindings) gets a constant force of 20 % of its strength to the left for 1.5 s, then to the right, then nothing; the console says what it sends at each moment. "Left" is AC's positive force, the one that pulls a wheel turned right back to the centre. Shows which way a wheel really turns for the car's force. |
 | `--no-rumble` | | No rumble on the Xbox pad. |

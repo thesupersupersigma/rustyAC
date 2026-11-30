@@ -129,6 +129,10 @@ pub enum Event {
     Home,
     Exit,
     OpenControls,
+    /// The controls window's Back.
+    CloseControls,
+    /// `ACControlsEvent Error` for the theme.
+    ControlsError(String),
     StartMusic,
     StopMusic,
     SetVolume,
@@ -168,6 +172,11 @@ pub struct Bridge {
     /// Requests whose handler is not ported (they answer "OK"); the shell logs them.
     pub not_ported: Vec<String>,
     pub lobby: Arc<Mutex<online::Lobby>>,
+    /// The controls window's devices come from this program (none: there is no controls window, as
+    /// in the browser and in a transcript).
+    pub game: Option<std::path::PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
+    controls: Option<crate::controls_link::Link>,
 }
 
 /// The state the listings fill in and other requests read (`generatecss`, `carcount`,
@@ -212,7 +221,16 @@ pub const LISTINGS: [&str; 8] = ["listcars", "listtracks", "listspecialevents", 
 
 impl Bridge {
     pub fn new(folders: AppFolder, host: Box<dyn Host>) -> Bridge {
-        Bridge { folders, host, counts: Counts::default(), not_ported: Vec::new(), lobby: Arc::new(Mutex::new(online::Lobby::new(None))) }
+        Bridge {
+            folders,
+            host,
+            counts: Counts::default(),
+            not_ported: Vec::new(),
+            lobby: Arc::new(Mutex::new(online::Lobby::new(None))),
+            game: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            controls: None,
+        }
     }
 
     fn params(url: &str, post: Option<&str>) -> (String, String, Params) {
@@ -244,7 +262,7 @@ impl Bridge {
         let (folders, counts, lobby) = (self.folders.clone(), self.counts.clone(), self.lobby.clone());
         let (url, post) = (url.to_string(), post.map(str::to_string));
         Some(Box::new(move || {
-            let mut bridge = Bridge { folders, host: Box::new(crate::transcript::Fixed), counts, not_ported: Vec::new(), lobby };
+            let mut bridge = Bridge { counts, lobby, ..Bridge::new(folders, Box::new(crate::transcript::Fixed)) };
             bridge.request(&url, post.as_deref())
         }))
     }
@@ -272,6 +290,10 @@ impl Bridge {
                 Ok(Answer::plain(true))
             }
             "home" => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.controls = None;
+                }
                 ev.push(Event::Home);
                 Ok(Answer::plain(true))
             }
@@ -279,6 +301,18 @@ impl Bridge {
             // tracks, `?add=folder|zip` (the window's chooser) or `?remove=<n>`; off Windows the
             // game-files chooser has them, and this answers nothing
             "rustyacextras" if cfg!(windows) => Ok(extras(p, ev)),
+            // rustyAC's own (Task W6): the controls window's page looks (no `do`) or does something
+            #[cfg(not(target_arch = "wasm32"))]
+            "rustyaccontrols" if self.game.is_some() => {
+                let action = p.get("do");
+                if action.as_deref() == Some("CLOSE") {
+                    self.controls = None;
+                    ev.push(Event::CloseControls);
+                }
+                let (view, notices) = self.controls.as_ref().map_or_else(|| ("{}".into(), Vec::new()), |c| c.request(action.as_deref()));
+                ev.extend(notices.into_iter().map(|crate::controls::Notice::Error(text)| Event::ControlsError(text)));
+                Ok(Answer::json(&view))
+            }
             "listcars" => self.list_cars(ev),
             "listtracks" => self.list_tracks(p, ev),
             "listseasons" => self.list_seasons(),
@@ -314,6 +348,10 @@ impl Bridge {
                 Ok(Answer::plain(true))
             }
             "showcontrols" => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.controls = self.game.as_ref().map(|g| crate::controls_link::Link::open(g, f));
+                }
                 ev.push(Event::OpenControls);
                 Ok(Answer::plain(true))
             }
