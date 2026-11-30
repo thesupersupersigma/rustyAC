@@ -85,13 +85,15 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 4. extra tyres ported | `csp::tyre_gen` (+0x914710: +0x90c6c0, rain +0x9153f0, post passes); CSP's flattened tyres.ini after generation equal in process: BDC S14 516 lines 22 sections (4 compounds, rain added), VRC alpha 2026 1672 lines 35 sections; ice generators not ported (not reached) |
 | C5l Resume 3. +0x8bc070 ported | `csp::tyre_ext`; in process 7927/7927 compared bytes equal on BDC S14 and VRC alpha 2026; 52 B not yet (+0x240, +0x2050..+0x2080, compound stage); extra-tyre generation mapped, not ported |
 | C5l Resume 2 s1. key survey, dump | acd_check --keys: BDC sets only Vanilla keys (CSP keys all default), VRC alpha 2026 sets 88 (second car); CSP_ORACLE_EXT dump; LUTs already ported; extra-tyre generation is new row-1 scope; no port yet |
 | C5l Resume 1 s1. row 1 keys | csp_oracle kind `K` logs the ini names: 137 tyre keys (21 LUTs) in a second loader +0x8c0e40; rows 1-2 about 3-3.5 sessions, not 1-2; stopped before a port (rule 32, disk under 18 GB) |
 
 **Resume here:** C5l Resume 3 ported the first loader, +0x8bc070 (`csp::tyre_ext`). It matches
 CSP byte for byte on BDC S14 and VRC alpha 2026 in process, except 52 "not yet" bytes from the
-compound stage. Next is extra-tyre generation. The path is about 12-16 sessions (see
+compound stage. C5l Resume 4 ported extra-tyre generation (`csp::tyre_gen`): CSP's generated
+tyres.ini equal on both cars. Next is the compound stage +0x8c0e40. The path is about 12-16 sessions (see
 "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 Phase 2's Lua host is still open
 ([C5k](#c5k-the-cars-csp-record)).
@@ -1941,7 +1943,19 @@ the whole path is about 12-16 (task: 10-14). Session 1 stopped before a port. Di
     from run to run.
   - **Not yet (52 B):** the entry count +0x240 and two vectors at +0x2050/+0x2068 (36 B per compound
     entry: BDC 4, VRC 7). The compound stage (+0x8c0e40) writes them after the extra-tyre generation.
-- **Extra-tyre generation, mapped (not ported).** +0x914710(a1, tyres, a3):
+- **Extra-tyre generation, ported (Resume 4, `csp::tyre_gen`).** The oracle's `CSP_ORACLE_EXT` run
+  loads tyres.ini through CSP (+0x1507a10 on extension+0x28), flattens it (+0x149ceb0) and prints
+  `tyre_gen: ... equal` against the port; both texts land beside the dump (`.csp.ini`, `.port.ini`).
+  Equal on BDC S14 (516 lines, 22 sections: FRONT_3/REAR_3 "Rain" from Soft, THERMAL_*_3, empty
+  THERMAL2_*_2/3) and VRC alpha 2026 (1672 lines; it has its own rain tyres, so only the post passes).
+  Decoded beyond the map: the source score (+0x90dfd0: "soft"/"ss" 3, plus "super" 4, slick 2,
+  semislick 1; ties go to the later compound), the 17 `drm_*` cars that get rain tyres anyway
+  (+0x90e690), the rain transform (NAME Rain, SHORT_NAME WET, TYPE_HINT RAIN, TREAD 0.007/0.35/3,
+  GRIP_MULT x0.96 or 0.96, FRICTION_LIMIT_ANGLE x1.2, RELAXATION_LENGTH x1.5, `_VIRTUAL_ORIGIN`=source),
+  the thermal one (FRICTION_K x1.6, ROLLING_K x1.15), TREAD_* per type (+0x911d50), the `_SFX_*`
+  sizes (+0x913490, one constant is 0x3f3851eb, not 0.72f) and the ice keys (+0x913fa0).
+  Not ported: ice (+0x915d00/+0x916600, not reached), `_SFX_THREAD_LUT` (+0x915250, rally/gravel only).
+  The map as found:
   - Unless the tyres object's +72/+73 bytes are set, it runs +0x90c6c0 first. That removes every
     section with a `_VIRTUAL_ORIGIN` key and, if it removed any, saves the file back
     (a "Damaged" note).
@@ -1964,6 +1978,5 @@ the whole path is about 12-16 (task: 10-14). Session 1 stopped before a port. Di
 **Re-estimate.** The generation is about 1-1.5 sessions, and +0x8c0e40 about 1.5-2. Rows 1-2 are
 about 3-4 sessions; the path is about 12-16.
 
-**Resume here (C5l):** port extra-tyre generation as above (start with +0x90dfd0, +0x90ea70 and the
-section names). Prove BDC's 4 entries against CSP's flattened tyres.ini, then +0x8c0e40 against
+**Resume here (C5l):** extra-tyre generation is done (Resume 4). Next: +0x8c0e40 against
 `CSP_ORACLE_EXT`'s entries and the 52 "not yet" bytes, then row 2. Sessions left: about 12-16.
