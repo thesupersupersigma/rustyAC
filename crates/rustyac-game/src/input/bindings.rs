@@ -712,6 +712,19 @@ mod tests {
         assert_eq!(load(&options).0, "WHEEL");
         options.controls = Some(ac.clone());
         assert_eq!(load(&options).0, "X360");
+        // a drive from the launcher (`game_command` in rustyac-launcher's page.rs, whose own test holds the line)
+        let text = |path: PathBuf| path.to_string_lossy().into_owned();
+        let line = ["--documents".into(), text(dir.clone()), "--out-dir".into(), text(dir.join("out")), "--cfg-dir".into(), text(dir.join("cfg"))];
+        let options = Options::parse(line.into_iter()).unwrap();
+        for (at, method) in [(200, "WHEEL"), (400, "KEYBOARD")] {
+            write(&own, mine, at);
+            let (used, _, _, origin) = load(&options);
+            assert_eq!(used, method);
+            assert!(origin.contains(" (not older than "), "{origin}");
+        }
+        std::fs::remove_dir_all(dir.join("cfg/controllers")).unwrap();
+        write(&own, mine, 200);
+        assert_eq!(load(&options).0, "KEYBOARD", "the window was never opened");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
