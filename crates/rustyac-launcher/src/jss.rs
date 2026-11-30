@@ -520,12 +520,24 @@ pub fn double_r(d: f64) -> String {
     if d == 0.0 {
         return "0".into();
     }
-    let mut precision = 15;
-    let mut e = format!("{:.*e}", precision - 1, d);
-    if e.parse::<f64>().ok() != Some(d) {
-        precision = 17;
-        e = format!("{:.*e}", precision - 1, d);
+    if general(d, 15).parse::<f64>().ok() == Some(d) {
+        general(d, 15)
+    } else {
+        general(d, 17)
     }
+}
+
+/// `double.ToString()` of a finite number as .NET Framework writes it: 15 digits.
+pub fn double_g15(d: f64) -> String {
+    if d == 0.0 {
+        return "0".into();
+    }
+    general(d, 15)
+}
+
+/// The "G" layout with `precision` digits.
+fn general(d: f64, precision: usize) -> String {
+    let e = format!("{:.*e}", precision - 1, d);
     let (mantissa, exp) = e.split_once('e').unwrap();
     let exp: i32 = exp.parse().unwrap();
     let neg = mantissa.starts_with('-');
@@ -577,5 +589,6 @@ mod tests {
         assert_eq!(double_r(1.5e-7), "1.5E-07");
         assert_eq!(double_r(0.1), "0.1");
         assert_eq!(double_r(123456.0), "123456");
+        assert_eq!((double_r(0.1 + 0.2), double_g15(0.1 + 0.2)), ("0.30000000000000004".into(), "0.3".into()));
     }
 }

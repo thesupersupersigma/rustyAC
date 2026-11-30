@@ -2070,9 +2070,58 @@ wheels, shifters and pads can be made up, moved, pressed and unplugged without h
 line the parts of the window's state that changed and the files it wrote go to a transcript. The
 player's folder is a fake one and `Documents\Assetto Corsa` is checked to be unchanged.
 
-### 16.3 Resume here (W6)
+### 16.3 The window's model and the wizard (done)
 
-Next: the window's model in `rustyac-launcher` (`controls.rs`), compared with 16.2's transcripts and
-the `cfg` folders both sides leave; then the page, the device source, the wizard, the H-shifter, the
-Linux proofs. Scripts: `re/scratch/taskW6/` (`b.sh` builds the oracle, `o.sh <name>` runs
-`s/<name>.txt`; `tools\launcher_oracle\standin\build.cmd x86 target\standin\x86` the stand-ins).
+`rustyac-launcher`'s `controls.rs` (the window: boxes, devices, sliders, presets) and
+`controls_wizard.rs` (the calibration wizard): what every click, key, slider, device move and poll
+does to the window and to the files, with no drawing. `ControlsWindow::view` is what a page will draw.
+Nothing calls it yet but the example `controls`, which runs the oracle's scripts.
+
+Kept as AC does them (the transcripts show each): a button binds on its **release**; an axis' first
+move is swallowed; the pad's early returns leave the whole poll, so the rescan counter stands still;
+`CONn` names land on every box of a section, keyboard ones too; the two-thumb sliders write on a
+code-made change once they have ever been dragged; the wizard's steering step writes `MIN=0`, `MAX=0`
+into `[STEER]`; the wizard keeps its measured numbers when it is opened a second time.
+
+| Check (AC's real window against the port) | Result |
+|---|---|
+| 31 scripts of the window (1 by hand, 30 random), Windows' own ini calls | 31 IDENTICAL |
+| 30 scripts of the wizard (random players, half of them making mistakes) | 30 IDENTICAL |
+| all 61 with the pure ini code (what Linux and the browser use) | 61 IDENTICAL |
+| the Linux build in WSL, 5 of them | 5 IDENTICAL |
+| proof area `launcher` (its 12 request lists and 5 of the scripts, `tools/proofs/launcher/controls/`) | 17 of 17 IDENTICAL |
+| clippy `-D warnings --all-targets` (Windows, Linux, both wasm targets), `rustyac-launcher`'s tests | clean |
+
+IDENTICAL: after every step the window's state (98 boxes, 24 sliders, 14 ticks, 4 ranges, devices, lists,
+texts, wizard) and at the end the whole `cfg` folder, byte for byte. 13,072 steps, 934 writes of
+`controls.ini`. The random scripts found three mistakes a hand-made one had not.
+
+Not compared: `logs\launcher_controllers.log` (not written by the port), the right click on the
+throttle's box (AC highlights the box and then does nothing with it), keyboards other than US off
+Windows (the layout's character of an `Oem` key is the US one there), a device unplugged between a
+wizard step and Apply.
+
+Not run: `run_all.sh --quick`. Nothing but the `launcher` area builds or calls what changed (two new
+modules, `jss::double_r` split in two with the same answers).
+
+### 16.4 Resume here (W6)
+
+Parts 1 and 2's model are done. Left, in this order (about 2 sessions):
+
+1. **The device source.** The launcher starts `rustyac --controls-devices`: 20 lines a second on
+   stdout, one `Reading` per device and the pad (the game's own layer: `dinput.rs`, `dinput_sdl.rs`,
+   `xinput_sdl.rs`; a child process keeps SDL out of the GTK one). Raw values 0..65535 as DirectInput's
+   default range (the game sets +-10000). Linux: instance GUID = product GUID, so `PGUIDn` is what 12.1
+   maps. Windows check: `tools\launcher_oracle\standin\build.cmd x64` beside a copied `rustyac.exe`.
+2. **The page** in place of `controls.html`'s sliders (its rustyAC-only key
+   `RUSTYAC_SPEED_SENSITIVITY`, the extra cars section and the **browser's** use of the page must stay:
+   `web/` shows it too and has no devices). Bridge request of rustyAC's own (as `rustyacextras`), the
+   view back as JSON; `ACControlsEvent Visible` / `Error` to the theme. Reload on each open (AC loads
+   once at start: the same unless something else wrote the file).
+3. **The H-pattern shifter in the game** (`wheel.rs`, `DICarControl::acquireControls` @ 0x14007fe70:
+   the branch left out; the physics already reads `requested_gear_index` and `is_shifter_supported`).
+4. **The Linux proofs** of the prompt (`fakedev.py`'s G29 and pad, a second device as a G25 shifter),
+   `docs/platform_differences.md`'s "controls window" row, HOW_TO_RUN.txt.
+
+Scripts in `re/scratch/taskW6/`: `b.sh` (oracle), `cmp.sh <names>` (both sides), `pure_cmp.sh`,
+`linux_cmp.sh`, `gen.py <seed> <steps> <out>`, `wizgen.py <seed> <out>`.

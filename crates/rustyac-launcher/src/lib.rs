@@ -23,6 +23,8 @@
 
 pub mod appini;
 pub mod bridge;
+pub mod controls;
+pub mod controls_wizard;
 pub mod files;
 pub mod folders;
 pub mod ini;

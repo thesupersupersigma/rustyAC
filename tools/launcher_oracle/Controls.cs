@@ -190,6 +190,13 @@ static class Controls
             case "TICK":
                 for (int i = 0; i < int.Parse(w[1]); i++) Call(setup, "PollDevices", null, null);
                 break;
+            // the calibration wizard: its button, its two ways back, Apply
+            case "WIZARD": if (((UIElement)setup.FindName("btnWizard")).IsEnabled) Call(setup, "WizardStartButtonClicked", null, Click()); break;
+            case "WIZBACK":
+                if (((UIElement)Wizard().FindName("BackButton")).Visibility == Visibility.Visible) Call(Wizard(), "WizardBackButtonClicked", null, Click());
+                break;
+            case "WIZEXIT": if (Wizard().Visibility == Visibility.Visible) Call(Wizard(), "WizardExitButtonClicked", null, Click()); break;
+            case "WIZAPPLY": if (Wizard().Visibility == Visibility.Visible) Call(Wizard(), "SaveButtonMouseLeftButtonDown", null, Click()); break;
             case "METHOD":
                 foreach (TabItem item in Named<TabControl>("ControllerTypes").Items)
                     if ((string)item.Tag == w[1]) item.IsSelected = true;
@@ -201,6 +208,11 @@ static class Controls
             case "KEY":
                 var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(setup), 0, (Key)Enum.Parse(typeof(Key), w[1])) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
                 Call(setup, "ControllerSetupKeyDown", setup, args);
+                break;
+            case "SYSKEY":
+                var system = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(setup), 0, (Key)Enum.Parse(typeof(Key), w[1])) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                Call(system, "MarkSystem");
+                Call(setup, "ControllerSetupKeyDown", setup, system);
                 break;
             case "SLIDER": Drag(setup, sliders.First(s => s.Name == w[1]), double.Parse(w[2], CultureInfo.InvariantCulture)); break;
             // a click on the track or an arrow key: no drag
@@ -238,6 +250,25 @@ static class Controls
         box.SelectedItem = box.Items.Cast<object>().First(i => ((KeyValuePair<string, string>)i).Key == name);
     }
 
+    static FrameworkElement Wizard() => (FrameworkElement)setup.FindName("Wizard");
+
+    static string WizardLine()
+    {
+        var w = Wizard();
+        Func<string, int> text = n => ((TabControl)((TabItem)w.FindName(n)).Parent).SelectedIndex;
+        Func<string, bool> shown = n => ((UIElement)w.FindName(n)).Visibility == Visibility.Visible;
+        var assigned = new List<string>();
+        foreach (DictionaryEntry e in (IDictionary)Field(w, "Assignments"))
+            assigned.Add(e.Key + "=" + (e.Value == null ? "-" : (e.Value.GetType().Name.Contains("Axis") ? "a" : "b") + Prop(e.Value, "Index") + "@" + Prop(e.Value, "ParentDeviceIndex")));
+        assigned.Sort(StringComparer.Ordinal);
+        Func<string, string> three = p => "[" + Prop(w, p + "Throttle") + ", " + Prop(w, p + "Brake") + ", " + Prop(w, p + "Clutch") + "]";
+        return "wizard " + (w.Visibility == Visibility.Visible) + " " + Prop(w, "Stage") + " " + ((FrameworkElement)((TabControl)w.FindName("WizardTabs")).SelectedItem).Name
+            + " " + text("TextSteeringMove") + " " + text("TextThrottle") + " " + text("TextSequentialUp")
+            + " continue " + shown("ButtonContinue") + " back " + shown("BackButton") + " redo " + shown("TextRedoGears")
+            + " degrees " + Prop(w, "WheelDegrees") + " " + new string(((TextBlock)w.FindName("TextDegreesValue")).Text.Where(char.IsDigit).ToArray()) + " " + Prop(w, "InvertSteering")
+            + " min " + three("Min") + " max " + three("Max") + " " + string.Join(" ", assigned);
+    }
+
     static string Escape(string s) => s.Replace("\\", "\\\\").Replace("\n", "\\n").Replace("\r", "\\r");
     static string Number(double v) => v.ToString("R", CultureInfo.InvariantCulture);
 
@@ -273,6 +304,7 @@ static class Controls
             o.WriteLine("range " + r.Name + " " + Number((double)Prop(r, "LowerValue")) + " " + Number((double)Prop(r, "UpperValue")) + " " + Number(((Slider)r.FindName("LowerSlider")).Value) + " " + Number(((Slider)r.FindName("UpperSlider")).Value) + " " + r.IsEnabled);
         foreach (var l in lists)
             o.WriteLine("list " + ((bool)Prop(l, "PresetList") ? "presets" : "saved") + " " + string.Join("|", ((ListBox)l.FindName("SavesList")).Items.Cast<object>().Select(i => ((KeyValuePair<string, string>)i).Key)));
+        o.WriteLine(WizardLine());
         foreach (string file in Directory.GetFiles(cfg, "*.ini", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
         {
             string name = file.Substring(cfg.Length);
