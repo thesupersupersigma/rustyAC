@@ -6,10 +6,9 @@
 //! compound in the vectors at +0x2050 and +0x2068 (docs/csp/core.md, "C5l"). Every value is a
 //! FRONT/REAR pair stored as {front, rear}; offsets in comments are the entry's.
 //!
-//! shortcut: the `_MAP` objects (+0x8bbce0: +0x190, +0x208, +0x218, +0x228, +0x268, +0x278) are not
-//! built yet; upgrade in C5l Resume 6.
 
 use super::inipp::Sections;
+use super::lut2d::{config_map, Table};
 use super::lut::{lut_value, parse_file, parse_lut};
 use super::tyre_ext::{float, text, values};
 
@@ -27,7 +26,13 @@ pub struct Compound {
     pub frequency: [[f32; 6]; 2],
     /// +0xe8: the four wheels' THERMAL_MODEL objects (csp::tyre_thermal), none for thermal version 0
     pub thermal: Vec<super::tyre_thermal::Thermal>,
+    /// the `<key>_MAP` holders (+0x8bbce0) by pointer slot, front then rear (+8); a slot not
+    /// listed is null; None: a holder without a table
+    pub maps: Vec<(usize, Option<Table>)>,
 }
+
+/// +0x8bbce0's keys (with `_MAP`) and their front slots, in CSP's order
+const MAPS: [(usize, &str); 6] = [(0x190, "PRESSURE_GAIN"), (0x208, "SLIP_CURVE_X"), (0x218, "SLIP_CURVE_Y"), (0x228, "CAMBER_SPRING_MULT"), (0x268, "CAMBER_PRESSURE_LOAD_GAIN_LAT"), (0x278, "CAMBER_PRESSURE_LOAD_STRETCH_LAT")];
 
 type Lut = Vec<[f32; 2]>;
 
@@ -262,7 +267,8 @@ fn compound(t: &Sections, front: &str, rear: &str, file: &dyn Fn(&str) -> Option
         [r[0], r[1], r[2], r[0], r[1], r[2]]
     });
     vectors.sort_by_key(|v| v.0);
-    Compound { bytes: b, vectors, frequency, thermal: Vec::new() }
+    let maps = MAPS.iter().flat_map(|&(at, key)| sides.iter().enumerate().filter_map(move |(i, sec)| Some((at + 8 * i, config_map(t, sec, &format!("{key}_MAP"), file)?.map(|m| m.0))))).collect();
+    Compound { bytes: b, vectors, frequency, thermal: Vec::new(), maps }
 }
 
 #[cfg(test)]

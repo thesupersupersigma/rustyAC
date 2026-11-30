@@ -1747,6 +1747,15 @@ unsafe fn compound_compare(game: &[u8], compounds: &[rustyac_physics::csp::tyre_
         let mut masked = vec![false; 0x5f8];
         masked[0xe8..0x108].fill(true);
         masked[0x5f4..].fill(true);
+        for at in [0x190, 0x208, 0x218, 0x228, 0x268, 0x278] {
+            masked[at..at + 16].fill(true);
+            for slot in [at, at + 8] {
+                let want = c.maps.iter().find(|m| m.0 == slot).map(|m| m.1.as_ref());
+                if let Err(e) = holder_compare(read::<usize>(entry[slot..].as_ptr() as usize), want, &mut elements) {
+                    bad.push(format!("#{k} map {slot:#x} {e}"));
+                }
+            }
+        }
         for (slot, want) in &c.vectors {
             masked[*slot..slot + 0x18].fill(true);
             let (b, e) = (read::<usize>(entry[*slot..].as_ptr() as usize), read::<usize>(entry[slot + 8..].as_ptr() as usize));
@@ -1775,8 +1784,8 @@ unsafe fn compound_compare(game: &[u8], compounds: &[rustyac_physics::csp::tyre_
     }
     let thermal = compounds.iter().map(|c| c.thermal.len()).sum::<usize>();
     let unported: Vec<&str> = compounds.iter().flat_map(|c| &c.thermal).filter_map(|t| t.unported).collect();
-    println!("tyre_compound: CSP {count} entries, port {}, {equal} of {bytes} entry bytes equal, {elements} vector bytes, {thermal} thermal objects{}, differ {}", compounds.len(),
-        if unported.is_empty() { String::new() } else { format!(" (unported: {})", unported.join(", ")) }, if bad.is_empty() { "none".into() } else { bad.join(" ") });
+    println!("tyre_compound: CSP {count} entries, port {}, {equal} of {bytes} entry bytes equal, {elements} vector bytes, {thermal} thermal objects{}, {} maps, differ {}", compounds.len(),
+        if unported.is_empty() { String::new() } else { format!(" (unported: {})", unported.join(", ")) }, compounds.iter().map(|c| c.maps.len()).sum::<usize>(), if bad.is_empty() { "none".into() } else { bad.join(" ") });
 }
 
 /// One entry's four THERMAL_MODEL objects (+0x8e6fb0, pointers at +0xe8) against the port's: the
@@ -1809,7 +1818,10 @@ unsafe fn thermal_compare(slots: &[u8], port: &[rustyac_physics::csp::tyre_therm
             let got = span(ptr(game, *slot), ptr(game, slot + 8) - ptr(game, *slot));
             *elements += got.len();
             if got != &want[..] {
-                bad.push(format!("#{k} thermal {w} vector {slot} ({} vs {} B)", got.len(), want.len()));
+                let f = |b: &[u8], i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+                let first = (0..got.len().min(want.len()) / 4).find(|&i| f(got, i).to_bits() != f(want, i).to_bits());
+                let at = first.map_or(String::new(), |i| format!(", float {i}: {} vs {}", f(got, i), f(want, i)));
+                bad.push(format!("#{k} thermal {w} vector {slot} ({} vs {} B{at})", got.len(), want.len()));
             }
         }
         let layers: Vec<u8> = t.layers.iter().flat_map(|f| f.to_le_bytes()).collect();
@@ -1823,22 +1835,41 @@ unsafe fn thermal_compare(slots: &[u8], port: &[rustyac_physics::csp::tyre_therm
             let word = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
             bad.push(format!("#{k} thermal {w} words {}", words.iter().take(12).map(|&i| format!("{i}:{:#x}/{:#x}", word(game, i), word(&t.bytes, i))).collect::<Vec<_>>().join(",")));
         }
-        let holder = ptr(game, 800);
-        let table = if holder == 0 { 0 } else { ptr(span(holder, 16), 0) };
-        match (&t.map, table) {
-            (None, 0) => {}
-            (Some((head, keys, values)), table) if table != 0 => {
-                let g = span(table, 0x70);
-                let skip = |i: usize| (0x1c..0x50).contains(&i);
-                let differ: Vec<usize> = (0..0x70).filter(|&i| !skip(i) && g[i] != head[i]).collect();
-                let got = |at: usize| span(ptr(g, at), ptr(g, at + 8) - ptr(g, at));
-                *elements += got(0x20).len() + got(0x38).len();
-                if !differ.is_empty() || got(0x20) != &keys[..] || got(0x38) != &values[..] || read::<f32>(holder + 8) != 0.0 {
-                    bad.push(format!("#{k} thermal {w} map (head bytes {differ:?}, keys {}, values {})", got(0x20) == &keys[..], got(0x38) == &values[..]));
-                }
-            }
-            _ => bad.push(format!("#{k} thermal {w} map in one only")),
+        if let Err(e) = holder_compare(ptr(game, 800), t.map.as_ref().map(Some), elements) {
+            bad.push(format!("#{k} thermal {w} map {e}"));
         }
+    }
+}
+
+/// A 16-byte 2D map holder (sub_181587E30: table pointer, float +8 = 0) against the port's: None
+/// for a null holder, Some(None) for a holder without a table. The table: its first 0x70 bytes
+/// outside the vector slots +0x20 / +0x38 and pad +0x1c, its keys and values.
+unsafe fn holder_compare(holder: usize, want: Option<Option<&rustyac_physics::csp::lut2d::Table>>, elements: &mut usize) -> Result<(), String> {
+    let ptr = |b: &[u8], at: usize| read::<usize>(b[at..].as_ptr() as usize);
+    let span = |b: usize, n: usize| if n == 0 { &[][..] } else { std::slice::from_raw_parts(b as *const u8, n) };
+    let Some(want) = want else { return if holder == 0 { Ok(()) } else { Err("in CSP only".into()) } };
+    if holder == 0 {
+        return Err("in the port only".into());
+    }
+    let h = span(holder, 16);
+    if read::<f32>(holder + 8) != 0.0 {
+        return Err(format!("+8 {}", read::<f32>(holder + 8)));
+    }
+    let table = ptr(h, 0);
+    let Some(want) = want else { return if table == 0 { Ok(()) } else { Err("table in CSP only".into()) } };
+    if table == 0 {
+        return Err("table in the port only".into());
+    }
+    let g = span(table, 0x70);
+    let differ: Vec<usize> = (0..0x70).filter(|&i| !(0x1c..0x50).contains(&i) && g[i] != want.head[i]).collect();
+    let got = |at: usize| span(ptr(g, at), ptr(g, at + 8) - ptr(g, at));
+    let keys: Vec<u8> = want.keys.iter().flatten().flat_map(|f| f.to_le_bytes()).collect();
+    let values: Vec<u8> = want.values.iter().flat_map(|f| f.to_le_bytes()).collect();
+    *elements += got(0x20).len() + got(0x38).len();
+    if differ.is_empty() && got(0x20) == &keys[..] && got(0x38) == &values[..] {
+        Ok(())
+    } else {
+        Err(format!("(head bytes {differ:?}, keys {}, values {})", got(0x20) == &keys[..], got(0x38) == &values[..]))
     }
 }
 

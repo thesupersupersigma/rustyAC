@@ -11,8 +11,8 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use rustyac_lua::sys::*;
 
 use super::inipp::Sections;
-use super::lut::{bounds, lut_value, minss, parse_file, parse_lut};
-use super::lut2d::{build2d, eval2d, parse_file2d, parse_inline2d, Grid};
+use super::lut::{bounds, lut_value, parse_file, parse_lut};
+use super::lut2d::{build2d, get2d, parse_file2d, parse_inline2d, Grid};
 
 /// The layout CSP's cdef reads for a returned `std::string` (MSVC x64): the text, or a pointer to
 /// it when the capacity is over 15, then size and capacity.
@@ -352,10 +352,7 @@ pub(super) unsafe extern "C" fn lj_lut2d_get(lut: *mut LuaLut2d, key: *const [f3
         std::process::abort();
     }
     let g = t.grid.get_or_insert_with(|| build2d(&t.keys, &t.values));
-    let clamp = |v: f32, lo: f32, hi: f32| if v >= lo { minss(hi, v) } else { lo };
-    let [x, y] = *key;
-    let r = eval2d(g, clamp(y, g.min[1], g.max[1]), clamp(x, g.min[0], g.max[0]));
-    if r.is_finite() { r } else { 0.0 }
+    get2d(g, [0.0; 2], *key)
 }
 
 /// Task C6b part 5: `__util.nativf(hash, ...)`, CSP's natives called by hash (registered by
@@ -508,7 +505,7 @@ pub fn native(name: &[u8]) -> Option<*mut c_void> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::csp::lut2d::strtof;
+    use crate::csp::lut2d::{eval2d, strtof};
 
     #[test]
     fn base64() {

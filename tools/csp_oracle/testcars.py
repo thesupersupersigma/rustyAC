@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Task C5l: the test-car root, ignored/testcars/root, for csp_oracle runs on cars no install has.
+
+re/csp/fakeac/content links to the real install, so test cars live in a second fake root: its
+files and folders are links to re/csp/fakeac's (or to what fakeac links to), except content/,
+a real folder whose subfolders link to the install's, except cars/, which holds the test cars
+and a link to bmw_m3_e30 (csp_oracle's race.ini car). Each test car is ks_ferrari_488_gt3's
+data.acd unpacked (tools/acd_extract.py) with its tyres.ini / car.ini edited, plus a copy of its
+collider. Nothing is ever written into the game install: it is only read, and links point at it.
+
+Usage: python tools/csp_oracle/testcars.py   (from the repo root; rebuilds content/cars/)
+Then: csp_oracle.exe ignored/testcars/root <run> <cfg> --car tc_thermal
+      --car-data ignored/testcars/root/content/cars/tc_thermal/data ...
+"""
+import os, shutil, subprocess, sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+FAKE = REPO / "re/csp/fakeac"
+ROOT = REPO / "ignored/testcars/root"
+BASE = "ks_ferrari_488_gt3"
+
+GRIP = "\t20\t60\t90\t120\n0\t0.85\t0.98\t1.0\t0.9\n0.5\t0.8\t0.97\t1.0\t0.88\n1\t0.75\t0.95\t0.99\t0.85\n"
+INLINE = "(20,0=0.9|80,0=1|110,0=0.92|20,1=0.95|80,1=1|110,1=0.9)"
+
+
+def junction(link, target):
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+
+
+def root():
+    """Links for everything fakeac has, once; content/ a real folder of links but cars/."""
+    ROOT.mkdir(parents=True, exist_ok=True)
+    for e in FAKE.iterdir():
+        link = ROOT / e.name
+        if e.name == "content" or e.suffix == ".txt" or os.path.lexists(link):
+            continue
+        target = Path(os.path.realpath(e))
+        if e.name == "cache":
+            # CSP writes its AI-line caches here: its own copy, so runs on fakeac can't race these
+            shutil.copytree(target, link)
+        elif target.is_dir():
+            junction(link, target)
+        else:
+            os.link(target, link)  # fakeac's own files (acs.exe, dwrite.dll ...), never the install's
+    content = Path(os.path.realpath(FAKE / "content"))
+    (ROOT / "content").mkdir(exist_ok=True)
+    for e in content.iterdir():
+        link = ROOT / "content" / e.name
+        if e.is_dir() and e.name != "cars" and not os.path.lexists(link):
+            junction(link, e)
+    return content / "cars" / BASE
+
+
+class Ini:
+    """Line edits that keep the rest of the file as it is."""
+
+    def __init__(self, text):
+        self.lines = text.replace("\r\n", "\n").split("\n")
+
+    def section(self, name):
+        head = f"[{name}]"
+        start = next(i for i, l in enumerate(self.lines) if l.strip() == head)
+        end = next((i for i in range(start + 1, len(self.lines)) if self.lines[i].strip().startswith("[")), len(self.lines))
+        return start, end
+
+    def set(self, sec, key, value):
+        if not any(l.strip() == f"[{sec}]" for l in self.lines):
+            self.lines += ["", f"[{sec}]"]
+        start, end = self.section(sec)
+        for i in range(start + 1, end):
+            if self.lines[i].split("=")[0].strip() == key:
+                self.lines[i] = f"{key}={value}"
+                return
+        self.lines.insert(start + 1, f"{key}={value}")
+
+    def drop(self, sec, key):
+        start, end = self.section(sec)
+        self.lines[start + 1:end] = [l for l in self.lines[start + 1:end] if l.split("=")[0].strip() != key]
+
+    def copy(self, sec, new, changes=()):
+        start, end = self.section(sec)
+        self.lines += ["", f"[{new}]"] + self.lines[start + 1:end]
+        for k, v in changes:
+            self.set(new, k, v)
+
+    def text(self):
+        return "\r\n".join(self.lines)
+
+
+def thermal(t, c):
+    """THERMAL_MODEL objects: a file map, an inline map, a missing map file (curve), no curve; the _MAP
+    holders inline, from a file and missing; an inline and a missing 1D lookup table."""
+    t.set("THERMAL_MODEL", "VERSION", "5")
+    t.set("THERMAL_MODEL", "EXTRA_LAYERS", "10")
+    t.set("THERMAL_FRONT", "PERFORMANCE_MAP", "tc_grip.2Dlut")
+    t.set("THERMAL_FRONT", "OPTIMAL_TEMP_OFFSET", "4")
+    t.set("THERMAL_REAR", "PERFORMANCE_MAP", INLINE)
+    t.set("THERMAL_FRONT_1", "PERFORMANCE_MAP", "tc_missing.2Dlut")
+    t.drop("THERMAL_REAR_1", "PERFORMANCE_CURVE")
+    t.set("FRONT", "PRESSURE_GAIN_MAP", INLINE)
+    t.set("FRONT", "SLIP_CURVE_X_MAP", "tc_grip.2Dlut")
+    t.set("FRONT", "SLIP_CURVE_Y_MAP", "tc_missing.2Dlut")
+    t.set("FRONT", "CAMBER_SPRING_MULT_MAP", INLINE)
+    t.set("FRONT", "CAMBER_SPRING_MULT", "(0=1|5=1.05|10=1.1)")
+    t.set("REAR", "CAMBER_PRESSURE_LOAD_GAIN_LAT_MAP", "tc_grip.2Dlut")
+    t.set("REAR", "CAMBER_PRESSURE_LOAD_STRETCH_LAT_MAP", INLINE)
+    t.set("REAR", "CAMBER_SPRING_MULT", "tc_missing.lut")
+
+
+def old(t, c):
+    """tyres [HEADER] VERSION 3 and THERMAL_MODEL VERSION 3 (THERMAL2_* sections)."""
+    t.set("HEADER", "VERSION", "3")
+    t.set("THERMAL_MODEL", "VERSION", "3")
+    for s in ["FRONT", "REAR", "FRONT_1", "REAR_1"]:
+        t.copy(f"THERMAL_{s}", f"THERMAL2_{s}", [("SURFACE_TO_AMBIENT", "6")])
+
+
+def no_fk(t, c):
+    """FRICTION_K / ROLLING_K missing from every thermal section."""
+    for s in ["FRONT", "REAR", "FRONT_1", "REAR_1"]:
+        t.drop(f"THERMAL_{s}", "FRICTION_K")
+        t.drop(f"THERMAL_{s}", "ROLLING_K")
+
+
+def own_rain(t, c):
+    """A car on CSP's drm_* list with its own rain compound: it gets generated rain tyres anyway."""
+    for s in ["FRONT", "REAR"]:
+        t.copy(f"{s}_1", f"{s}_2", [("NAME", "Wet"), ("SHORT_NAME", "W"), ("TYPE_HINT", "RAIN")])
+        t.copy(f"THERMAL_{s}_1", f"THERMAL_{s}_2")
+
+
+CARS = {"tc_thermal": thermal, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain}
+
+
+def main():
+    base = root()
+    cars = ROOT / "content/cars"
+    if os.path.lexists(cars) and Path(os.path.realpath(cars)) != cars:
+        sys.exit(f"{cars} is not the test root's own folder")
+    cars.mkdir(exist_ok=True)
+    for e in cars.iterdir():
+        if e.is_junction():
+            os.rmdir(e)  # the link only, never what it points at
+        else:
+            shutil.rmtree(e)
+    # CSP refuses to start a race whose race.ini car is missing (csp_oracle: MODEL=bmw_m3_e30)
+    junction(cars / "bmw_m3_e30", base.parent / "bmw_m3_e30")
+    for name, edit in CARS.items():
+        car = cars / name
+        subprocess.run([sys.executable, "-I", str(REPO / "tools/acd_extract.py"), "--car", str(base), "--out", str(car / "data")], check=True, capture_output=True)
+        for f in ["collider.kn5", "driver_base_pos.knh"]:
+            shutil.copy(base / f, car / f)
+        data = car / "data"
+        (data / "tc_grip.2Dlut").write_text(GRIP)
+        t = Ini((data / "tyres.ini").read_text(encoding="latin-1"))
+        edit(t, car)
+        (data / "tyres.ini").write_text(t.text(), encoding="latin-1", newline="")
+        c = Ini((data / "car.ini").read_text(encoding="latin-1"))
+        c.set("HEADER", "VERSION", "extended-2")
+        (data / "car.ini").write_text(c.text(), encoding="latin-1", newline="")
+        print(f"{name}: {car}")
+
+
+if __name__ == "__main__":
+    main()

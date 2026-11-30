@@ -9,7 +9,7 @@
 //! ported: [`Thermal::unported`] names them; upgrade when a car sets one.
 
 use super::inipp::Sections;
-use super::lut2d::{build2d, eval2d, key2d, parse_file2d};
+use super::lut2d::{config_map, get2d, key2d, Table};
 use super::lut::{add, maxss};
 use super::tyre_compound::lut;
 use super::tyre_ext::{flag, float, int, values};
@@ -22,8 +22,8 @@ pub struct Thermal {
     pub vectors: Vec<(usize, Vec<u8>)>,
     /// +0xe8: the custom array (pointer, u32 count +0xf0, u32 capacity +0xf4) of +0x1bc floats
     pub layers: Vec<f32>,
-    /// the table's first 0x70 bytes (vector slots +0x20, +0x38 zero), its keys and its values
-    pub map: Option<(Vec<u8>, Vec<u8>, Vec<u8>)>,
+    /// the PERFORMANCE_MAP table, its +0x50 offset OPTIMAL_TEMP_OFFSET
+    pub map: Option<Table>,
     pub unported: Option<&'static str>,
 }
 
@@ -60,7 +60,7 @@ pub fn load(t: &Sections, index: usize, wheel: usize, version: i32, file: &dyn F
     put(&mut b, 168, float(t, "THERMAL_MODEL", "FLASH_TEMP_WEIGHT", 0.0));
     let layers = n.max(1) as usize - 1;
     let mut vectors = vec![(504, vec![0u8; 24 * layers]), (632, vec![0u8; 4 * layers]), (656, vec![0u8; 4 * layers]), (680, vec![0u8; 4 * n.max(0) as usize])];
-    // shortcut: the unknown wheel names after "FL" read as FR, RL, RR; the proof compares +8 whole
+    // +8: the wheel's name, a std::string (FR, RL, RR from xor-hidden bytes; equal in process)
     b[8..10].copy_from_slice([b"FL", b"FR", b"RL", b"RR"][wheel.min(3)]);
     b[24] = 2;
     let mut unported = None;
@@ -93,21 +93,19 @@ pub fn load(t: &Sections, index: usize, wheel: usize, version: i32, file: &dyn F
         unported = Some("USE_MASTER_CURVE (+0x8e5e10)");
     }
     put(&mut b, 272, float(t, s, "GLASS_TRANSITION", -30.0));
-    // sub_181587E30: a file name only. shortcut: an inline `(...)` map and a missing file are taken as
-    // no map; upgrade when a car has one
-    let table = values(t, s, "PERFORMANCE_MAP").filter(|v| !v.first().is_some_and(|f| f.starts_with(b"(")))
-        .and_then(|v| file(std::str::from_utf8(&v[0]).ok()?)).and_then(|text| parse_file2d(&text));
+    let holder = config_map(t, s, "PERFORMANCE_MAP", file);
     let offset = float(t, s, "OPTIMAL_TEMP_OFFSET", 0.0);
     put(&mut b, 856, offset);
     let (mut curve, mut optimal) = (Vec::new(), Vec::new());
     let mut map = None;
     if master {
-    } else if let Some((keys, vals)) = table {
-        let g = build2d(&keys, &vals);
-        let eval = |x: f32, y: f32| {
-            let r = eval2d(&g, y, x);
-            if r.is_finite() { r } else { 0.0 }
+    } else if let Some(holder) = holder {
+        let Some((mut table, g)) = holder else {
+            // shortcut: a holder without a table (its +8 number) is not followed; upgrade when a car has one
+            return Thermal { bytes: b, vectors, layers: vec![1.0 / 3.0; 3], map: None, unported: Some("PERFORMANCE_MAP without values") };
         };
+        // the factory sets the table's offset first, so every value is read at x - OPTIMAL_TEMP_OFFSET
+        let eval = |x: f32, y: f32| get2d(&g, [offset, 0.0], [x, y]);
         let (dy, dx) = ((g.max[1] - g.min[1]) * 0.02, (g.max[0] - g.min[0]) * 0.005);
         for r in 0..50 {
             let y = r as f32 * dy + g.min[1];
@@ -124,16 +122,8 @@ pub fn load(t: &Sections, index: usize, wheel: usize, version: i32, file: &dyn F
             }
             add(&mut optimal, y, (last + first) * 0.5);
         }
-        let mut head = vec![0u8; 0x70];
-        for (i, v) in g.min.iter().chain(&g.max).enumerate() {
-            put(&mut head, 4 * i, *v);
-        }
-        put(&mut head, 0x50, offset);
-        for i in 0..3 {
-            put(&mut head, 0x58 + 4 * i, f32::MAX);
-            put(&mut head, 0x64 + 4 * i, -f32::MAX);
-        }
-        map = Some((head, points(&keys), vals.iter().flat_map(|f| f.to_le_bytes()).collect()));
+        put(&mut table.head, 0x50, offset);
+        map = Some(table);
     } else if let Some(l) = lut(t, s, "PERFORMANCE_CURVE", file) {
         let m = l.iter().fold(0.0f32, |m, p| p[1].max(m));
         let (mut first, mut last) = (-500.0f32, -500.0f32);

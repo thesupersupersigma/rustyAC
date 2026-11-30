@@ -3,7 +3,50 @@
 //! CSP's 2D lookup tables: the inline and `.2Dlut` file parsers, the bilinear grid and its value,
 //! shared by the Lua natives (csp::lua_natives) and the THERMAL_MODEL objects (csp::tyre_thermal).
 
-use super::lut::{float, trim};
+use super::inipp::Sections;
+use super::lut::{float, minss, trim};
+use super::tyre_ext::{text, values};
+
+/// sub_1814A52A0's table as a config map holds it: the first 0x70 bytes (bounds, mode 0 =
+/// bilinear, the vector slots +0x20 / +0x38 left zero, the +0x50 offset, the FLT_MAX triples),
+/// its keys and values, and the grid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    pub head: Vec<u8>,
+    pub keys: Vec<[f32; 2]>,
+    pub values: Vec<f32>,
+}
+
+impl Table {
+    fn new(keys: Vec<[f32; 2]>, values: Vec<f32>) -> (Table, Grid) {
+        let g = build2d(&keys, &values);
+        let mut head = vec![0u8; 0x70];
+        let mut put = |at: usize, v: f32| head[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        for (i, v) in g.min.iter().chain(&g.max).enumerate() {
+            put(4 * i, *v);
+        }
+        for i in 0..3 {
+            put(0x58 + 4 * i, f32::MAX);
+            put(0x64 + 4 * i, -f32::MAX);
+        }
+        (Table { head, keys, values }, g)
+    }
+}
+
+/// sub_181587E30: a 2D lookup table key, `(x,y=v|...)` inline (its values joined by `,`), else the
+/// name of a `.2Dlut` file. None (a null slot) when the key or the file is missing; else the
+/// 16-byte holder (+8 = 0) with its table, None for a table without values.
+// shortcut: as csp::tyre_compound::lut, only the car's data is searched for the file
+pub(crate) fn config_map(s: &Sections, sec: &str, key: &str, file: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Option<(Table, Grid)>> {
+    let v = values(s, sec, key)?;
+    let (keys, values) = if text(v).starts_with('(') {
+        Some(parse_inline2d(&v.join(&b","[..])))
+    } else {
+        parse_file2d(&file(text(v))?)
+    }
+    .unzip();
+    Some(keys.zip(values).filter(|(_, v)| !v.is_empty()).map(|(k, v)| Table::new(k, v)))
+}
 
 /// sub_1814A55E0's bilinear grid: the y and x axes, a cell's corner values over its area, bounds.
 pub(crate) struct Grid {
@@ -49,7 +92,6 @@ pub(crate) fn key2d(text: &[u8]) -> [f32; 2] {
 
 /// sub_1814A63E0: inline `(x,y=v|x,y=v)`, kept in order; a value whose key x is NaN (no key)
 /// is dropped (`ucomiss xmm6, xmm6` at 0x1814a6740 / 0x1814a697f).
-#[cfg(feature = "lua")]
 pub(crate) fn parse_inline2d(s: &[u8]) -> (Vec<[f32; 2]>, Vec<f32>) {
     let (mut keys, mut values, mut key) = (Vec::new(), Vec::new(), [f32::NAN; 2]);
     let (mut i, mut start) = (0, 0);
@@ -168,4 +210,12 @@ pub(crate) fn eval2d(g: &Grid, y: f32, x: f32) -> f32 {
     let (a, b, cx, d) = (g.y[j + 1] - y, y - g.y[j], g.x[k + 1] - x, x - g.x[k]);
     let c = g.coefs[j + (g.y.len() - 1) * k];
     ((b * c[3]) + (a * c[2])) * d + ((b * c[1]) + (a * c[0])) * cx
+}
+
+/// sub_1814A6100: the key less the table's +0x50 offset (x, y), each held to the grid's bounds (a
+/// NaN to the lower one), the grid's value there, 0 when that is not finite.
+pub(crate) fn get2d(g: &Grid, offset: [f32; 2], key: [f32; 2]) -> f32 {
+    let clamp = |v: f32, lo: f32, hi: f32| if v >= lo { minss(hi, v) } else { lo };
+    let r = eval2d(g, clamp(key[1] - offset[1], g.min[1], g.max[1]), clamp(key[0] - offset[0], g.min[0], g.max[0]));
+    if r.is_finite() { r } else { 0.0 }
 }

@@ -85,17 +85,16 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 6. thermal + `_MAP` ported | `csp::tyre_thermal` (+0x8e6fb0) and the six `_MAP` holders; test-car root `tools/csp_oracle/testcars.py`; equal in process on VRC alpha 2026 (28 thermal), BDC S14 and tc_thermal / tc_v3 / tc_nofk / drm_aero; master curve, DEBUG and ice not ported |
 | C5l Resume 5. +0x8c0e40 ported | `csp::tyre_compound` (+0x8c0e40) on the generated tyres.ini: entries, count +0x240 and FREQUENCY records equal in process on BDC S14 (4 entries), VRC alpha 2026 (7) and the other nine BDC cars; `CSP_ORACLE_ILLEGAL` forces isTyreLegal (dropped and all-refused compounds equal); THERMAL_MODEL per-wheel objects (+0x8e6fb0) and `_MAP` objects (+0x8bbce0) not built |
 | C5l Resume 4. extra tyres ported | `csp::tyre_gen` (+0x914710: +0x90c6c0, rain +0x9153f0, post passes); CSP's flattened tyres.ini after generation equal in process: BDC S14 516 lines 22 sections (4 compounds, rain added), VRC alpha 2026 1672 lines 35 sections; ice generators not ported (not reached) |
 | C5l Resume 3. +0x8bc070 ported | `csp::tyre_ext`; in process 7927/7927 compared bytes equal on BDC S14 and VRC alpha 2026; 52 B not yet (+0x240, +0x2050..+0x2080, compound stage); extra-tyre generation mapped, not ported |
 | C5l Resume 2 s1. key survey, dump | acd_check --keys: BDC sets only Vanilla keys (CSP keys all default), VRC alpha 2026 sets 88 (second car); CSP_ORACLE_EXT dump; LUTs already ported; extra-tyre generation is new row-1 scope; no port yet |
 | C5l Resume 1 s1. row 1 keys | csp_oracle kind `K` logs the ini names: 137 tyre keys (21 LUTs) in a second loader +0x8c0e40; rows 1-2 about 3-3.5 sessions, not 1-2; stopped before a port (rule 32, disk under 18 GB) |
 
-**Resume here:** C5l Resume 5 ported the compound loader +0x8c0e40 (`csp::tyre_compound`); the
-extended object and its compound entries match CSP byte for byte in process on all ten BDC cars and
-VRC alpha 2026, except the THERMAL_MODEL per-wheel pointers (+0xe8). Next: the thermal objects
-(+0x8e6fb0), the `_MAP` objects, the test-car root, then this task's open branches. The path is about
-10-14 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+**Resume here:** C5l Resume 6 ported the THERMAL_MODEL objects (+0x8e6fb0) and the `_MAP` holders,
+and built the test-car root; row 1's loaders are equal in process on VRC, BDC and four test cars.
+Next: row 2. About 8-12 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 Phase 2's Lua host is still open
 ([C5k](#c5k-the-cars-csp-record)).
 
@@ -2006,7 +2005,31 @@ about 3-4 sessions; the path is about 12-16.
   track and the cars, the test car unpacked with `tools/acd_extract.py --car <dir> --out <dir>`).
   Not built yet.
 
-**Resume here (C5l):** +0x8c0e40 is ported (Resume 5). Next: the thermal objects +0x8e6fb0, the
-`_MAP` objects, the test-car root, then Resume 5 item 2 (ice, drm_* rain, FRICTION_K/ROLLING_K
-missing) and the untaken +0x8c0e40 branches (header version < 4, inline LUT, missing LUT file), then
-row 2. Sessions left: about 10-14 (rows 1-2 about 3 of them).
+### C5l Resume 6: thermal objects, `_MAP` objects, test cars, branches
+
+- `csp::tyre_thermal::load(sections, index, wheel, version, file)` ports +0x8e6fb0 (constructor
+  +0x8e4eb0, keys +0x8ea8c0): the 864-B object per wheel per compound (THERMAL2_* when [THERMAL_MODEL]
+  VERSION <= 3), its LUTs and the optimum-temperature curve +832. With a PERFORMANCE_MAP the factory
+  writes OPTIMAL_TEMP_OFFSET into the table's +0x50 offset first, so every point is read at
+  x - offset (sub_1814A6100); a 2D value off by exactly the offset is that.
+- `csp::lut2d` holds the 2D LUT (moved from `lua_natives`): `config_map` = sub_181587E30 (key, inline
+  `(...)` or file; a key without values is a holder with no table), `get2d` = sub_1814A6100.
+- `_MAP` objects: `Compound::maps`, the six keys PRESSURE_GAIN, SLIP_CURVE_X, SLIP_CURVE_Y,
+  CAMBER_SPRING_MULT, CAMBER_PRESSURE_LOAD_GAIN_LAT, CAMBER_PRESSURE_LOAD_STRETCH_LAT + `_MAP`, front
+  and rear slot (+0x8bbce0). The oracle compares the holders and their tables (`holder_compare`).
+- Test cars: `python tools/csp_oracle/testcars.py` builds `ignored/testcars/root` (links to fakeac,
+  a copy of `cache` since CSP writes AI-line caches there and a run on fakeac at the same time crashed
+  `AISpline::loadFast`, and a link to bmw_m3_e30, the race.ini car). Cars: tc_thermal (THERMAL_MODEL
+  5, PERFORMANCE_MAP inline/file/missing, `_MAP` inline/file/missing, CAMBER_SPRING_MULT inline and a
+  missing LUT file), tc_v3 (header 3, thermal 3), tc_nofk (no FRICTION_K/ROLLING_K), drm_aero (own
+  rain compound, on CSP's drm_* list). Run with `--car-data <root>/content/cars/<car>/data` and the
+  track under the same root.
+- Results, in process, all equal: VRC alpha 2026 7 entries, 28 thermal objects; BDC S14 4 entries;
+  tc_thermal 615 lines, 4 entries, 16 thermal, 10 maps; tc_v3 680 lines, 16 thermal; tc_nofk 581
+  lines (the generated rain compound has FRICTION_K=0 ROLLING_K=0 in CSP too); drm_aero 449 lines.
+- Not ported: USE_MASTER_CURVE (+0x8e5e10's fit), DEBUG graphs (+0x8e5200), a PERFORMANCE_MAP holder
+  without values, and the ice generators: CSP's gate byte dll+0x2812945 is set by the surface loader
+  sub_1806EDD00 for tracks with ice surfaces; no proof track has one.
+
+**Resume here (C5l):** row 1's loaders (+0x8bc070, generation, +0x8c0e40, +0x8e6fb0, `_MAP`) are
+ported and equal in process on VRC, BDC and four test cars. Next: row 2. Sessions left: about 8-12.

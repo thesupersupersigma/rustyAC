@@ -253,7 +253,7 @@ fn rain_tyre(vars: &mut Vars, src: usize) {
 }
 
 /// +0x90fb30: a compound's thermal section for its rain version.
-/// shortcut: a missing FRICTION_K/ROLLING_K reads as 0 here; CSP reads an unset register, check if a car lacks one.
+/// A missing FRICTION_K/ROLLING_K reads as 0, as CSP wrote on test car tc_nofk (tools/csp_oracle/testcars.py).
 fn rain_thermal(vars: &mut Vars) {
     let v = f32_of(vars, b"FRICTION_K", 0.0) * 1.6;
     put(vars, b"FRICTION_K", v);
