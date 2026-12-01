@@ -264,6 +264,7 @@ fn an_unsupported_car_is_refused_with_the_physics_message() {
 // ---------------------------------------------------------------------------------------------
 // A live drive, written down by the recorder, replays to the same car.
 
+use rustyac_game::input::bindings::Bindings;
 use rustyac_game::input::keyboard::KeyboardCarControl;
 use rustyac_game::input::{CarProbe, Extra, DEVICE_KEYBOARD};
 use rustyac_game::sim::{DriverSource, GameSim, ReplaySource, SpawnSequence, DEVICE_SPAWN};
@@ -376,6 +377,7 @@ use rustyac_game::input::pad::{JoypadCarControl, PadState};
 /// AC's pad class with a scripted pad; like the live driver it tells the game when the
 /// driver holds the clutch himself.
 struct ScriptedPad {
+    bindings: Bindings,
     pad: JoypadCarControl,
     step: u32,
     pending: u32,
@@ -393,27 +395,34 @@ impl DriverSource for ScriptedPad {
         let state = PadState { right_trigger: 255, buttons: if n < 600 { 0x1000 } else { 0 }, ..PadState::default() };
         let mut extra = Extra::default();
         self.pad.acquire_controls(&state, controls, &mut extra, input, &|_| false);
-        if extra.clutch_pressed {
-            self.pending |= event::MANUAL_CLUTCH;
-        }
+        self.pending |= self.bindings.clutch_event(&extra);
     }
 }
 
 #[test]
-fn the_clutch_button_holds_the_car_although_the_automatic_clutch_is_on() {
-    if car_data().is_none() {
-        return;
-    }
+fn the_clutch_button_holds_the_car_only_with_the_switch() {
+    let Some(data) = car_data() else { return };
     let ini = rustyac_game::input::bindings::effective(&rustyac_game::input::bindings::default_ini());
-    let pad = JoypadCarControl::from_ini(&ini, false);
-    let source = SpawnSequence::new(ScriptedPad { pad, step: 0, pending: 0 }, true);
-    let mut sim = GameSim::new(SimSetup::default(), Box::new(source)).unwrap();
-    let mut records = Vec::new();
-    let mut dumps = Vec::new();
-    for _ in 0..470 + 1500 {
-        records.push(sim.step().unwrap());
-        dumps.push(StepDump::capture(&sim.car.car));
-    }
+    let drive = |switch: &str| {
+        let mut ini = ini.clone();
+        ini.set("RUSTYAC", "CLUTCH_OVERRIDE", switch);
+        let pad = JoypadCarControl::from_ini(&ini, false);
+        let source = SpawnSequence::new(ScriptedPad { bindings: Bindings::from_ini(&ini, String::new()), pad, step: 0, pending: 0 }, true);
+        let mut sim = GameSim::new(SimSetup::default(), Box::new(source)).unwrap();
+        let mut records = Vec::new();
+        let mut dumps = Vec::new();
+        for _ in 0..470 + 1500 {
+            records.push(sim.step().unwrap());
+            dumps.push(StepDump::capture(&sim.car.car));
+        }
+        (records, dumps)
+    };
+    // as AC: the aid overwrites the pedal, so the game's car is the car stepped directly (the one
+    // proved against acs.exe) with the clutch down all the same
+    let (records, dumps) = drive(ini.get_string("RUSTYAC", "CLUTCH_OVERRIDE"));
+    assert!(records[472..470 + 600].iter().all(|r| r.controls.clutch == 0.0 && r.events & event::MANUAL_CLUTCH == 0));
+    assert_same(&stepped_directly(&SimSetup::default(), &records, &data), &dumps, "the aid over the pedal");
+    let (records, dumps) = drive("1");
     let speed = |dump: &StepDump| f32::from_bits(dump.trace.iter().find(|v| v.name == "page.speedKmh").unwrap().word as u32);
     let rpm = |dump: &StepDump| dump.trace.iter().find(|v| v.name == "page.rpms").unwrap().word as i32;
     // first gear, flat out, the clutch held: the engine revs, the car stands

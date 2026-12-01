@@ -69,7 +69,7 @@ running**. The window must have the keyboard focus to drive; clicking another wi
 | Left stick | steer (AC's shaping: dead zone 0.05, gamma 1.4, speed 0.95, no filter, no speed sensitivity) |
 | RT / LT | throttle / brake (linear, as in AC) |
 | Y / X | gear up / gear down |
-| A | clutch: pedal to the floor while held, and the automatic clutch stands back for as long (a Custom Shaders Patch binding; the original AC pad has no clutch at all) |
+| A | clutch: pedal to the floor while held (a Custom Shaders Patch binding; the original AC pad has no clutch at all). The automatic clutch, on with a pad, overwrites it as in AC, unless `--clutch-override` (5.3) |
 | LB | DRS |
 | B | KERS / ERS boost while held (since Task 16, on a car that has the button: see `docs/port/awd_ers.md`) and handbrake (the F2004 has neither) |
 | D-pad right / left | brake bias forward / back one click |
@@ -378,7 +378,7 @@ in the machine code's operation order, and held to the bit patterns of
 | `expf` in the keyboard steering | MSVCR120's | MSVCR120's when the DLL is on the machine (it is here), else Rust's (can differ in the last bit) |
 | Keyboard look-ahead on the AI line (`stepSteer`) | raises the steering limit towards a point on the AI line (through a frozen index: it follows the line's first points only; on a track without a line it uses the world origin) | 0: the limit is the speed rule alone. There is no track. **The one piece of the keyboard feel that is not AC's** |
 | Mouse steering | yes | not ported |
-| Clutch on the pad and the keyboard | none (always pedal up; the automatic clutch, which both classes force on, overwrites the pedal anyway) | the button of `[__EXT_KEYBOARD_CLUTCH]` (Custom Shaders Patch's name; A in your file) or the clutch key presses it fully; while it is held the automatic clutch aid is switched off step by step (recorded as a command, so it replays) and comes back when it is let go |
+| Clutch on the pad and the keyboard | none (always pedal up; the automatic clutch, which both classes force on, overwrites the pedal anyway) | the button of `[__EXT_KEYBOARD_CLUTCH]` (Custom Shaders Patch's name; A in your file) or the clutch key presses it fully; the automatic clutch overwrites it as in AC. With `--clutch-override` (5.3) the aid is switched off step by step while it is held (recorded as a command, so it replays) and comes back when it is let go |
 | Ctrl+T / Ctrl+A / Ctrl+G | either Ctrl key | not a Ctrl key that is bound as a driving key; Alt as well (`[RUSTYAC] COMMAND_MODIFIER`) |
 | Switching device | - | the class that takes over starts afresh: the keyboard's steering from the car's current steering, its throttle ramp from zero, a paddle's debouncing window closed. Shift, Ctrl and Alt alone never take the car away from the pad |
 | Pad index | XInput pad 0 only | the first connected of the four |
@@ -395,8 +395,10 @@ in the machine code's operation order, and held to the bit patterns of
 Both AC classes switch the automatic clutch on in their constructor (start and shifts), whatever the assists
 menu says. rustyAC does the same by default (`auto_clutch=1` in the set-up; `--no-auto-clutch` turns it off,
 which then needs the clutch button). The aid's last act in every step is to overwrite the clutch pedal, so in AC
-a pedal means nothing while it is on; in rustyAC the aid stands back for as long as the driver holds the clutch
-himself, and takes over again (from where it was) when he lets go.
+a pedal means nothing while it is on, and in rustyAC neither (pedal, button and key). **Not AC's, off by
+default:** with `--clutch-override`, or `[RUSTYAC] CLUTCH_OVERRIDE=1` in `rustyac_controls.ini`, the aid stands
+back for as long as the driver holds the clutch himself, and takes over again (from where it was) when he lets
+go (until Task I1 that was always so).
 
 ### 5.4 DirectInput devices and force feedback: written, not tried
 
@@ -415,7 +417,7 @@ was never run on hardware: reading a real wheel, and force feedback.
   lock (full force past the lock) and the post-processing curve are not ported.
 - With `INPUT_METHOD=WHEEL` the three wheel settings the physics reads (`[STEER] FF_GAIN`, `FILTER_FF`,
   `[FF_ENHANCEMENT_2] UNDERSTEER`) go into the session's set-up as in AC. `cfg/user_ff.ini` (the per-car gain) is
-  not read: the gain is 1. A wheel's clutch pedal makes the automatic clutch stand back like the pad's button.
+  not read: the gain is 1. A wheel's clutch pedal makes the automatic clutch stand back like the pad's button, with `--clutch-override`.
 - The H-pattern shifter (`[SHIFTER]`) is AC's (Task I1, `docs/platforms.md` 17). Not AC's, because AC has
   one device a session: when a pad or the keyboard takes over, the lever's request ends (else the car
   would stay in the lever's gear); and the lever of a device that is not there is left out when the

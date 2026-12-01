@@ -112,6 +112,9 @@ pub struct Bindings {
     pub input_method: String,
     /// AC's `system/cfg/assetto_corsa.ini [GAMEPAD] USE_LEGACY_CODE`.
     pub use_legacy_gamepad_code: bool,
+    /// `[RUSTYAC] CLUTCH_OVERRIDE` or `--clutch-override`. Not AC's: there the automatic clutch
+    /// overwrites the pedal, whatever device it is.
+    pub clutch_override: bool,
     /// rustyAC's own pad buttons.
     pub pad_reset: PadButton,
     pub pad_pause: PadButton,
@@ -243,6 +246,7 @@ fn add_own_sections(ini: &mut ControlsIni) {
     };
     default("RUSTYAC", "USE_LEGACY_GAMEPAD_CODE", "0");
     default("RUSTYAC", "COMMAND_MODIFIER", "AUTO");
+    default("RUSTYAC", "CLUTCH_OVERRIDE", "0");
     default("RUSTYAC_RESET", "XBOXBUTTON", "BACK");
     default("RUSTYAC_PAUSE", "XBOXBUTTON", "START");
     // a second key for each action: WASD beside the arrows, E / Q for the gears
@@ -332,6 +336,7 @@ impl Bindings {
             origin,
             input_method: if method.is_empty() { "X360".to_string() } else { method },
             use_legacy_gamepad_code: ini.get_int("RUSTYAC", "USE_LEGACY_GAMEPAD_CODE") != 0,
+            clutch_override: ini.get_int("RUSTYAC", "CLUTCH_OVERRIDE") != 0,
             pad_reset: button("RUSTYAC_RESET"),
             pad_pause: button("RUSTYAC_PAUSE"),
             keep: true,
@@ -367,7 +372,18 @@ impl Bindings {
     /// Finds the bindings as the module's head describes; `notes` gets what happened on the way.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load(options: &Options, notes: &mut Vec<String>) -> Bindings {
-        Bindings::load_from(options, ac_controls_path(), notes)
+        let mut bindings = Bindings::load_from(options, ac_controls_path(), notes);
+        bindings.clutch_override |= options.clutch_override;
+        bindings
+    }
+
+    /// The event of a step with the clutch held (only with the switch, see `clutch_override`).
+    pub fn clutch_event(&self, extra: &super::Extra) -> u32 {
+        if extra.clutch_pressed && self.clutch_override {
+            crate::input_file::event::MANUAL_CLUTCH
+        } else {
+            0
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -450,7 +466,9 @@ impl Bindings {
              ;             MGUK_DELIVERY_UP / _DN, MGUK_RECOVERY_UP / _DN, MGUH_MODE). Delete this file to start again\n\
              ;             from AC's bindings.\n\
              ; [RUSTYAC] COMMAND_MODIFIER: the key held for the commands (T: traction control, A: ABS, G: automatic\n\
-             ;             gearbox). AUTO = Alt, or a Ctrl key that is not a driving key; or ALT, LCTRL, RCTRL.\n\n{}",
+             ;             gearbox). AUTO = Alt, or a Ctrl key that is not a driving key; or ALT, LCTRL, RCTRL.\n\
+             ; [RUSTYAC] CLUTCH_OVERRIDE: 1 = the automatic clutch stands back while you hold the clutch (in Assetto\n\
+             ;             Corsa, and with 0, it overwrites the pedal, the button and the key).\n\n{}",
             self.origin,
             self.ini.to_text()
         )
@@ -497,7 +515,7 @@ impl Bindings {
         row("brake", "LT", key_pair("BRAKE"));
         row("gear up", pad("GEARUP"), key_pair("GEARUP"));
         row("gear down", pad("GEARDN"), key_pair("GEARDN"));
-        row("clutch (to the floor)", pad("__EXT_KEYBOARD_CLUTCH"), key_pair("CLUTCH"));
+        row(if self.clutch_override { "clutch (to the floor)" } else { "clutch (aid off only)" }, pad("__EXT_KEYBOARD_CLUTCH"), key_pair("CLUTCH"));
         row("handbrake", pad("HANDBRAKE"), key_pair("HANDBRAKE"));
         row("DRS", pad("DRS"), key_pair("DRS"));
         row("KERS / ERS boost (hold)", pad("KERS"), key_pair("KERS"));
@@ -712,6 +730,19 @@ mod tests {
         assert_eq!(load(&options).0, "WHEEL");
         options.controls = Some(ac.clone());
         assert_eq!(load(&options).0, "X360");
+        // a drive from the launcher (`game_command` in rustyac-launcher's page.rs, whose own test holds the line)
+        let text = |path: PathBuf| path.to_string_lossy().into_owned();
+        let line = ["--documents".into(), text(dir.clone()), "--out-dir".into(), text(dir.join("out")), "--cfg-dir".into(), text(dir.join("cfg"))];
+        let options = Options::parse(line.into_iter()).unwrap();
+        for (at, method) in [(200, "WHEEL"), (400, "KEYBOARD")] {
+            write(&own, mine, at);
+            let (used, _, _, origin) = load(&options);
+            assert_eq!(used, method);
+            assert!(origin.contains(" (not older than "), "{origin}");
+        }
+        std::fs::remove_dir_all(dir.join("cfg/controllers")).unwrap();
+        write(&own, mine, 200);
+        assert_eq!(load(&options).0, "KEYBOARD", "the window was never opened");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

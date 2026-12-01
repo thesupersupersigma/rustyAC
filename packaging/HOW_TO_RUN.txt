@@ -108,11 +108,15 @@ it found (your Assetto Corsa bindings if there are any). That file is yours to
 edit; delete it to import the game's bindings again.
 
 rustyac-launcher's Options, Controls is Assetto Corsa's controls window. Once
-you have opened it, a drive started from the launcher uses what it saved
-(cfg\controls.ini), and rustyac.exe started on its own uses the newer of
-cfg\controls.ini and rustyac_controls.ini ("bindings from ..." at the start
-says which and why). With cfg\controls.ini the [RUSTYAC...] sections still
-come from rustyac_controls.ini. --controls <file> wins over both.
+you have opened it, a drive uses the newer of what it saved (cfg\controls.ini)
+and rustyac_controls.ini, started from the launcher or on its own ("bindings
+from ..." at the start says which and why). With cfg\controls.ini the
+[RUSTYAC...] sections still come from rustyac_controls.ini. --controls <file>
+wins over both.
+
+With the automatic clutch on (always with a pad or the keyboard) your clutch
+pedal, button or key does nothing, as in Assetto Corsa. --clutch-override, or
+CLUTCH_OVERRIDE=1 under [RUSTYAC] in rustyac_controls.ini, lets you hold it.
 
 An H-pattern shifter (the [SHIFTER] section: Gear 1 to 7 and reverse in the
 controls window) works in cars that have an H-pattern gearbox, as in

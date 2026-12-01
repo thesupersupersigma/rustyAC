@@ -65,8 +65,8 @@ pub struct Extra {
     pub mguk_recovery_up: bool,
     pub mguk_recovery_dn: bool,
     pub mguh_mode: bool,
-    /// Not AC's: the driver presses the clutch himself (a button, a key, a pedal), so the
-    /// automatic clutch aid must stand back for this step.
+    /// Not AC's: the driver presses the clutch himself (a button, a key, a pedal). With
+    /// `Bindings::clutch_override` the automatic clutch aid stands back for this step.
     pub clutch_pressed: bool,
 }
 

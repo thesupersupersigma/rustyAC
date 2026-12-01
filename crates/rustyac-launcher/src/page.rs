@@ -153,7 +153,9 @@ pub fn os_path(path: &str) -> String {
 /// rustyac's command line for the race the theme set up (`acs.exe` reads it all from race.ini).
 pub fn game_command(f: &AppFolder, game: &Path, game_args: &[String]) -> Command {
     let mut cmd = Command::new(game);
-    cmd.arg("--documents").arg(os_path(f.user_data_path.trim_end_matches('\\'))).arg("--out-dir").arg(os_path(f.user_out_dir.trim_end_matches('\\')));
+    let dir = |path: &str| os_path(path.trim_end_matches('\\'));
+    // (--cfg-dir: the game looks for what the controls window saved where the window saved it)
+    cmd.arg("--documents").arg(dir(&f.user_data_path)).arg("--out-dir").arg(dir(&f.user_out_dir)).arg("--cfg-dir").arg(dir(&f.user_config_dir));
     // acs.exe takes car and track from race.ini; rustyac.exe from its command line
     let race = IniFile::new(appini::get(f, "race"));
     // an online join: rustyac.exe takes it from [REMOTE] when it is given no car or track
@@ -169,11 +171,6 @@ pub fn game_command(f: &AppFolder, game: &Path, game_args: &[String]) -> Command
             cmd.arg(flag).arg(value);
         }
     }
-    // once the controls window has been opened here, its controls.ini is what drives: the game's own
-    // copy of the bindings (rustyac_controls.ini, made at its first drive) would come before it
-    if net::dir_exists(&format!("{}controllers\\savedsetups", f.user_config_dir)) {
-        cmd.arg("--controls").arg(os_path(&format!("{}controls.ini", f.user_config_dir)));
-    }
     cmd.args(game_args);
     // the extra cars and tracks laid over the install (Task W5): the game mounts the same
     if let Some(file) = crate::files::game_files() {
@@ -183,4 +180,24 @@ pub fn game_command(f: &AppFolder, game: &Path, game_args: &[String]) -> Command
         cmd.current_dir(dir);
     }
     cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drive_takes_the_bindings_as_the_game_alone_does() {
+        // (rustyac-game's the_newer_of_the_two_controls_files_counts takes this line on from here)
+        let docs = std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/game_command_test")).unwrap();
+        std::fs::create_dir_all(docs.join("cfg/controllers/savedsetups")).unwrap();
+        let text = |name: &str| docs.join(name).to_string_lossy().into_owned();
+        std::fs::write(text("cfg/race.ini"), "[RACE]\nMODEL=c\nTRACK=t\n").unwrap();
+        let f = AppFolder::new(&text("no_game"), &docs.to_string_lossy());
+        let command = game_command(&f, Path::new("rustyac"), &["--windowed".into()]);
+        let line: Vec<_> = command.get_args().map(|a| a.to_string_lossy().replace('\\', "/")).collect();
+        let [documents, out, cfg] = [docs.to_string_lossy().into_owned(), text("out"), text("cfg")].map(|p| p.replace('\\', "/"));
+        assert_eq!(line, ["--documents", &documents, "--out-dir", &out, "--cfg-dir", &cfg, "--car", "c", "--track", "t", "--windowed"]);
+        std::fs::remove_dir_all(&docs).unwrap();
+    }
 }

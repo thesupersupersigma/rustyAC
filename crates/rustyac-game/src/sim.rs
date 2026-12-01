@@ -787,6 +787,8 @@ pub struct GameSim {
     /// The last change of an aid or of the brake bias, for the displays. Never read by the
     /// physics and not part of any dump.
     pub aid_note: AidNote,
+    /// `useAutoOnStart` as it was before a step with the clutch held (`event::MANUAL_CLUTCH`).
+    aid_under_pedal: Option<bool>,
     /// Task 24: the other cars of the session, in creation order (car 1, 2, ...).
     pub opponents: Vec<OpponentCar>,
     /// The engine all cars are stepped by; `None` with one car, which steps itself exactly
@@ -1461,7 +1463,7 @@ impl GameSim {
             let started = setup.clock_start_ms - session.net.client.accepted.current_session.start as f64;
             session.net.client.begin_update_mode(started)?;
         }
-        let mut sim = GameSim { setup, data_path, car, physics_info, steps: 0, track, track_folder, spawn, track_summary, lap_db, session_index: 0, new_sessions: 0, step_laps: Vec::new(), fuel_evaluator: rustyac_physics::car::fuel_lap_evaluator::FuelLapEvaluator::new(), aid_note: AidNote::default(), opponents, engine, online, rules, solo_ai: rustyac_physics::ai::SoloAi { rand: rustyac_physics::session::MsvcRand(1), session: rustyac_physics::ai::SessionInfo::default() }, referee: None, setup_jobs: Vec::new(), setup_schedule: std::collections::VecDeque::new(), setup_log: Vec::new(), pit_schedule: std::collections::VecDeque::new(), pit_log: Vec::new(), keep_laps: false, ai_recording: None };
+        let mut sim = GameSim { setup, data_path, car, physics_info, steps: 0, track, track_folder, spawn, track_summary, lap_db, session_index: 0, new_sessions: 0, step_laps: Vec::new(), fuel_evaluator: rustyac_physics::car::fuel_lap_evaluator::FuelLapEvaluator::new(), aid_note: AidNote::default(), aid_under_pedal: None, opponents, engine, online, rules, solo_ai: rustyac_physics::ai::SoloAi { rand: rustyac_physics::session::MsvcRand(1), session: rustyac_physics::ai::SessionInfo::default() }, referee: None, setup_jobs: Vec::new(), setup_schedule: std::collections::VecDeque::new(), setup_log: Vec::new(), pit_schedule: std::collections::VecDeque::new(), pit_log: Vec::new(), keep_laps: false, ai_recording: None };
         sim.setup_schedule = sim.setup.setup_jobs.iter().cloned().collect();
         sim.pit_schedule = sim.setup.pit_jobs.iter().cloned().collect();
         // the session begins in the ESC menu: without a referee the car is held here
@@ -2040,6 +2042,9 @@ impl GameSim {
     }
 
     fn apply(&mut self, events: u32, bias_clicks: i32) -> Result<(), String> {
+        if let Some(aid) = self.aid_under_pedal.take() {
+            self.car.car.autoclutch.use_auto_on_start = aid;
+        }
         if events & event::REBUILD != 0 {
             self.rebuild()?;
         }
@@ -2186,9 +2191,11 @@ impl GameSim {
                 say("MGU-H Mode", car.cycle_ers_heat_charging().map(|battery| if battery { "Battery".to_string() } else { "Motor".to_string() }));
             }
         }
-        // the automatic clutch aid is the session's setting, except while the driver holds
-        // the clutch himself (the aid's last act in a step is to overwrite the pedal)
-        self.car.car.autoclutch.use_auto_on_start = self.setup.auto_clutch && events & event::MANUAL_CLUTCH == 0;
+        // not AC's (`Bindings::clutch_override`): the automatic clutch aid is off for a step in which
+        // the driver holds the clutch (the aid's last act in a step is to overwrite the pedal)
+        if events & event::MANUAL_CLUTCH != 0 {
+            self.aid_under_pedal = Some(std::mem::take(&mut self.car.car.autoclutch.use_auto_on_start));
+        }
         Ok(())
     }
 
