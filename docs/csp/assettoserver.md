@@ -145,8 +145,8 @@ TrackSharedTrigger(Allow) 10000/10001, DriverNameChange 14000, **CarColorChange 
 * Lua messages (`CSPClientMessageHandler.cs:120-172`): `[f16 range if ranged][u8 target if targeted]
   u32 event key, payload`. The server handles the keys it knows and forwards the rest: to everyone, to
   the target, or to cars within range (UDP).
-* **Event key** (`AssettoServer/Network/ClientMessages/OnlineEventGenerator.cs:38-53`): XXH3-64 of
-  `"server_script"` + the layout text with all whitespace removed, folded as
+* **Event key** (`AssettoServer/Network/ClientMessages/OnlineEventGenerator.cs:38-53`): an early XXH3 (xxHash
+  0.7.0's, not the final XXH3-64: §NH-3.3) of `"server_script"` + the layout text with all whitespace removed, folded as
   `(u32)h ^ (u32)(h >> 32)`. The layout text follows CSP's `ac_struct_item.lua` field reordering
   (`:55-...`). The same rule tells us how CSP keys every `ac.OnlineEvent` `[src]`.
 * Unknown types are rebroadcast (`CSPClientMessageHandler.cs:94-116`). The server never answers or
@@ -360,7 +360,8 @@ packet capture. Never a public server.
   advertised or everything it supports.~~ Answered in §NH-2.1: its own list, not the server's.
 * How CSP parses `csp/<build>/../` and applies `CSPFACE` (client side, no decompile here). Also what
   `VERIFY_STEAM_API_INTEGRITY` checks on the client.
-* The exact meaning of CarVisibility on CSP's side, beyond the server's description (nametags, minimap).
+* ~~The exact meaning of CarVisibility on CSP's side, beyond the server's description (nametags, minimap).~~
+  Answered in §NH-3.1: also the proximity arrows and the overlay leaderboard.
 * The plugin scripts (`fasttravel.lua` and others) were not read API by API. No Hesi's scripts are
   unknown.
 * The `ClientSecurityPlugin` (closed source, Patreon) is not in the clone. It may matter for No Hesi.
@@ -1175,8 +1176,149 @@ because their inputs come from that server.
   fade time, a slow-speed blend near a resting car) is the other half of `CUSTOM_MOTION`. It's off on
   AssettoServer by default; port it when a server sends `SMOOTH`.
 
+## NH-3: `AB 02`, colour changes, collision updates
+
+Scratch `re/scratch/taskNH3/` (git-ignored). `dwrite+0x…` addresses are build 4305's.
+
+### NH-3.1 `AB 02`: what CSP does, and rustyAC
+
+**CSP.** The TCP table's handlers are registered only online (dwrite+0x155cb37: 2, 4 a notice of two
+strings, 5 the kick reason; WeatherFX adds 6, type 7 is the car swap). `AB 02` is dwrite+0xf432e0: for the
+car whose slot matches (the player's own from `ACClient`, the others' from their net car) the second byte
+sets (not 0) or clears **bit 0** of the car's label flags. Nothing else clears it: not a disconnect, not a
+new driver. A slot without a car is passed over.
+
+The flags have four detours as readers, all through dwrite+0xb2b130: it takes every car that is connected
+(`carNode->isActive`, what `CarAvatar::isConnected` 0x1400d8b40 returns) and has any flag set, sets `isActive`
+to 0, lets the game's function run, and puts it back to 1. So inside these four, and nowhere else, the car
+counts as **not connected**:
+
+| Detour | Game function | What the player sees |
+|---|---|---|
+| dwrite+0x5aca40 | `DriverNameDisplayer::renderHUD` | no name tag |
+| dwrite+0x69bf10 | `TrackMap::render` | no dot on the track map |
+| dwrite+0x54f480 | `ProximityIndicator::renderHUD` | no red arrow for a car within 10 m |
+| dwrite+0x5062a0 | `OverlayLeaderboard::renderHUD` | no place on the bottom strip |
+
+The last two go beyond the server's description (§3). The **car itself stays drawn, heard and solid**, and
+the leaderboard, the "Realtime" app, `connectedCarsCount` and everything else count it as before. That
+answers "the exact meaning of CarVisibility on CSP's side" (§"Not done").
+
+**rustyAC** (`--csp`): `rustyac_net::csp::CarLooks` keeps the slots, `CarView::labels_hidden` carries it, and the
+same four widgets read `connected` and not hidden. Other writers of the flags, not ported because no
+message here sets them: bit 1 `[EXTRA_TWEAKS] SHOW_DISCONNECTED`, bit 2 Lua's, and for bit 0 race.ini
+`[CAR_n] _EXT_HIDE_LABELS` and the welcome's `[SPECIAL_CARS] HIDE_LABELS` (a list of slots). Other readers, CSP's
+own: `ac.StateCar.isHidingLabels` (NH-6), the replay stream `hideLabelsFlags`, a priority list
+(dwrite+0x1113e60) and three CSP apps (dwrite+0x969f38, +0x99e3e1, +0x9a0041, not identified).
+
+### NH-3.2 Type 15000, the colour
+
+**CSP reads it** in dwrite+0xf3fdea, on the main thread (a message from another thread is queued to it):
+
+* exactly 4 bytes, else it logs "Size for type 15000 does not match" and reads nothing;
+* the sender becomes a car number: 255 (the server) is -1, the player's own slot **and a slot without a car**
+  are 0. Both 0 and -1 are passed over, so no server colours the player's car this way;
+* four zero bytes: the skin's own paint again (red = -1). Anything else: R, G, B, each × 0.003921569
+  (`0x3b808081`). **The alpha isn't used** (it only tells black from "no colour");
+* the colour goes into **channel 0** of 32 (MAIN). Type 15007 sets the other channels; AssettoServer doesn't
+  send it. Equal R, G, B: nothing happens.
+
+**When:** AssettoServer sends it each time the viewer is shown another AI state in the slot, or the same one
+respawned (`EntryCar.cs:271-285`), so a slot's colour changes together with its jump.
+
+**`AiEnableColorChanges` is not a config key.** It is bit `0x10` of the slot's driver options, packed behind the
+**skin**: `SKIN=00_classic_red/ABAH` (base64 of `00 10 07`: version 0, the options, options ^ 0x17).
+**rustyAC refused to join such a server** ("that is no folder's name"). CSP cuts the skin at its first `/`, online
+only (dwrite+0x110dc50), and reads the options (dwrite+0xf37240). With `--csp`, rustyAC now cuts it too
+(`csp::split_skin`); the eight option bits are not read.
+
+**What CSP paints** (decoded; **not ported**, see "Resume here"):
+
+1. The first colour a car ever gets makes CSP walk the car's nodes below the body node (dwrite+0xb2ff40: each
+   child first its own children, then itself if it is a mesh). Every material with a `txDetail` texture has
+   that texture's **file name** (after the last `:`, `\` or `/`) tested against the seven filters of
+   `extension/config/data_paintable.ini [CAR_PAINT_FILTERS]` in the order MAIN, SECONDARY, ROOF, RIMS, CALIPERS,
+   ROLL_CAGE, INTERIOR; the first that matches is the material's channel. Its
+   original texture is kept. The walk is done once.
+2. Each channel has one paint (dwrite+0xb22070), made from the **first** material's texture. Either side 16 or
+   less (or no texture): a 1x1 RGBA8 dynamic texture. Larger: an RGBA8 render target of the same size with
+   mips. The Miata, the 1M and most Kunos cars have 512 x 512 ones, so **the second is the usual one**
+   (`paint.txt`: the survey of the 210 installed cars).
+3. Each component becomes `min(c, 1) × 0.9 + 0.05` (a negative one 0.05; a negative red: back to the original
+   texture). The 1x1 texel is `(int)(c × 255)`, alpha 255 (dwrite+0xb223d0).
+4. The render target is drawn with `custom/accCarColorize_ps.fxo` (in the DLL's first zip under a hashed name;
+   `__packed_data.ini [FILES]` of that zip maps the names) and a full-screen triangle, the colour in `cb10`,
+   the original in `t0`, then `GenerateMips`. The shader keeps the original's pattern: it compares each texel's
+   luma with that of the smallest mip (LOD 20), darkens the colour where the texel is darker, and lightens
+   it towards white where it is brighter. Sampler `s5` not settled.
+5. Each material of the channel gets the painted texture (or its original back), the car's skin counter goes
+   up, and Lua gets `customCarColor` (NH-6).
+
+**rustyAC** (`--csp`): reads the message and keeps the colour (`CarLooks::paint`, equal to CSP's), with
+`paint_tone` and `paint_texel` ready. **It isn't painted yet**: the console line says so.
+
+### NH-3.3 `AS_CollisionUpdate`: waits for NH-6
+
+CSP has **no native handling**. The dispatcher (dwrite+0x5640c0) puts a type 60000 message into a queue by its
+`u32` key, for the script that made an `ac.OnlineEvent` with that key. `assettoserver.lua` is what applies it
+(`physics.disableCarCollisions(sender.index, not enabled, true)`). Since C6 the Lua host runs **car physics** scripts;
+the online-script kind, `ac.OnlineEvent` and that native are NH-6's. A native stop-gap would be a guess at the
+native's rules, so there is none: rustyAC reads the event, says it in the console and changes nothing.
+It matters little for traffic: **no AI slot ever gets one**. The server sends it only for a *player's* slot, on
+an admin's `/noclip` (minimum CSP 3424) or for 10 s around a car reset (`EnableCarReset`).
+
+**The event key. Correction to §2:** it isn't the XXH3-64 CSP uses elsewhere but **XXH3 as it was in xxHash
+0.7.0** (dwrite+0x1647cd0: additive folds, a 29-bit avalanche, the key as 48 `u32`). Ported from CSP's function as
+`csp::event_hash` / `event_key`. `AS_LuaReady` `0x46A6F13C` and `AS_ApiKey` `0x27612FAB` (the two keys of NH-2.1's
+capture, whose rule was `[interp]` there) come out exactly; `AS_CollisionUpdate` is `0x6386E4DD`.
+
+### NH-3.4 Proofs
+
+`csp_oracle … --net-cars` (about 10 s): CSP's own functions in process on made-up cars, against
+`rustyac_net::csp`, 2,000 random messages:
+
+| Check | Cases | Result |
+|---|---|---|
+| event hash, every length 0..3000 (dwrite+0x1647cd0) | 3,001 | IDENTICAL |
+| `AB 02` (dwrite+0xf432e0): all six cars' flag after each message | 5,916 | IDENTICAL |
+| what `isConnected` gives inside each of the four detours, and after it | 4 × 986 | IDENTICAL |
+| type 15000 (dwrite+0xf3f020): sizes 3..5, unknown / own / server's sender, zero and black | 6,084 | IDENTICAL |
+| the painted texel (dwrite+0xb223d0), every byte value | 1,000 | IDENTICAL |
+
+Broken on purpose (four one-line changes: the clearing, the scale, the tone, the hash), all eight lines say
+DIFFERENT. That the four widgets read `isActive` as "connected" is the gui area's proof.
+
+**The wire** (`kit.sh kit 100`: the server with the colour option on the four traffic slots, rustyAC `--csp`
+headless, 100 s): the relay's TCP bytes split by `cmp.py` against rustyAC's console lines: 41 frames, 5 `AB 02` and
+36 colours, **IDENTICAL**. No `AS_CollisionUpdate` (it needs an admin's chat line).
+
+### NH-3.5 How to rerun
+
+* `csp_oracle.exe re/csp/fakeac <new run folder> re/scratch/taskC1/cfgC --net-cars`
+* `sh re/scratch/taskNH3/kit.sh <label> <seconds>` with a fresh `bin/rustyac.exe` (full path: `re` is a junction), then
+  `python -I cmp.py cap_<label> join/<label>.log`. `srv.sh` alone is the server for real AC; it writes `cap/`.
+* `shader.py`, `dis.py`: the DLL's first zip and its shaders' listing (to the screen only).
+
+### NH-3.6 For NH-4 / NH-6 / NH-8
+
+* **NH-6:** `AS_CollisionUpdate` with the other events (`csp::event_key` is the key), `ac.StateCar.isHidingLabels` (any flag
+  but bit 1) and `customCarColor`. The options byte behind a skin.
+* **NH-4 / NH-8:** nothing new. `AB 01` is still only logged; the ticket field untouched.
+* **Other CSP modes of the same paint:** type 15007 (more channels), the chat app's own colour picker.
+
 ## Resume here
 
-**NH-5 is done** (parts 1-3 and the resume items, §NH-5.1-5.4, committed on `web`). Nothing to resume. For
-later: `SMOOTH` (§NH-5.5), `brake` / `clutch` of a custom format (§NH-5.3), and the non-finite guard
-(§NH-5.1).
+**NH-3 is done except the paint and Super's capture.** Done and proven: `AB 02` (§NH-3.1), the colour message
+read and kept (§NH-3.2), the event key (§NH-3.3), the skin suffix. Left, in this order:
+
+1. **Super's capture** (steps in the NH-3 reply; `re/scratch/taskNH3/srv.sh` fills `cap/`): real CSP with the
+   colour frames (screenshots beside them), no tags / dots for the traffic, and one `AS_CollisionUpdate`
+   from `/noclip`.
+2. **The paint pass** (§NH-3.2 "What CSP paints", about 0.7 session): `CarLooks::paint` through `CarView` to the car's
+   materials; the two paints (1x1, and the shader read from the player's own `dwrite.dll` at run time, as YEBIS is
+   from `acs.exe`); `data_paintable.ini` and CSP's filter words (dwrite+0x14abcd0: exact, `?` anything, `` ` ``
+   / `<` patterns, `{…}` expressions: the matcher not read yet); sampler `s5`; D3D11 and kgl's wgpu backend. Proof: the
+   pass against CSP's in process with a real device if its state block can be set up, else the screenshots.
+
+NH-5 and the parts before it: nothing to resume. For later: `SMOOTH` (§NH-5.5), `brake` / `clutch` of a custom
+format (§NH-5.3), and the non-finite guard (§NH-5.1).
