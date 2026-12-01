@@ -1785,9 +1785,8 @@ unsafe fn compound_compare(game: &[u8], compounds: &[rustyac_physics::csp::tyre_
         }
     }
     let thermal = compounds.iter().map(|c| c.thermal.len()).sum::<usize>();
-    let unported: Vec<&str> = compounds.iter().flat_map(|c| &c.thermal).filter_map(|t| t.unported).collect();
-    println!("tyre_compound: CSP {count} entries, port {}, {equal} of {bytes} entry bytes equal, {elements} vector bytes, {thermal} thermal objects{}, {} maps, differ {}", compounds.len(),
-        if unported.is_empty() { String::new() } else { format!(" (unported: {})", unported.join(", ")) }, compounds.iter().map(|c| c.maps.len()).sum::<usize>(), if bad.is_empty() { "none".into() } else { bad.join(" ") });
+    println!("tyre_compound: CSP {count} entries, port {}, {equal} of {bytes} entry bytes equal, {elements} vector bytes, {thermal} thermal objects, {} maps, differ {}", compounds.len(),
+        compounds.iter().map(|c| c.maps.len()).sum::<usize>(), if bad.is_empty() { "none".into() } else { bad.join(" ") });
 }
 
 /// One entry's four THERMAL_MODEL objects (+0x8e6fb0, pointers at +0xe8) against the port's: the
@@ -1815,6 +1814,12 @@ unsafe fn thermal_compare(slots: &[u8], port: &[rustyac_physics::csp::tyre_therm
         for (at, n) in [(0, 8), (40, 16), (64, 4), (173, 3), (206, 2), (228, 12), (324, 4), (352, 8), (384, 16), (433, 3), (500, 4), (600, 8), (800, 8), (860, 4)] {
             masked[at..at + n].fill(true);
         }
+        // DEBUG (+0x1b0): +0x8e5200's 33 graphs in the hash map at +352 (its node pointers, count,
+        // bucket mask): CSP's debug drawing, registered by name only (docs/platform_differences.md)
+        if game[432] != 0 {
+            masked[360..376].fill(true);
+            masked[400..424].fill(true);
+        }
         for (slot, want) in &t.vectors {
             masked[*slot..slot + 24].fill(true);
             let got = span(ptr(game, *slot), ptr(game, slot + 8) - ptr(game, *slot));
@@ -1837,7 +1842,7 @@ unsafe fn thermal_compare(slots: &[u8], port: &[rustyac_physics::csp::tyre_therm
             let word = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
             bad.push(format!("#{k} thermal {w} words {}", words.iter().take(12).map(|&i| format!("{i}:{:#x}/{:#x}", word(game, i), word(&t.bytes, i))).collect::<Vec<_>>().join(",")));
         }
-        if let Err(e) = holder_compare(ptr(game, 800), t.map.as_ref().map(Some), elements) {
+        if let Err(e) = holder_compare(ptr(game, 800), t.map.as_ref().map(|m| m.as_ref()), elements) {
             bad.push(format!("#{k} thermal {w} map {e}"));
         }
     }

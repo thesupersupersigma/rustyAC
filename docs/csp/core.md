@@ -85,6 +85,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 7. master curve ported | USE_MASTER_CURVE (+0x8e5e10 fit, +0x8ee150 quadrature, +0x8e5720 Cholesky) and the empty PERFORMANCE_MAP; test car tc_master equal in process; VRC's resetSuspensionDamageLevel crash = oracle record 0 (`REC=1` drives) |
 | C5l Resume 6. thermal + `_MAP` ported | `csp::tyre_thermal` (+0x8e6fb0) and the six `_MAP` holders; test-car root `tools/csp_oracle/testcars.py`; equal in process on VRC alpha 2026 (28 thermal), BDC S14 and tc_thermal / tc_v3 / tc_nofk / drm_aero; ice tyres equal with `CSP_ORACLE_ICE=1`; master curve, DEBUG, the IR-gravel skip not proven |
 | C5l Resume 5. +0x8c0e40 ported | `csp::tyre_compound` (+0x8c0e40) on the generated tyres.ini: entries, count +0x240 and FREQUENCY records equal in process on BDC S14 (4 entries), VRC alpha 2026 (7) and the other nine BDC cars; `CSP_ORACLE_ILLEGAL` forces isTyreLegal (dropped and all-refused compounds equal); THERMAL_MODEL per-wheel objects (+0x8e6fb0) and `_MAP` objects (+0x8bbce0) not built |
 | C5l Resume 4. extra tyres ported | `csp::tyre_gen` (+0x914710: +0x90c6c0, rain +0x9153f0, post passes); CSP's flattened tyres.ini after generation equal in process: BDC S14 516 lines 22 sections (4 compounds, rain added), VRC alpha 2026 1672 lines 35 sections; ice generators not ported (not reached) |
@@ -92,9 +93,9 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5l Resume 2 s1. key survey, dump | acd_check --keys: BDC sets only Vanilla keys (CSP keys all default), VRC alpha 2026 sets 88 (second car); CSP_ORACLE_EXT dump; LUTs already ported; extra-tyre generation is new row-1 scope; no port yet |
 | C5l Resume 1 s1. row 1 keys | csp_oracle kind `K` logs the ini names: 137 tyre keys (21 LUTs) in a second loader +0x8c0e40; rows 1-2 about 3-3.5 sessions, not 1-2; stopped before a port (rule 32, disk under 18 GB) |
 
-**Resume here:** C5l Resume 6 ported the THERMAL_MODEL objects (+0x8e6fb0) and the `_MAP` holders,
-and built the test-car root; row 1's loaders are equal in process on VRC, BDC and four test cars.
-Next: row 2. About 8-12 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+**Resume here:** C5l Resume 7 ported USE_MASTER_CURVE (+0x8e5e10) and the empty PERFORMANCE_MAP;
+row 1's loaders are equal in process on VRC, BDC and five test cars, and VRC's crash was the
+oracle's missing record. Next: row 2. About 8-11 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 Phase 2's Lua host is still open
 ([C5k](#c5k-the-cars-csp-record)).
 
@@ -2039,9 +2040,44 @@ about 3-4 sessions; the path is about 12-16.
   makes +0x911b00 run the surfaces_fx.ini loader +0x439f90, which crashes in csp_oracle (its listeners
   at dll+0x28213d8 need the game's car context); that loader is not ported (surface effects).
 - Not ported: USE_MASTER_CURVE (+0x8e5e10's fit), DEBUG graphs (+0x8e5200), a PERFORMANCE_MAP holder
-  without values.
+  without values (all three done in Resume 7).
 - VRC alpha 2026's one-step drive after the compare still crashes in `Car::resetSuspensionDamageLevel`
-  (as since Resume 4); the compare lines come first.
+  (as since Resume 4); the compare lines come first (cause found in Resume 7).
 
-**Resume here (C5l):** row 1's loaders (+0x8bc070, generation, +0x8c0e40, +0x8e6fb0, `_MAP`) are
-ported and equal in process on VRC, BDC and four test cars. Next: row 2. Sessions left: about 8-12.
+### C5l Resume 7: master curve, empty PERFORMANCE_MAP, DEBUG, the VRC crash
+
+- USE_MASTER_CURVE: the factory calls +0x8e5e10 before GLASS_TRANSITION is read. It fills +728/+752
+  with an 8-point Gauss-Legendre quadrature (+0x8ee150: frequencies expf(t), weights
+  expf(t*(2-2*0.8))*h*w over log(2pi/0.0005)..log(2pi/2e-5), normalised, 0.125 each if the sum is not
+  > 0), samples 1024 temperatures from -15 to 15 (the WLF-style shift factors MASTER_CURVE_K_A/K_B/
+  EXP/M_A/M_B around MASTER_CURVE_P, times MASTER_CURVE_GAIN unless USE_PRACTICAL_TEMP), fits 256
+  points on a log10 frequency grid by least squares with a second-difference penalty
+  (lambda = trace/256 * 1e-4, 2e-4, 4e-4) and solves with +0x8e5720 (Cholesky in double, dot products
+  in four lanes summed `(s + (l2 + l0)) + (l3 + l1)`, false if a pivot <= 1e-18), into LUT +328.
+  Then +832 holds, for p = 0.1 to 30 step 0.2 (f32 sums), the temperature -100..500 (step 1, last
+  `>=` wins) with the best sub_1808E6CD0 performance. The master path skips PERFORMANCE_MAP's
+  optimum, PERFORMANCE_CURVE and the table's +0x50 offset (goto past them); a map holder is still
+  read. `csp::tyre_thermal::{quadrature, master_fit, cholesky, master_perf}`; sub_181E2F5D0 is
+  msvcr120 log10f (proven by the equal fit).
+- PERFORMANCE_MAP without values (a key with `()` or an empty file): the holder exists with no
+  table, and +832 gets 50 points (0, 0) (the map loop evaluates nothing). `Thermal::map` is now
+  `Option<Option<Table>>`.
+- DEBUG: the only physics effect is the flag +0x1b0; +0x8e5200 registers 33 graph names in a hash
+  map at +352 for CSP's debug drawing. Not ported, listed in docs/platform_differences.md; the oracle
+  masks +360..+376 and +400..+424 when the flag is set.
+- Test car tc_master (`testcars.py`): master curve front (with an inline map and OPTIMAL_TEMP_OFFSET)
+  and rear (USE_PRACTICAL_TEMP=0, gain 1.2, K_A override, GLASS_TRANSITION -20), DEBUG=1, compound 1
+  with an empty `.2Dlut` file and `PERFORMANCE_MAP=()`. In process: 4 entries, 2416 of 2416 bytes,
+  41680 vector bytes, 16 thermal objects, differ none. tc_thermal unchanged (differ none).
+- VRC crash, oracle set-up: CSP's hook on `Car::resetSuspensionDamageLevel` (dll+0x88b500, from
+  `Car::forcePosition`) does `or [list[Car+0x3e9c] + 0x6d1], r8b` with the per-car record list
+  qword dll+0x28213f0, unchecked. csp_oracle pushes record 0 unless CSP_ORACLE_RECORD is set (the
+  game always has a record for an extended car), so the write hits 0x6d1. With `REC=1` VRC drives
+  3 steps and its compare stays equal (7 entries, 4228 bytes, 918148 vector bytes, 28 thermal).
+  csp.sh already sets the record for its runs; C5l survey runs of VRC need `REC=1`.
+- IR gravel ice branch: stays `unproven:` until Task C5m (surfaces_fx.ini loader +0x439f90 and
+  CSP's surface effects, gravel and ice, with the listeners at dll+0x28213d8) is ported.
+
+**Resume here (C5l):** row 1's loaders (+0x8bc070, generation, +0x8c0e40, +0x8e6fb0 with the master
+curve, `_MAP`) are ported and equal in process on VRC, BDC and five test cars. Next: row 2 (the
+per-step stiffness/LUT block +0x8c8ff0). Sessions left: about 8-11.

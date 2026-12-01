@@ -108,6 +108,24 @@ def thermal(t, c):
     t.set("REAR", "CAMBER_SPRING_MULT", "tc_missing.lut")
 
 
+def master(t, c):
+    """USE_MASTER_CURVE (fitted curve, gain path, a map read but unused) with DEBUG; PERFORMANCE_MAP
+    holders without values (an empty file, an empty inline table)."""
+    t.set("THERMAL_MODEL", "VERSION", "5")
+    t.set("THERMAL_MODEL", "DEBUG", "1")
+    t.set("THERMAL_FRONT", "USE_MASTER_CURVE", "1")
+    t.set("THERMAL_FRONT", "PERFORMANCE_MAP", INLINE)
+    t.set("THERMAL_FRONT", "OPTIMAL_TEMP_OFFSET", "4")
+    t.set("THERMAL_REAR", "USE_MASTER_CURVE", "1")
+    t.set("THERMAL_REAR", "USE_PRACTICAL_TEMP", "0")
+    t.set("THERMAL_REAR", "MASTER_CURVE_GAIN", "1.2")
+    t.set("THERMAL_REAR", "MASTER_CURVE_K_A", "3.5, 1.2")
+    t.set("THERMAL_REAR", "GLASS_TRANSITION", "-20")
+    (c / "data/tc_empty.2Dlut").write_text("")
+    t.set("THERMAL_FRONT_1", "PERFORMANCE_MAP", "tc_empty.2Dlut")
+    t.set("THERMAL_REAR_1", "PERFORMANCE_MAP", "()")
+
+
 def old(t, c):
     """tyres [HEADER] VERSION 3 and THERMAL_MODEL VERSION 3 (THERMAL2_* sections)."""
     t.set("HEADER", "VERSION", "3")
@@ -130,7 +148,7 @@ def own_rain(t, c):
         t.copy(f"THERMAL_{s}_1", f"THERMAL_{s}_2")
 
 
-CARS = {"tc_thermal": thermal, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain}
+CARS = {"tc_thermal": thermal, "tc_master": master, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain}
 
 
 def main():
