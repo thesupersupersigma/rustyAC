@@ -85,6 +85,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 8. record default, rows 3-4 ported | csp_oracle keeps the car's record (`CSP_ORACLE_RECORD=0` off), an armed C5l compare that never ran fails (exit 3); `csp::tyre_frame` (row 3) and `csp::tyre_grid` with CSP's sincosf (row 4) equal every step on BDC S14 and VRC alpha 2026 600 steps, unreached branches forced |
 | C5l Resume 7. row 2 ported | `csp::tyre_rate` (+0x6a0893..+0x6a0cd7 with +0x8c8ff0/+0x8c9150): Tyre+0x14/+0x7c/+0x250/+0x560 and the smoothing state equal as bits every step, BDC and VRC 600 steps, tc_thermal/tc_master/tc_v3 300 |
 | C5l Resume 7. master curve ported | USE_MASTER_CURVE (+0x8e5e10 fit, +0x8ee150 quadrature, +0x8e5720 Cholesky) and the empty PERFORMANCE_MAP; test car tc_master equal in process; VRC's resetSuspensionDamageLevel crash = oracle record 0 (`REC=1` drives) |
 | C5l Resume 6. thermal + `_MAP` ported | `csp::tyre_thermal` (+0x8e6fb0) and the six `_MAP` holders; test-car root `tools/csp_oracle/testcars.py`; equal in process on VRC alpha 2026 (28 thermal), BDC S14 and tc_thermal / tc_v3 / tc_nofk / drm_aero; ice tyres equal with `CSP_ORACLE_ICE=1`; master curve, DEBUG, the IR-gravel skip not proven |
@@ -94,11 +95,9 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5l Resume 2 s1. key survey, dump | acd_check --keys: BDC sets only Vanilla keys (CSP keys all default), VRC alpha 2026 sets 88 (second car); CSP_ORACLE_EXT dump; LUTs already ported; extra-tyre generation is new row-1 scope; no port yet |
 | C5l Resume 1 s1. row 1 keys | csp_oracle kind `K` logs the ini names: 137 tyre keys (21 LUTs) in a second loader +0x8c0e40; rows 1-2 about 3-3.5 sessions, not 1-2; stopped before a port (rule 32, disk under 18 GB) |
 
-**Resume here:** C5l Resume 7 ported USE_MASTER_CURVE (+0x8e5e10), the empty PERFORMANCE_MAP and
-row 2 (the per-step radial rate, `csp::tyre_rate`, equal every step on BDC, VRC and three test
-cars); VRC's crash was the oracle's missing record. Next: row 3. About 7-10 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
-Phase 2's Lua host is still open
-([C5k](#c5k-the-cars-csp-record)).
+**Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
+never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
+equal every step on BDC S14 and VRC alpha 2026. Next: row 5 (the raycasts). About 6-9 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -2163,5 +2162,16 @@ about 3-4 sessions; the path is about 12-16.
   (`CSP_ORACLE_GRID_FORCE=100,300,500` grid off through the global, `CSP_ORACLE_GRID_M=1@200,0@250,1@400`):
   BDC 2400 / 0 with single ray 12, m = 0 4, half step 8, turned rows 2376, both angled sides.
 
-**Resume here (C5l):** row 1's loaders and row 2 (`csp::tyre_rate`) are ported and equal in process
-on VRC, BDC and the test cars. Next: row 3 (the hub frame +0x8ccf90). Sessions left: about 7-10.
+**Resume here (C5l):** rows 1-4 are ported and equal in process (`csp::tyre_ext`/`tyre_compound`/
+`tyre_gen`/`tyre_thermal`, `tyre_rate`, `tyre_frame`, `tyre_grid`). Next: row 5, the raycasts
+(+0x6a5c50 → +0x91aac0 → +0x922c00 → +0x18d41e0) on the list kind `Y` proves; start from C5h's ray
+compare (kinds e/y/v/s) and check whether +0x922c00's batch is the same Embree scene. Sessions
+left: about 6-9.
+
+Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
+ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
+CSP worker at dwrite.dll+0x14333b0 (null + 0x90, `AISpline::loadFast` on the stack). The oracle built
+from c7aa4e71's sources crashes the same way on the same drive, so it is the install, not Resume 8's
+code. csp was 75 / 75 on 2026-11-30 20:09, and at 07:12 on 2026-12-01 the install's extension/config-ext,
+weather, weather-controllers, lua/pp-filters and system/cfg/ppfilters lost entries (folder times only,
+no new files).
