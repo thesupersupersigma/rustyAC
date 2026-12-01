@@ -1849,7 +1849,7 @@ The record path in call order (step 1, counts for 4 wheels; "new" = not run with
 | 1 | load: extended physics object | +0x8bc070 | 0x4dcc | reads `tyres.ini`/`suspensions.ini` extension keys (grid size +0x74c.., LUTs, smoothing) | once at load (only caller +0x7ebe60) | 1-2 sessions (with 2) |
 | 2 | stiffness / LUT block | +0x8c8ff0, +0x8c9150, +0x14a2120, +0x14a3780, +0x72d200 | 0x160, 0x6d, 0xc2, 0x61, 0x12d | per-step radial stiffness Tyre+0x14 (data.k) and Tyre+0x250/+0x560/+0x7c from LUTs (front if wheel<2), smoothed; +0x72d200 runs 66× (**ported in Resume 7**: `csp::tyre_rate`, kind `T` equal every step) | every wheel, every step (new) | (with 1) |
 | 3 | hub frame, field resets | tyre step +0x6a0cd7..+0x6a1438 (+0x8ccf90 inline) | | reset timer, speed scale on four fields, hub matrix via the hub's vtable +8, zeroes Tyre+0x334.., guard on an infinite wheel speed, ray grid size (**ported in Resume 8**: `csp::tyre_frame`, kind `F` equal every step) | every wheel | 0.5 |
-| 4 | ray grid | +0x6ab050, +0x6aca80, +0x6abef0 | 0x8f, 0x168, 0x1ce | (2·n+1)·(2·m+1) rays per wheel, rotated by a step angle (vec3×mat3 800×, mat3×mat3 796×) | every wheel (new) | 1 |
+| 4 | ray grid | +0x6ab050, +0x6aca80, +0x6abef0 | 0x8f, 0x168, 0x1ce | (2·n+1)·(2·m+1) rays per wheel, rotated by a step angle (vec3×mat3 800×, mat3×mat3 796×); **done in Resume 8** (`csp::tyre_grid`, kind `Y`) | every wheel (new) | 1 |
 | 5 | raycasts ("Car #1/Tyre/Raycasts", "Post RC") | +0x6a5c50 → +0x91aac0 → +0x922c00 → +0x18d41e0 | 0x96b, 0x26, 0x2106, 0x74 | batched ray query on CSP's scene; +0x18d41e0 per ray (88×), sibling of C5h's +0x18d4260 | 7 batches per step (new) | 2 |
 | 6 | surface / ray processing | +0x6aabf0, +0x6aad30, +0x922390, +0x9229f0 | | surface lookup per hit (twice as many calls as without the record) | every wheel | (with 5) |
 | 7 | addGroundContact, CSP's own body | +0x6a7190 (+0x8cdb60, +0x8cd9f0, +0x8cae80) | 0x11f0 | contact point/normal from the ray grid | every wheel (new; without the record +0x6a70c0 forwards to acs) | 1-2 |
@@ -2137,6 +2137,31 @@ about 3-4 sessions; the path is about 12-16.
   state, not on car data a test car could set), so `CSP_ORACLE_FRAME_FORCE=100,300,500` forces
   them (infinite t+0x2fc, e+0xc0 -inf, car+0x3d10 = 1, stand-in objects at e+0x308 / e+0x310):
   BDC S14 2400 / 0 with every branch run (reset 12, guard 12, nudge 12, wheel off 9, extra 12).
+
+### C5l Resume 8: row 4, the ray grid (`csp::tyre_grid`)
+
+- Where: the tyre step from +0x6a1438 to the raycast calls +0x6a27f2 (grid) and +0x6a3ad5 (one
+  ray), then +0x6abef0 at +0x6a2833. Gates: t+0x5a8 and t+0x620 non-zero (else +0x6a39a0 /
+  +0x6a3e3d, not this row); grid when CSP's global +0x28031fc has byte 0 = 0 or byte 3 ≠ 2, and
+  n > 0 or m > 0 (row 3's sizes); else one ray from row 3's hub position down the hub's -up, 3 long.
+- Grid: centre = hub row 3 + (o+0x6b0[w], 0, o+0x690[w]) × hub 3×3 (+0x6ab050), length
+  |t+0x2fc|·t+0x50 + t+0x10, step o+0x754·0.017453294. Ray 0 straight down; then per pass (start 0,
+  sign +1; start 1, sign -1) and v in start..=m the down vector is turned about -side by
+  (sign·step)·0.5 when m = 1, (v/m)·(sign·step) otherwise (Rodrigues with +0x6aca80, CSP's own
+  sincosf +0x1de4670); per side s = ±1 and table row n-k ([[o+0x760]+24·(w/2)], f64 d0 d1 d2): origin
+  side·d0·s + dir·d1, direction turned by atanf(s·d2) about dir × side, length the smaller of
+  |(d1 + len)/cosf(a)| and the row's distance when d2 ≠ 0. 28-byte entries (origin - dir·L, dir, L).
+  o+0x20e0[w] := o+0x20f0[w], o+0x20f0[w] := 0. +0x6abef0 then sizes e+0x3d8 + 16w to the ray count,
+  filled with zeroes (count from t+0x424's ray number).
+- CSP's sincosf is not MSVCR120's: ported (`tyre_grid::sincosf`, the SSE2 / SSE4.1 sums, both equal);
+  `CSP_ORACLE_MATHS=sincosf` checks all 2^32 inputs: every difference is at |x| (+ pi/2 for the cos
+  lane) above 10000, CSP's Payne-Hanek path, not ported (`unproven:`, logged once). Grid angles stay
+  within a few radians.
+- Proof, kind `Y` (`CSP_ORACLE_BREAK=6a1495Y,6a27f2Y,6a3ad5Y,6a2838Y`, tools/csp_oracle/src/grid.rs):
+  ray count, every entry bit for bit, the o+0x20e0/+0x20f0 move and the e+0x3d8 list. 600 steps:
+  BDC S14 2400 wheel steps 0 differ (175 rays per wheel), VRC alpha 2026 2400 / 0. Forced
+  (`CSP_ORACLE_GRID_FORCE=100,300,500` grid off through the global, `CSP_ORACLE_GRID_M=1@200,0@250,1@400`):
+  BDC 2400 / 0 with single ray 12, m = 0 4, half step 8, turned rows 2376, both angled sides.
 
 **Resume here (C5l):** row 1's loaders and row 2 (`csp::tyre_rate`) are ported and equal in process
 on VRC, BDC and the test cars. Next: row 3 (the hub frame +0x8ccf90). Sessions left: about 7-10.

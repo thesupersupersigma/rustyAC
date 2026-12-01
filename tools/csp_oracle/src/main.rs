@@ -36,6 +36,7 @@ mod island;
 mod joints;
 mod hit;
 mod frame;
+mod grid;
 mod rate;
 mod inipp;
 use self::inipp as inipp_csp;
@@ -1000,7 +1001,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1145,6 +1146,14 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x6a_0cda => frame::start(context, dll, step),
             0x6a_0fba => frame::nudge(context),
             _ => frame::end(context, step),
+        }
+    } else if step != usize::MAX && dump == 'Y' {
+        // Task C5l row 4: the rays handed to the raycast against tyre_grid
+        let dll = DLL_BASE.load(Ordering::Relaxed);
+        match at - dll {
+            0x6a_1495 => grid::start(context, dll, step),
+            0x6a_2838 => grid::filled(context, step),
+            _ => grid::raycast(context, step),
         }
     } else if step != usize::MAX && matches!(dump, 'e' | 'y' | 'v' | 's') {
         // Task C5h: tyre rays against the port's Embree; 's' the return sites (every other letter is taken)
@@ -2582,7 +2591,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &hit::finish() + &rate::finish() + &frame::finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {
@@ -2925,6 +2934,21 @@ unsafe fn maths(dll: usize) {
     let (expf, atanf, logf) = (f(0x1db_8350), f(0x1dc_7150), f(0x1dc_9b50));
     let powf: extern "C" fn(f32, f32) -> f32 = std::mem::transmute(dll + 0x1db_47a0);
     println!("maths: MXCSR {csr:#06x}, expf(1) {} atanf(1) {} logf(2) {} powf(2, 3) {}", expf(1.0), atanf(1.0), logf(2.0), powf(2.0, 3.0));
+    // Task C5l Resume 8: CSP_ORACLE_MATHS=sincosf: only the tyre grid's sincosf (0x1de4670), sin
+    // lane against rustyac_math::sinf, cos lane against cosf ("pure" column: tyre_grid::sincosf)
+    if std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("sincosf") {
+        let lane = |x: f32, i: usize| -> f32 {
+            let mut v = std::arch::x86_64::_mm_set_ss(x);
+            std::arch::asm!("call {f}", f = in(reg) dll + 0x1de_4670, inout("xmm0") v, clobber_abi("C"));
+            let mut out = [0f32; 4];
+            std::arch::x86_64::_mm_storeu_ps(out.as_mut_ptr(), v);
+            out[i]
+        };
+        use rustyac_physics::csp::tyre_grid::sincosf;
+        one("sincosf sin", Box::new(move |x| lane(x, 0)), |x| sincosf(x).0, rustyac_math::sinf);
+        one("sincosf cos", Box::new(move |x| lane(x, 1)), |x| sincosf(x).1, rustyac_math::cosf);
+        return;
+    }
     // CSP_ORACLE_MATHS=sincos: only sinf / cosf (Task NH-5)
     let all = std::env::var("CSP_ORACLE_MATHS").as_deref() != Ok("sincos");
     if all {
