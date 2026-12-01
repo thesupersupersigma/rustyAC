@@ -557,7 +557,8 @@ impl GameGui {
         for (car, view) in input.cars.iter_mut().zip(world) {
             car.fuel = view.fuel;
             car.steer = view.steer_deg;
-            car.connected = !view.disconnected;
+            // (the name tags and the proximity arrows alone read it here)
+            car.connected = !view.disconnected && !view.labels_hidden;
             car.body_matrix = Mat44f { m: view.body };
             car.world_position = [view.body[3][0], view.body[3][1], view.body[3][2]];
             car.damage_zone_level = view.damage;
@@ -624,6 +625,7 @@ impl GameGui {
                 car.connected = true;
                 if let Some(view) = world.get(i) {
                     car.connected = !view.disconnected;
+                    car.labels_hidden = view.labels_hidden;
                     car.in_pitlane = view.lap.in_pit_lane;
                     car.compound_short_name = view.compound_short.as_str().to_string();
                 }

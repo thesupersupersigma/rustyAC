@@ -87,12 +87,17 @@ pub fn car_md5(root: &Path, model: &str) -> [u8; 16] {
 /// from the game's folder `root` (the desktop's disk, the browser's own files) and
 /// digested, and the session is made. From the handshake on the server holds a slot for
 /// this player: a failure says goodbye (`0x43`).
-pub fn finish_join(mut client: Client<BoxedTransport>, cars: Vec<CarEntry>, root: Option<&Path>) -> Result<OnlineSession, String> {
+pub fn finish_join(mut client: Client<BoxedTransport>, mut cars: Vec<CarEntry>, root: Option<&Path>) -> Result<OnlineSession, String> {
     // --csp: a `csp/<build>/../<track>` name is CSP's: the track is `<track>`, and the files
     // to hash keep the server's path for the checksum list but are read from the real folder
     let csp_track = client.csp.and_then(|_| rustyac_net::csp::split_track(&client.accepted.track).map(|t| (t.build, t.track.to_string(), client.accepted.track.clone())));
     if let Some((_, track, _)) = &csp_track {
         client.accepted.track = track.clone();
+    }
+    if client.csp.is_some() {
+        for skin in std::iter::once(&mut client.accepted.skin).chain(cars.iter_mut().map(|car| &mut car.skin)) {
+            *skin = rustyac_net::csp::split_skin(skin).to_string();
+        }
     }
     let accepted = client.accepted.clone();
     let rest = (|| -> Result<(), String> {
@@ -301,6 +306,8 @@ pub struct OnlineSession {
     pub welcome: String,
     /// `--csp`: the server's CSP settings from the welcome text (`$CSP0:`), sections merged.
     pub csp_settings: Vec<rustyac_net::csp::IniSection>,
+    /// `--csp`: the cars' hidden labels and paint colours.
+    pub looks: rustyac_net::csp::CarLooks,
     pub disconnect: Option<String>,
     /// The cars that become remote cars when the world is built (then empty).
     pub remote_entries: Vec<CarEntry>,
@@ -439,7 +446,7 @@ impl OnlineSession {
         // Sim::getCar order: the player's car, then the others
         let player = |car: &CarEntry| rustyac_physics::race::output::Player { name: car.driver_name.clone(), car: car.model.clone(), skin: car.skin.clone() };
         let players = cars.iter().filter(|car| car.session_id == me).map(player).chain(remote_entries.iter().map(player)).collect();
-        OnlineSession { net: NetSession::new(client), remote: Vec::new(), roster, chat: VecDeque::new(), console: Vec::new(), pending: Vec::new(), welcome: String::new(), csp_settings: Vec::new(), disconnect: None, remote_entries, damage_sent: [0.0; 5], damage_sent_at: 0.0, jump_starts_sent: 0, compound_sent: None, last_start_line: String::new(), session, standings: Vec::new(), results: None, now: 0.0, pit: None, pit_failed: false, gui_events: Vec::new(), result_screen_on: false, send_to_pits_timer: 5.0, ignore_result_teleport: ignore_result_teleport(crate::sim::ac_root()), laps: rustyac_net::laps::SessionLaps::default(), json: None, compounds: Vec::new(), players, local_lap_count: 0, local_best_lap: 0 }
+        OnlineSession { net: NetSession::new(client), remote: Vec::new(), roster, chat: VecDeque::new(), console: Vec::new(), pending: Vec::new(), welcome: String::new(), csp_settings: Vec::new(), looks: Default::default(), disconnect: None, remote_entries, damage_sent: [0.0; 5], damage_sent_at: 0.0, jump_starts_sent: 0, compound_sent: None, last_start_line: String::new(), session, standings: Vec::new(), results: None, now: 0.0, pit: None, pit_failed: false, gui_events: Vec::new(), result_screen_on: false, send_to_pits_timer: 5.0, ignore_result_teleport: ignore_result_teleport(crate::sim::ac_root()), laps: rustyac_net::laps::SessionLaps::default(), json: None, compounds: Vec::new(), players, local_lap_count: 0, local_best_lap: 0 }
     }
 
     /// The cars the game makes remote cars of: every slot but the player's and the
@@ -836,6 +843,7 @@ impl OnlineSession {
                     }
                 }
                 Event::Csp(line) => self.console.push(line.clone()),
+                Event::CspCar(message) => self.looks.apply(message, self.net.client.session_id),
                 Event::Associated => self.console.push("online: the server answers on UDP, car updates flow".to_string()),
                 Event::ServerSilent => self.message("Connection Issue".to_string(), "The server seems to be unavailable.".to_string(), 0),
                 Event::ConnectionLost(message) => self.say(format!("Connection lost: {message}")),

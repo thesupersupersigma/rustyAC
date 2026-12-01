@@ -297,7 +297,7 @@ impl OverlayLeaderboard {
         if !(self.timer >= -self.max_timer) {
             self.timer = self.max_timer;
         }
-        let entries: Vec<RaceEntry> = gui.sim.race.leaderboard.iter().filter(|e| gui.sim.race.cars.get(e.car).is_some_and(|car| car.connected)).copied().collect();
+        let entries: Vec<RaceEntry> = gui.sim.race.leaderboard.iter().filter(|e| gui.sim.race.cars.get(e.car).is_some_and(|car| car.connected && !car.labels_hidden)).copied().collect();
         if entries.is_empty() {
             // (the game reads the first entry whether it is there or not)
             return;

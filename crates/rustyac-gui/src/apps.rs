@@ -253,6 +253,8 @@ pub struct AppCar {
     pub ideal_pressure: [i32; 4],
     /// `CarAvatar::isConnected`
     pub connected: bool,
+    /// CSP: the track map takes the car as not connected
+    pub labels_hidden: bool,
     /// `CarAvatar::pitPosition`'s place (M41, M42, M43): `isInPit` measures from it
     pub pit_position: [f32; 3],
     /// `CarAvatar::getAILapsToComplete` (none: -1, the car has no physics), `isRequestingPitStop`

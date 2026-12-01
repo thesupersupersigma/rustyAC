@@ -46,6 +46,9 @@ pub enum Event {
     ConnectionLost(String),
     /// `--csp`: a CSP message (`0xAB`) that arrived or was answered, as a log line.
     Csp(String),
+    /// `--csp`: what CSP does to one car ([`CspMessage::Visibility`](crate::csp::CspMessage),
+    /// `CarColor`).
+    CspCar(crate::csp::CspMessage),
 }
 
 /// How the join ended when it did not work.
@@ -522,16 +525,22 @@ impl<T: Transport> Client<T> {
     }
 
     /// `--csp`: a CSP message of the reliable channel. The handshake is answered; the rest
-    /// is logged for the tasks that read it (NH-3: visibility, client messages).
+    /// is logged, and what the session applies to a car handed on.
     fn on_csp(&mut self, message: &[u8]) {
         use crate::csp::CspMessage;
-        let line = match crate::csp::decode_tcp(message) {
+        let decoded = crate::csp::decode_tcp(message);
+        if matches!(decoded, CspMessage::Visibility { .. } | CspMessage::CarColor { .. }) {
+            self.events.push(Event::CspCar(decoded.clone()));
+        }
+        let line = match decoded {
             CspMessage::HandshakeIn { min_version, weatherfx } => {
                 let reply = crate::csp::handshake_out(self.csp.unwrap_or(0));
                 self.send(&reply);
                 format!("csp: the server's CSP handshake (minimum build {min_version}, WeatherFX {}), answered as CSP {}", if weatherfx { "required" } else { "optional" }, crate::csp::BUILD)
             }
-            CspMessage::Visibility { slot, hidden } => format!("csp: slot {slot} {} (not applied yet)", if hidden { "hidden" } else { "visible" }),
+            CspMessage::Visibility { slot, hidden } => format!("csp: slot {slot}: labels {}", if hidden { "hidden" } else { "shown" }),
+            CspMessage::CarColor { from, rgba } => format!("csp: slot {from}: paint colour {rgba:?} (not painted yet)"),
+            CspMessage::CollisionUpdate { slot, enabled } => format!("csp: slot {slot}: collisions {} (the server's script applies it: not run yet)", if enabled { "on" } else { "off" }),
             CspMessage::KickReason(reason) => format!("csp: kick reason: {reason}"),
             CspMessage::ClientMessage { from, kind, size } => format!("csp: client message type {kind} from {from} ({size} bytes) not read yet, skipped"),
             CspMessage::Other { sub, size } => format!("csp: message AB {sub:02X} ({size} bytes) not read yet, skipped"),

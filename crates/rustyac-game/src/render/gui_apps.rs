@@ -562,6 +562,7 @@ impl GameApps {
                     compound_short_name: view.compound_short.as_str().to_string(),
                     ideal_pressure: if i == 0 { view.render.ideal_pressure } else { [0; 4] },
                     connected: !view.disconnected,
+                    labels_hidden: view.labels_hidden,
                     pit_position: view.pit_position,
                     // (Car::aiLapsToComplete: -1 unless an AI driver took the car with a lap count;
                     // rustyAC's AI drivers race without one)

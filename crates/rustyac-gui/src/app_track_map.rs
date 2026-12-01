@@ -426,7 +426,7 @@ impl TrackMap {
         let mut others = Vec::new();
         let link = gui.apps.clone();
         for c in link.cars.iter().skip(1) {
-            if c.connected {
+            if c.connected && !c.labels_hidden {
                 let m = c.body_matrix.m;
                 let o = self.tmc.world_to_map([m[3][0], m[3][1], m[3][2]]);
                 let x = ((((o[0] / self.original_width) - inf_x) / (sup_x - inf_x)) * 2.0) * self.zw - self.zw;
