@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Self-check of vanished.sh: made-up runs, what each must print and leave in the area's list.
+here=$(cd "$(dirname "$0")" && pwd)
+d=$here/../../target/vanished_test
+n='
+'
+bad=0
+# every check starts with another area's list and cases.log of an earlier run
+fresh_dir() {
+    rm -rf "$d"; mkdir -p "$d/cases/full" "$d/physics"
+    printf 'gui old | went on purpose\n' > "$d/retired.txt"
+    printf 'p1\np2\n' > "$d/cases/full/physics.txt"; echo 'IDENTICAL p1' > "$d/physics/cases.log"
+}
+# check <what> <area> <list before> <this run's log> <expected output> <expected list after>
+check() {
+    fresh_dir; mkdir -p "$d/$2"
+    [ -z "$3" ] || printf '%s\n' "$3" > "$d/cases/full/$2.txt"
+    printf '%s' "${4:+$4$n}" > "$d/$2/cases.log"
+    got=$(PROOF_RETIRED=$d/retired.txt bash "$here/vanished.sh" "$d" full "$2")
+    if [ "$got" = "$5" ] && [ "$(cat "$d/cases/full/$2.txt")" = "$6" ]; then echo "ok    $1"
+    else echo "WRONG $1: printed [$got], want [$5]; list [$(cat "$d/cases/full/$2.txt")], want [$6]"; bad=1; fi
+}
+check "nothing vanished" gui "a${n}b" "IDENTICAL a${n}DIFFERENT b | why" "" "a${n}b"
+check "a case vanished" gui "a${n}b" "IDENTICAL a" "gui b" "a"
+check "a retired case" gui "a${n}old" "IDENTICAL a" "" "a"
+check "the first run" gui "" "IDENTICAL a" "" "a"
+check "an area that did not run" gui "a${n}b" "" "" "a${n}b"
+check "run again alone" gui "a${n}b" "IDENTICAL a${n}IDENTICAL b (run again alone)" "" "a${n}b"
+check "run again alone in the last run" gui "a${n}b (run again alone)" "IDENTICAL a${n}IDENTICAL b | x (run again alone)" "" "a${n}b"
+check "spaces and brackets stay" browser "Full mode at 50 %${n}t (x)" "IDENTICAL Full mode at 50 % | ok 1${n}SKIPPED t (x) | no" "" "Full mode at 50 %${n}t (x)"
+GUI_ONLY='a.*' check "GUI_ONLY: the rest was not asked for" gui "a1${n}a2${n}b" "IDENTICAL a1${n}IDENTICAL a2" "" "a1${n}a2${n}b"
+GUI_ONLY='a.*' check "GUI_ONLY: one that was asked for vanished" gui "a1${n}a2${n}b" "IDENTICAL a1" "gui a2" "a1${n}b"
+GUI_ONLY='a.*' check "GUI_ONLY says nothing of another area" net "a1${n}b" "IDENTICAL a1" "net b" "a1"
+FRESH_PARTS=car check "FRESH_PARTS: nothing compared, nothing forgotten" fresh "f2004/brake${n}survey x" "IDENTICAL f2004/brake" "" "f2004/brake${n}survey x"
+check "a named area" gui "a" "IDENTICAL a" "" "a"
+[ "$(cat "$d/cases/full/physics.txt")" = "p1${n}p2" ] && echo "ok    a named area leaves the other areas' lists" || { echo "WRONG a named area changed another area's list"; bad=1; }
+got=$(PROOF_RETIRED=$d/retired.txt bash "$here/vanished.sh" "$d" full gui physics)
+[ "$got" = "physics p2" ] && echo "ok    a full run compares every area" || { echo "WRONG a full run printed [$got]"; bad=1; }
+rm -rf "$d"
+exit $bad
