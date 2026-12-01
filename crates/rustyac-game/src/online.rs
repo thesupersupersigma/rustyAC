@@ -87,12 +87,17 @@ pub fn car_md5(root: &Path, model: &str) -> [u8; 16] {
 /// from the game's folder `root` (the desktop's disk, the browser's own files) and
 /// digested, and the session is made. From the handshake on the server holds a slot for
 /// this player: a failure says goodbye (`0x43`).
-pub fn finish_join(mut client: Client<BoxedTransport>, cars: Vec<CarEntry>, root: Option<&Path>) -> Result<OnlineSession, String> {
+pub fn finish_join(mut client: Client<BoxedTransport>, mut cars: Vec<CarEntry>, root: Option<&Path>) -> Result<OnlineSession, String> {
     // --csp: a `csp/<build>/../<track>` name is CSP's: the track is `<track>`, and the files
     // to hash keep the server's path for the checksum list but are read from the real folder
     let csp_track = client.csp.and_then(|_| rustyac_net::csp::split_track(&client.accepted.track).map(|t| (t.build, t.track.to_string(), client.accepted.track.clone())));
     if let Some((_, track, _)) = &csp_track {
         client.accepted.track = track.clone();
+    }
+    if client.csp.is_some() {
+        for skin in std::iter::once(&mut client.accepted.skin).chain(cars.iter_mut().map(|car| &mut car.skin)) {
+            *skin = rustyac_net::csp::split_skin(skin).to_string();
+        }
     }
     let accepted = client.accepted.clone();
     let rest = (|| -> Result<(), String> {

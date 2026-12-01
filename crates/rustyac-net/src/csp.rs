@@ -48,6 +48,13 @@ pub fn split_track(name: &str) -> Option<CspTrack<'_>> {
     (!track.is_empty()).then_some(CspTrack { build, flags, track })
 }
 
+/// A slot's skin without the driver options a server packs behind its first `/` (dwrite+0x110dc50;
+/// `00_classic_red/ABAH`: the car may change its colour).
+/// shortcut: the options are not read, until something of rustyAC's asks for one.
+pub fn split_skin(skin: &str) -> &str {
+    skin.split('/').next().unwrap_or("")
+}
+
 /// A track's `data/surfaces.ini` as a CSP client hashes it: the first `SURFACE_0` reads
 /// `CSPFACE_0` (so Kunos' AC finds no surfaces). Not at the file's very first byte
 /// (AssettoServer's rule, which CSP has to meet).
@@ -365,6 +372,8 @@ mod tests {
         assert_eq!(split_track("spa"), None);
         assert_eq!(split_track("csp/x/../spa"), None);
         assert_eq!(split_track("csp/2651/../"), None);
+        assert_eq!(split_skin("00_classic_red/ABAH"), "00_classic_red");
+        assert_eq!(split_skin("red"), "red");
     }
 
     #[test]
