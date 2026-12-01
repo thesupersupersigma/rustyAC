@@ -94,15 +94,18 @@ if [ -d "$ac/content/tracks/montreal" ]; then
         verdict "Full mode's fallback banner (montreal)" IDENTICAL "$r" || verdict "Full mode's fallback banner (montreal)" DIFFERENT "$r"
 else skip "Full mode's fallback banner (montreal)" "the montreal mod is not installed"; fi
 # the render scale (Task W3): Full mode at 50 % from the start, and 100 % turned to 50 % mid-drive;
-# each screenshot one whole picture (scale_check.py: no black quarter, no app bar off the edge)
+# each screenshot one whole picture (scale_check.py: no black quarter, no app bar off the edge) and no
+# app bar off the edge in 20 frames (scale_page.js). On the track: in the pit box AC's own red markers
+# round it are at the top of the picture, longer the slower the PC (Task K1)
 scale_case() {
-    node web/check.mjs --url "http://127.0.0.1:8139/?testfolder=/ac-test/&go=1&car=ks_ferrari_f2004&track=ks_red_bull_ring&spawn=pit&autodrive=1&backend=full&graphics=high,SCALE=$2" \
-        --seconds 8 $3 --screenshot "$out/scale_$2.png" --profile "$out/chrome_profile_scale" --port 9342 --timeout 900 --flags "--enable-features=Vulkan" > "$out/scale_$2.json" 2>&1
+    node web/check.mjs --url "http://127.0.0.1:8139/?testfolder=/ac-test/&go=1&car=ks_ferrari_f2004&track=ks_red_bull_ring&spawn=hotlap&autodrive=1&backend=full&graphics=high,SCALE=$2" \
+        --seconds 8 --script tools/proofs/scale_page.js --screenshot "$out/scale_$2.png" --profile "$out/chrome_profile_scale" --port 9342 --timeout 900 --flags "--enable-features=Vulkan" > "$out/scale_$2.json" 2>&1
     r=$(python tools/proofs/scale_check.py "$out/scale_$2.png" 2>&1 | tr -d '\r')
-    case $r in ok*) verdict "$1" IDENTICAL "$r" ;; *) verdict "$1" DIFFERENT "$r" ;; esac
+    s=$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(r.script??r.error??null))' "$out/scale_$2.json" 2>&1 | tail -n 1)
+    case "$r $s" in ok*'"after":"50","canvas":[1280,720],"frames":20,"bad":0}') verdict "$1" IDENTICAL "$r $s" ;; *) verdict "$1" DIFFERENT "$r $s" ;; esac
 }
 scale_case "Full mode at render scale 50 %" 50
-scale_case "Full mode's render scale 100 % to 50 % mid-drive" 100 "--script tools/proofs/scale_page.js"
+scale_case "Full mode's render scale 100 % to 50 % mid-drive" 100
 # the way back to AC's launcher (Task W1): 3 drives with sound left by AC's Exit (FMOD's late mix
 # once hung the page there), then 3 reloads from the launcher and 3 from a drive
 python tools/proofs/roundtrip_flow.py "$out/roundtrip_flow.json" 3 3 ks_ferrari_f2004@spa

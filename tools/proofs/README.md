@@ -66,7 +66,9 @@ cannot run is never dropped: the area counts it as skipped with its reason, and 
 every skipped case after the table (in red when there is one) and in `target/proofs/skipped.txt`.
 A case the last run of the same mode had and this one has not is printed as vanished (red, and in
 `target/proofs/vanished.txt`; each area's list is kept in `target/proofs/cases/<mode>/`); a case
-retired on purpose goes in `tools/proofs/retired.txt` with its reason.
+retired on purpose goes in `tools/proofs/retired.txt` with its reason. Only cases the run was asked for
+count (`vanished.sh`, its self-check `vanished_test.sh`): its own areas, and of an area cut by
+`GUI_ONLY`, `RENDER_ONLY` or `SWEEP_ONLY` the matching ones; with any other cut nothing is compared.
 
 What a run needs: this repository, the Assetto Corsa install (read only; `AC_ROOT` if it is not the
 Steam default), the ignored `oracle/` folder (the saved game recordings of Tasks 9 to 34) and the
@@ -79,7 +81,7 @@ are fine: Task P1's full runs).
 | Area | Script | What is compared | Inputs |
 |---|---|---|---|
 | physics | `physics.sh` | the saved one-car recordings (`chassis_compare run --dir oracle/car*`) and several-car recordings (`car_oracle multi-check` at 0, 1, 8 threads) | `oracle/` |
-| fresh | `fresh.sh` | the game's recordings (kept, or made when their key is new) against the port: the F2004's scenarios, conditions, 4WD, KERS/ERS, suspensions, contacts, the road under the wheels on every track, the referee's micro drives, race.ini, the several-car runs of `multi_fresh.txt` | AC, `re/gold/fresh/` |
+| fresh | `fresh.sh` | the game's recordings (kept, or made when their key is new) against the port: the F2004's scenarios, conditions, 4WD, KERS/ERS, suspensions, contacts, the road under the wheels on every track, the referee's micro drives, the automatic clutch aid online and after Ctrl+C, race.ini, the several-car runs of `multi_fresh.txt` | AC, `re/gold/fresh/` |
 | csp | `csp.sh` | Custom Shaders Patch mode (Task C3): the game's car with CSP 0.3.2 live and without (`tools/csp_oracle`), word by word, for the 14 cars CSP makes loadable and 3 plain cars; the same cars' Car::Car against the port; which installed cars are refused with and without `--csp`; the six `*_fa_2026` layouts and their `WAV_PITCH=extended-N`; every CSP `.ini` flattened by CSP's INIpp without Lua against the port (Task C6a-2a) | AC, `re/csp/fakeac`, `cardata/` |
 | sound | `sound.sh` | the audio oracle's 18 tapes (game's FMOD calls against the port's), the DSP check, three drives end to end | `oracle/audio*`, `oracle/game` |
 | render | `render.sh` | the 107 frames and sequences of `render_list.txt` (Tasks 20 to 23), call log and pixels | `oracle/audio`, `oracle/render_tapes` |
