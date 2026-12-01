@@ -1292,6 +1292,11 @@ DIFFERENT. That the four widgets read `isActive` as "connected" is the gui area'
 headless, 100 s): the relay's TCP bytes split by `cmp.py` against rustyAC's console lines: 41 frames, 5 `AB 02` and
 36 colours, **IDENTICAL**. No `AS_CollisionUpdate` (it needs an admin's chat line).
 
+**Vanilla unchanged** (2026-11-30): `run_all.sh --quick` 271 of 271 IDENTICAL (14 areas, 1 h 29 min; 2 expected skips
+in csp), then the whole net area 96 of 96 IDENTICAL. `cargo test -p rustyac-net --lib` 30 of 30. Clippy `-D warnings`
+clean on `rustyac-net`, `rustyac-gui`, `rustyac-game`, `rustyac-web` (native) and `csp_oracle`. Wasm clippy not run: no wasm
+std on this PC.
+
 ### NH-3.5 How to rerun
 
 * `csp_oracle.exe re/csp/fakeac <new run folder> re/scratch/taskC1/cfgC --net-cars`
