@@ -2100,5 +2100,14 @@ about 3-4 sessions; the path is about 12-16.
   Branches: thermal version 0 (BDC) and >= 1 (VRC), thermal object none/some, camber map null /
   without values / table.
 
+### C5l Resume 8: the record by default, and no silent "nothing checked"
+
+- csp_oracle now keeps the car's CSP record as the game does; `CSP_ORACLE_RECORD=0` switches it
+  off (csp.sh still does for RSS 3). Survey runs no longer need `REC=1`.
+- A C5l compare armed with nothing compared fails: its line says `FAILED, armed and never ran` and
+  the oracle stops with code 3 (`never_ran(kind)` in tools/csp_oracle/src/main.rs). Proven on
+  BDC S14 600 steps, kind `T`: default run 2400 wheel steps 0 differ, exit 0; `REC=0` run FAILED,
+  exit 3. A run without `CSP_ORACLE_EXT` (no loader port to compare with) fails the same way.
+
 **Resume here (C5l):** row 1's loaders and row 2 (`csp::tyre_rate`) are ported and equal in process
 on VRC, BDC and the test cars. Next: row 3 (the hub frame +0x8ccf90). Sessions left: about 7-10.

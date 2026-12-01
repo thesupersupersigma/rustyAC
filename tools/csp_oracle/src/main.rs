@@ -976,6 +976,14 @@ thread_local!(static TAIL: Cell<[u32; 3]> = const { Cell::new([0; 3]) });
 // Task C5k: CSP_ORACLE_WATCH=rva, a hardware read/write watch on the 8 bytes at dll+rva (main
 // and physics threads), each instruction that touches them logged once ("watch" lines in breaks.txt)
 static WATCH: AtomicUsize = AtomicUsize::new(0);
+/// Task C5l Resume 8: a C5l compare was armed and never ran; the run stops with code 3
+static NEVER_RAN: AtomicBool = AtomicBool::new(false);
+/// Whether a break of `kind` is armed; a C5l compare with nothing compared calls it and fails the run
+fn never_ran(kind: char) -> bool {
+    let armed = BREAKS.lock().unwrap().iter().any(|&(_, _, k)| k == kind);
+    NEVER_RAN.fetch_or(armed, Ordering::Relaxed);
+    armed
+}
 static WATCHED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
 unsafe fn arm_breaks(dll: usize) {
@@ -2054,9 +2062,9 @@ unsafe fn finish_car(dll: usize, car: *mut u8, guid: usize) {
     if read::<u32>(context) == 1 && read::<usize>(context + 0x10) != 0 && (mode == 0 || read::<u8>(mode + 27) != 9) {
         put(context as *mut u8, 0x10, 0usize);
     }
-    // Task C5k: CSP_ORACLE_RECORD (not 0) keeps the car's CSP record (csp.sh sets it but for RSS 3, whose
-    // record holds the car on its Lua car script); without it the oracle's CSP runs the car as one without
-    let record = if std::env::var("CSP_ORACLE_RECORD").is_ok_and(|v| v != "0") { read::<usize>(context + 0xe0) } else { 0 };
+    // Task C5l Resume 8: the car's CSP record, as the game (C5k: csp.sh switches it off for RSS 3, whose
+    // record holds the car on its Lua car script); CSP_ORACLE_RECORD=0 runs the car as one without
+    let record = if std::env::var("CSP_ORACLE_RECORD").is_ok_and(|v| v == "0") { 0 } else { read::<usize>(context + 0xe0) };
     let alloc: extern "C" fn(usize) -> *mut usize = std::mem::transmute(dll + 0x2b_ace0);
     if read::<usize>(avatar as usize + 0xf80) == 0 {
         // shortcut: a zeroed RaceEngineer stand-in whose +8 is the Car, all the air hook's ground
@@ -3261,6 +3269,9 @@ fn main() {
                 say(&format!("CSP's job pools idle after {} ms", since.elapsed().as_millis()));
                 physics.run(|| drive(&acs, engine, &cars, tape, steps, still, Some(dll), air_spec.as_deref(), drive_track));
                 checkpoint("drive", &before, &functions);
+            }
+            if NEVER_RAN.load(Ordering::Relaxed) {
+                stop(3, "a C5l compare was armed and never ran");
             }
             stop(0, "end of the run");
         }

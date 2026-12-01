@@ -87,7 +87,12 @@ pub unsafe fn end(context: usize, step: usize) {
 pub fn finish() -> String {
     let t = TALLY.lock().unwrap();
     if t.checks == 0 {
-        return String::new();
+        return if crate::never_ran('T') {
+            "tyre_rate (+0x6a0893..+0x6a0cd7): FAILED, armed and never ran (CSP_ORACLE_RECORD=0, a car without a record, or no CSP_ORACLE_LOADER=use)
+".to_string()
+        } else {
+            String::new()
+        };
     }
     let mut s = format!("tyre_rate (+0x6a0893..+0x6a0cd7): {} wheel steps over {} steps, {} differ from the port's tyre_rate\n", t.checks, t.steps, t.wrong);
     t.lines.iter().for_each(|l| s.push_str(&format!("{l}\n")));
