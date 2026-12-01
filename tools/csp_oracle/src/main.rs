@@ -35,6 +35,7 @@ mod collision;
 mod island;
 mod joints;
 mod hit;
+mod frame;
 mod rate;
 mod inipp;
 use self::inipp as inipp_csp;
@@ -999,7 +1000,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1136,6 +1137,14 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             rate::start(context);
         } else {
             rate::end(context, step);
+        }
+    } else if step != usize::MAX && dump == 'F' {
+        // Task C5l row 3: the block after it (reset timer, hub frame, grid size) against tyre_frame
+        let dll = DLL_BASE.load(Ordering::Relaxed);
+        match at - dll {
+            0x6a_0cda => frame::start(context, dll, step),
+            0x6a_0fba => frame::nudge(context),
+            _ => frame::end(context, step),
         }
     } else if step != usize::MAX && matches!(dump, 'e' | 'y' | 'v' | 's') {
         // Task C5h: tyre rays against the port's Embree; 's' the return sites (every other letter is taken)
@@ -2573,7 +2582,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &hit::finish() + &rate::finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &hit::finish() + &rate::finish() + &frame::finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {

@@ -1848,7 +1848,7 @@ The record path in call order (step 1, counts for 4 wheels; "new" = not run with
 |---|---|---|---|---|---|---|
 | 1 | load: extended physics object | +0x8bc070 | 0x4dcc | reads `tyres.ini`/`suspensions.ini` extension keys (grid size +0x74c.., LUTs, smoothing) | once at load (only caller +0x7ebe60) | 1-2 sessions (with 2) |
 | 2 | stiffness / LUT block | +0x8c8ff0, +0x8c9150, +0x14a2120, +0x14a3780, +0x72d200 | 0x160, 0x6d, 0xc2, 0x61, 0x12d | per-step radial stiffness Tyre+0x14 (data.k) and Tyre+0x250/+0x560/+0x7c from LUTs (front if wheel<2), smoothed; +0x72d200 runs 66× (**ported in Resume 7**: `csp::tyre_rate`, kind `T` equal every step) | every wheel, every step (new) | (with 1) |
-| 3 | hub frame, field resets | +0x8ccf90 (in code; not a break hit) | | hub matrix via the hub's vtable +8, zeroes Tyre+0x334.., NaN guard on angular speed | every wheel | 0.5 |
+| 3 | hub frame, field resets | tyre step +0x6a0cd7..+0x6a1438 (+0x8ccf90 inline) | | reset timer, speed scale on four fields, hub matrix via the hub's vtable +8, zeroes Tyre+0x334.., guard on an infinite wheel speed, ray grid size (**ported in Resume 8**: `csp::tyre_frame`, kind `F` equal every step) | every wheel | 0.5 |
 | 4 | ray grid | +0x6ab050, +0x6aca80, +0x6abef0 | 0x8f, 0x168, 0x1ce | (2·n+1)·(2·m+1) rays per wheel, rotated by a step angle (vec3×mat3 800×, mat3×mat3 796×) | every wheel (new) | 1 |
 | 5 | raycasts ("Car #1/Tyre/Raycasts", "Post RC") | +0x6a5c50 → +0x91aac0 → +0x922c00 → +0x18d41e0 | 0x96b, 0x26, 0x2106, 0x74 | batched ray query on CSP's scene; +0x18d41e0 per ray (88×), sibling of C5h's +0x18d4260 | 7 batches per step (new) | 2 |
 | 6 | surface / ray processing | +0x6aabf0, +0x6aad30, +0x922390, +0x9229f0 | | surface lookup per hit (twice as many calls as without the record) | every wheel | (with 5) |
@@ -2108,6 +2108,35 @@ about 3-4 sessions; the path is about 12-16.
   the oracle stops with code 3 (`never_ran(kind)` in tools/csp_oracle/src/main.rs). Proven on
   BDC S14 600 steps, kind `T`: default run 2400 wheel steps 0 differ, exit 0; `REC=0` run FAILED,
   exit 3. A run without `CSP_ORACLE_EXT` (no loader port to compare with) fails the same way.
+
+### C5l Resume 8: row 3, the block after the radial rate (`csp::tyre_frame`)
+
+- Where: the tyre step +0x6a0570 from +0x6a0cd7 (row 2's end) to +0x6a1438 (the ray grid's first
+  test, `cmp [r15+0x5a8], rdx`). The survey's +0x8ccf90 is a leaf this block calls (no .pdata
+  entry), not the block; it is inline in the port. Registers: Tyre r15, extension r12 (reused
+  from +0x6a1001; the step keeps it at rbp-0x60), dt rsp+0x60, r13 the original hub when the
+  hub is swapped (t+0x5a4 & 4), else 0.
+- What, in order: the count-down e+0xc4 (else t+0x378 := 0 unless e+0xbc > limit[w] and
+  (f32)t+0x350 < e+0xc0 and e+0xc8 > level[w]); t+0x6c := t+0x678; +0x8ccf90 when [o]+0xb6:
+  t+0x67c, +0x680 scaled by 1 - 0.12·clamp(t+0x54·833.33), and when o+0x238 < 1 t+0x20 and
+  t+0x448 by a second clamp (0.7..1); `if e+0xb4: +0x2bae90` is a bare `ret`; zeroes Tyre
+  +0x2e8, +0x300 (8), +0x308, +0x310, +0x32c, +0x334, +0x410 (8); hub matrix (vtable +8) copied to
+  t+0x3a8 with its fourth row's xyz zeroed and kept at t+0x5f8; an infinite t+0x2fc logs "Should
+  Not Reach: Wheel Angular Velocity Infinite" and is zeroed; the nudge (t+0x30c 0, hub not
+  swapped, car+0x3d10 == 1) hands hub row 0 × (t0+t1+t2) to the hub's vtable +0x20; grid size
+  n = o+0x74c, m = o+0x750, m doubled below 10 m/s when o+0x754/(m+1) > 2 and not o+0x7a8, both 0
+  for wheels 1-3 when [e+0x308]+8; the load o+0x2220 (+ [e+0x310]+0x4a8 and its direction
+  +0x518, turned by +0x69ef00) and o+0x2230, both zeroed, o+0x2240 their sum; mode 2 when
+  TYRE_SHIFT_SURFACE_PROPERLY (global +0x2803214) else 0. The mode-1 call (+0x69f060, +0xf4ccb0) is
+  dead code: the mode is never 1.
+- Proof, kind `F` (`CSP_ORACLE_BREAK=6a0cdaF,6a0fbaF,6a1438F`, tools/csp_oracle/src/frame.rs; it
+  starts 3 bytes in, +0x6a0cd7 is row 2's end break): every Tyre field, object field and step
+  local above bit for bit, plus the nudge's vector. 600 steps: BDC S14 2400 wheel steps 0 differ,
+  VRC alpha 2026 2400 / 0 (VRC opens o+0x238 ≥ 1, BDC the second clamp). No car opened the reset,
+  the guard, the nudge, wheel off or the e+0x310 load (they hang on extension objects and car
+  state, not on car data a test car could set), so `CSP_ORACLE_FRAME_FORCE=100,300,500` forces
+  them (infinite t+0x2fc, e+0xc0 -inf, car+0x3d10 = 1, stand-in objects at e+0x308 / e+0x310):
+  BDC S14 2400 / 0 with every branch run (reset 12, guard 12, nudge 12, wheel off 9, extra 12).
 
 **Resume here (C5l):** row 1's loaders and row 2 (`csp::tyre_rate`) are ported and equal in process
 on VRC, BDC and the test cars. Next: row 3 (the hub frame +0x8ccf90). Sessions left: about 7-10.
