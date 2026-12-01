@@ -350,6 +350,7 @@ fn main() {
         "steer-micro" => steer_micro(&args),
         "pad-micro" => pad_micro(&args),
         "wheel-micro" => wheel_micro(&args),
+        "clutch-micro" => clutch_micro(&args),
         "start-camera-micro" => start_camera_micro(&args),
         "steam-micro" => steam_micro(&args),
         "mirror-micro" => mirror_micro(&args),
@@ -568,6 +569,25 @@ fn wheel_micro(args: &Args) -> Result<(), String> {
     let tape = unsafe { game::wheel::micro(&acs, args.seed as u32, args.steps.unwrap_or(20_000))? };
     std::fs::write(&out, &tape).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("wheel-micro seed {}: {} lines of the game into {}", args.seed, tape.lines().count(), out.display());
+    Ok(())
+}
+
+/// Task K1: `car_oracle clutch-micro [--root <dir>]` (tape: `<root>/clutch.tape`): what the game's
+/// own `DrivingAssistManager` makes of the automatic clutch, for the port's `clutch_check` example.
+fn clutch_micro(args: &Args) -> Result<(), String> {
+    let root = std::path::absolute(&args.root).map_err(|e| e.to_string())?;
+    if root.join("acs.exe").is_file() {
+        return Err(format!("{} is a game folder: the oracle writes only into a scratch folder of its own", root.display()));
+    }
+    let out = root.join("clutch.tape");
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    std::env::set_current_dir(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    acs::set_extra_overrides(game::clutch::overrides());
+    let acs = acs::Acs::load(&args.acs)?;
+    acs.silence_game_stdout();
+    let tape = unsafe { game::clutch::micro(&acs)? };
+    std::fs::write(&out, &tape).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("clutch-micro: {} lines of the game into {}", tape.lines().count(), out.display());
     Ok(())
 }
 

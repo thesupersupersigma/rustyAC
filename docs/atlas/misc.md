@@ -290,7 +290,7 @@ lap timing and the HUD text layer. Needed early only if lap validity matters for
 `DrivingAssistManager` runs once when the session is created. It reads the player's assist choices and switches the
 matching car systems on or off (ideal line, auto-blip, stability control, auto shifter, ABS, traction control, auto
 clutch) and sets the global rates (damage, fuel use, tyre wear, tyre blankets, slipstream). Online, the server's
-settings win for ABS, traction control and auto clutch. `PushToPassManager` gives each car its number of push-to-pass
+settings win for ABS, traction control and (with a wheel only) auto clutch. `PushToPassManager` gives each car its number of push-to-pass
 activations at the start of every session, scaled by grid position. The assists themselves are car physics
 (`docs/map/electronics.md`); these two classes only configure them.
 

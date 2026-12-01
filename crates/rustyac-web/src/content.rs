@@ -123,6 +123,8 @@ pub fn setup(car: &str, track: &str, layout: &str, auto_shifter: bool, spawn: &s
     SimSetup {
         car: car.to_string(),
         auto_clutch: true,
+        // (the page drives with a pad or the keyboard)
+        auto_clutch_needed: true,
         auto_shifter,
         track: track.to_string(),
         layout: layout.to_string(),

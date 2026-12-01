@@ -11,6 +11,7 @@ pub mod ai_record;
 pub mod ghost;
 pub mod telemetry;
 pub mod camera;
+pub mod clutch;
 pub mod mouse;
 pub mod multi;
 pub mod net;

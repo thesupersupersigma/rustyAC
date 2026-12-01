@@ -354,6 +354,7 @@ pub fn apply(options: &Options, setup: &mut SimSetup, input_method: &str) -> Res
     // gearbox and the blip from the file; the clutch on when the file says so or the device is
     // a pad or the keyboard (their classes force it). The command line on top.
     let device_forces_clutch = matches!(input_method, "X360" | "KEYBOARD");
+    setup.auto_clutch_needed = device_forces_clutch;
     if let Some((clutch, blip, shifter)) = shift_aids {
         setup.auto_clutch = clutch || device_forces_clutch;
         setup.auto_blip = Some(blip);

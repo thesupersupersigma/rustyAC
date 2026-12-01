@@ -7,13 +7,13 @@
 # the kept one. The unpacked copies in target/proofs/fresh/rec are deleted once compared.
 # Quick keys (tools/proofs/quick/fresh.txt): "car", "conditions <scenario>", "awd <car>",
 # "hybrid <car>", "sus <car>", "collide spa", "collide-worlds", "rays <track> <layout>",
-# "survey <car> <track> <layout>", "crash <car>", "micro <kind>/<seed>", "cameras <seed>", "modes <seed>", "drive ta|drift|drag", "ini <file>", "multi ...", "shm ...".
-#   FRESH_PARTS="car conditions awd hybrid sus collide rays survey crash micro cameras modes ini multi shm" (default: all of them)
+# "survey <car> <track> <layout>", "crash <car>", "micro <kind>/<seed>", "cameras <seed>", "modes <seed>", "drive ta|drift|drag", "clutch", "ini <file>", "multi ...", "shm ...".
+#   FRESH_PARTS="car conditions awd hybrid sus collide rays survey crash micro cameras clutch modes ini multi shm" (default: all of them)
 area=fresh
 . "$(dirname "$0")/lib.sh"
 tool car_oracle
 tool chassis_compare
-parts=${FRESH_PARTS:-"car conditions awd hybrid sus collide rays survey crash micro cameras modes ini multi shm"}
+parts=${FRESH_PARTS:-"car conditions awd hybrid sus collide rays survey crash micro cameras clutch modes ini multi shm"}
 root=$out/root     # the scratch game folder the oracles build for themselves
 rec=$out/rec
 
@@ -221,6 +221,22 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         cargo run --release --locked --quiet -p rustyac-game --example achievements_check -- "$d/achievements.tape" "$d/port" "$ac" >> "$out/achievements_$seed.txt" 2>&1
         r=$(grep -E '^(IDENTICAL|DIFFERENT)' "$out/achievements_$seed.txt" | tail -1)
         case "$r" in IDENTICAL*) verdict "achievements $seed" IDENTICAL "$r" ;; *) verdict "achievements $seed" DIFFERENT "${r:-no result}" ;; esac
+    done
+fi
+
+# Task K1: a server's "auto clutch off" and the AI driver's clutch aid after Ctrl+C, whole sessions of
+# GameSim against the game's DrivingAssistManager and its AIDriver in a drive that began without the aid
+if part clutch && keep clutch; then
+    d=$root/clutch
+    mkdir -p "$d"
+    "$CO" clutch-micro --root "$(cygpath -am "$d")" > "$out/clutch.txt" 2>&1
+    "$CO" multi --scenario ai_handover_manual --track magione --steps 10000 --threads 0,1,8 --out "$d/ai" --root "$root" >> "$out/clutch.txt" 2>&1
+    n=$(grep -cE '^ai_handover_manual threads [0-9]+: IDENTICAL' "$out/clutch.txt")
+    [ "$n" = 3 ] && ! grep -q DIFFERENT "$out/clutch.txt" && verdict "clutch ai_handover_manual" IDENTICAL || verdict "clutch ai_handover_manual" DIFFERENT "$(why "$out/clutch.txt" 'DIFFERENT|rror|panic')"
+    cargo run --release --locked --quiet -p rustyac-game --example clutch_check -- "$d/clutch.tape" "$d/ai/ai_handover_manual.mcrec" >> "$out/clutch.txt" 2>&1
+    for what in "clutch server" "clutch ai"; do
+        r=$(grep "^$what: " "$out/clutch.txt")
+        case "$r" in *IDENTICAL*) verdict "$what" IDENTICAL "$r" ;; *) verdict "$what" DIFFERENT "${r:-$(why "$out/clutch.txt" 'rror|panic')}" ;; esac
     done
 fi
 

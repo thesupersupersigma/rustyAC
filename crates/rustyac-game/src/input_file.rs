@@ -578,6 +578,9 @@ pub struct SimSetup {
     pub env: ChassisEnvironment,
     /// The "automatic clutch" driving aid.
     pub auto_clutch: bool,
+    /// `ICarControlsProvider::isAutoclutchNeeded`: the session's device is a pad or the keyboard,
+    /// for which a server that forbids the aid is not heard.
+    pub auto_clutch_needed: bool,
     /// The "automatic gearbox" driving aid.
     pub auto_shifter: bool,
     /// The "automatic throttle blip" driving aid (`assists.ini AUTO_BLIP` ->
@@ -655,6 +658,7 @@ impl Default for SimSetup {
             clock_start_ms: 60_000.0,
             env: ChassisEnvironment::default(),
             auto_clutch: true,
+            auto_clutch_needed: false,
             auto_shifter: false,
             auto_blip: None,
             session_starts_at_spawn: false,
