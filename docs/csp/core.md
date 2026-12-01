@@ -85,6 +85,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 7. row 2 ported | `csp::tyre_rate` (+0x6a0893..+0x6a0cd7 with +0x8c8ff0/+0x8c9150): Tyre+0x14/+0x7c/+0x250/+0x560 and the smoothing state equal as bits every step, BDC and VRC 600 steps, tc_thermal/tc_master/tc_v3 300 |
 | C5l Resume 7. master curve ported | USE_MASTER_CURVE (+0x8e5e10 fit, +0x8ee150 quadrature, +0x8e5720 Cholesky) and the empty PERFORMANCE_MAP; test car tc_master equal in process; VRC's resetSuspensionDamageLevel crash = oracle record 0 (`REC=1` drives) |
 | C5l Resume 6. thermal + `_MAP` ported | `csp::tyre_thermal` (+0x8e6fb0) and the six `_MAP` holders; test-car root `tools/csp_oracle/testcars.py`; equal in process on VRC alpha 2026 (28 thermal), BDC S14 and tc_thermal / tc_v3 / tc_nofk / drm_aero; ice tyres equal with `CSP_ORACLE_ICE=1`; master curve, DEBUG, the IR-gravel skip not proven |
 | C5l Resume 5. +0x8c0e40 ported | `csp::tyre_compound` (+0x8c0e40) on the generated tyres.ini: entries, count +0x240 and FREQUENCY records equal in process on BDC S14 (4 entries), VRC alpha 2026 (7) and the other nine BDC cars; `CSP_ORACLE_ILLEGAL` forces isTyreLegal (dropped and all-refused compounds equal); THERMAL_MODEL per-wheel objects (+0x8e6fb0) and `_MAP` objects (+0x8bbce0) not built |
@@ -93,9 +94,9 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5l Resume 2 s1. key survey, dump | acd_check --keys: BDC sets only Vanilla keys (CSP keys all default), VRC alpha 2026 sets 88 (second car); CSP_ORACLE_EXT dump; LUTs already ported; extra-tyre generation is new row-1 scope; no port yet |
 | C5l Resume 1 s1. row 1 keys | csp_oracle kind `K` logs the ini names: 137 tyre keys (21 LUTs) in a second loader +0x8c0e40; rows 1-2 about 3-3.5 sessions, not 1-2; stopped before a port (rule 32, disk under 18 GB) |
 
-**Resume here:** C5l Resume 7 ported USE_MASTER_CURVE (+0x8e5e10) and the empty PERFORMANCE_MAP;
-row 1's loaders are equal in process on VRC, BDC and five test cars, and VRC's crash was the
-oracle's missing record. Next: row 2. About 8-11 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+**Resume here:** C5l Resume 7 ported USE_MASTER_CURVE (+0x8e5e10), the empty PERFORMANCE_MAP and
+row 2 (the per-step radial rate, `csp::tyre_rate`, equal every step on BDC, VRC and three test
+cars); VRC's crash was the oracle's missing record. Next: row 3. About 7-10 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 Phase 2's Lua host is still open
 ([C5k](#c5k-the-cars-csp-record)).
 
@@ -1846,7 +1847,7 @@ The record path in call order (step 1, counts for 4 wheels; "new" = not run with
 | # | function | rva | size | what | reached | estimate |
 |---|---|---|---|---|---|---|
 | 1 | load: extended physics object | +0x8bc070 | 0x4dcc | reads `tyres.ini`/`suspensions.ini` extension keys (grid size +0x74c.., LUTs, smoothing) | once at load (only caller +0x7ebe60) | 1-2 sessions (with 2) |
-| 2 | stiffness / LUT block | +0x8c8ff0, +0x8c9150, +0x14a2120, +0x14a3780, +0x72d200 | 0x160, 0x6d, 0xc2, 0x61, 0x12d | per-step radial stiffness Tyre+0x14 (data.k) and Tyre+0x250/+0x560/+0x7c from LUTs (front if wheel<2), smoothed; +0x72d200 runs 66× | every wheel, every step (new) | (with 1) |
+| 2 | stiffness / LUT block | +0x8c8ff0, +0x8c9150, +0x14a2120, +0x14a3780, +0x72d200 | 0x160, 0x6d, 0xc2, 0x61, 0x12d | per-step radial stiffness Tyre+0x14 (data.k) and Tyre+0x250/+0x560/+0x7c from LUTs (front if wheel<2), smoothed; +0x72d200 runs 66× (**ported in Resume 7**: `csp::tyre_rate`, kind `T` equal every step) | every wheel, every step (new) | (with 1) |
 | 3 | hub frame, field resets | +0x8ccf90 (in code; not a break hit) | | hub matrix via the hub's vtable +8, zeroes Tyre+0x334.., NaN guard on angular speed | every wheel | 0.5 |
 | 4 | ray grid | +0x6ab050, +0x6aca80, +0x6abef0 | 0x8f, 0x168, 0x1ce | (2·n+1)·(2·m+1) rays per wheel, rotated by a step angle (vec3×mat3 800×, mat3×mat3 796×) | every wheel (new) | 1 |
 | 5 | raycasts ("Car #1/Tyre/Raycasts", "Post RC") | +0x6a5c50 → +0x91aac0 → +0x922c00 → +0x18d41e0 | 0x96b, 0x26, 0x2106, 0x74 | batched ray query on CSP's scene; +0x18d41e0 per ray (88×), sibling of C5h's +0x18d4260 | 7 batches per step (new) | 2 |
@@ -2078,6 +2079,26 @@ about 3-4 sessions; the path is about 12-16.
 - IR gravel ice branch: stays `unproven:` until Task C5m (surfaces_fx.ini loader +0x439f90 and
   CSP's surface effects, gravel and ice, with the listeners at dll+0x28213d8) is ported.
 
-**Resume here (C5l):** row 1's loaders (+0x8bc070, generation, +0x8c0e40, +0x8e6fb0 with the master
-curve, `_MAP`) are ported and equal in process on VRC, BDC and five test cars. Next: row 2 (the
-per-step stiffness/LUT block +0x8c8ff0). Sessions left: about 8-11.
+### C5l Resume 7: row 2, the per-step radial rate
+
+- The block: tyre step +0x6a0570 from +0x6a0893 to +0x6a0cd7 (Tyre in r15, car extension in r12,
+  dt at rsp+0x60), run only with the car's record (CSP_ORACLE_RECORD / `REC=1`). Compound entry =
+  object+0x20 (+0x69dde0 picks it; +0x8c9260 on a compound change resets record state, row 10).
+- Falloffs (+0x8c8ff0): FALLOFF_LEVEL / FALLOFF_SPEED LUTs (entry +0x80/+0xb0, rear +0x18) at
+  Tyre+0x4e8 (thermal VERSION >= 1) or (T+0x45c + T+0x4e8) * 0.5 (VERSION 0), written to
+  T+0x250/+0x684 and T+0x560/+0x688. T+0x7c (+0x8c9150): the +0x50 LUT at T+0x45c, mixed with the
+  wheel's THERMAL_MODEL object when there is one: (1 - th+0xd0) * T+0x45c + th+0xd0 * th+0x28.
+- Rate: base = (T+0x348 - T+0x344) * T+0x94; CAMBER_SPRING_MULT LUT at camber * 57.2958 (0x42652ee6);
+  SPRING_ANGULAR_K terms (+0x4e8, +0x4e0 by |T+0x2fc|); CAMBER_SPRING_MULT_MAP (slot +0x228: null 1.0,
+  a holder without values 0.0, else get2d at (|camber| * 0x42652ee0, object+0x5a0)); RATE LUT
+  (+0x438); in series with RIM_RATE (object+0x7ac); smoothed over RELAXATION_LENGTH_VERT (+0x110)
+  at max(|v|, 5) into T+0x14 with state object+0x640/+0x650.
+- +0x72d200 is CSP's car debug app (apps::app_car_debug_data) and writes no physics: not ported.
+- Proof, csp_oracle break kind `T` (`CSP_ORACLE_BREAK=6a0893T,6a0cd7T`, tools/csp_oracle/src/rate.rs):
+  BDC S14 600 steps 2400 wheel steps, VRC alpha 2026 600 steps 2400, tc_thermal (table camber map),
+  tc_master (now also `CAMBER_SPRING_MULT_MAP=()` rear) and tc_v3 300 steps 1200 each: 0 differ.
+  Branches: thermal version 0 (BDC) and >= 1 (VRC), thermal object none/some, camber map null /
+  without values / table.
+
+**Resume here (C5l):** row 1's loaders and row 2 (`csp::tyre_rate`) are ported and equal in process
+on VRC, BDC and the test cars. Next: row 3 (the hub frame +0x8ccf90). Sessions left: about 7-10.

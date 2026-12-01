@@ -22,6 +22,7 @@ pub mod tyre_compound;
 pub mod tyre_ext;
 pub mod tyre_gen;
 pub mod tyre_thermal;
+pub mod tyre_rate;
 #[cfg(feature = "lua")]
 pub mod inipp_lua;
 #[cfg(feature = "lua")]

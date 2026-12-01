@@ -110,7 +110,7 @@ def thermal(t, c):
 
 def master(t, c):
     """USE_MASTER_CURVE (fitted curve, gain path, a map read but unused) with DEBUG; PERFORMANCE_MAP
-    holders without values (an empty file, an empty inline table)."""
+    holders without values (an empty file, an empty inline table) and a CAMBER_SPRING_MULT_MAP one."""
     t.set("THERMAL_MODEL", "VERSION", "5")
     t.set("THERMAL_MODEL", "DEBUG", "1")
     t.set("THERMAL_FRONT", "USE_MASTER_CURVE", "1")
@@ -124,6 +124,7 @@ def master(t, c):
     (c / "data/tc_empty.2Dlut").write_text("")
     t.set("THERMAL_FRONT_1", "PERFORMANCE_MAP", "tc_empty.2Dlut")
     t.set("THERMAL_REAR_1", "PERFORMANCE_MAP", "()")
+    t.set("REAR", "CAMBER_SPRING_MULT_MAP", "()")
 
 
 def old(t, c):

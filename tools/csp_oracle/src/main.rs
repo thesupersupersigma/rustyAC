@@ -35,6 +35,7 @@ mod collision;
 mod island;
 mod joints;
 mod hit;
+mod rate;
 mod inipp;
 use self::inipp as inipp_csp;
 mod lua;
@@ -989,7 +990,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1119,6 +1120,13 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
                     *(read::<usize>(context + 0x98) as *mut usize) = script_return();
                 }
             }
+        }
+    } else if step != usize::MAX && dump == 'T' {
+        // Task C5l row 2: the tyre step's radial-rate block against the port's tyre_rate
+        if at - DLL_BASE.load(Ordering::Relaxed) == 0x6a_0893 {
+            rate::start(context);
+        } else {
+            rate::end(context, step);
         }
     } else if step != usize::MAX && matches!(dump, 'e' | 'y' | 'v' | 's') {
         // Task C5h: tyre rays against the port's Embree; 's' the return sites (every other letter is taken)
@@ -1733,6 +1741,7 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
     let shown: Vec<String> = ranges.iter().map(|(a, b)| format!("{a:#x}..{b:#x}")).collect();
     println!("tyre_ext: {} of {} bytes equal, vector lengths {}, differ {}", masked.iter().filter(|m| !**m).count() - differ.len(), masked.iter().filter(|m| !**m).count(), if lengths { "equal" } else { "DIFFER" }, shown.join(" "));
     compound_compare(game, &compounds);
+    rate::set(extended, compounds);
 }
 
 /// The compound entries (+0x8c0e40) against CSP's: per entry, the bytes outside its vectors (the
@@ -2555,7 +2564,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &hit::finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &hit::finish() + &rate::finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {
