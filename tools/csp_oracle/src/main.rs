@@ -39,6 +39,7 @@ mod inipp;
 use self::inipp as inipp_csp;
 mod lua;
 mod script_tape;
+mod netcars;
 mod nethook;
 mod ode;
 mod reduce;
@@ -2960,6 +2961,8 @@ fn main() {
         arguments.remove(i);
         full_path(&arguments.remove(i))
     });
+    // --net-cars: what CSP's online messages do to the cars against rustyac_net::csp (Task NH-3)
+    let net_cars = arguments.iter().position(|a| a == "--net-cars").map(|i| arguments.remove(i)).is_some();
     // --ode <breaks.txt>: CSP's ODE functions against rustyac-ode's f64 ones on that drive's inputs (Task C5c)
     let ode_check = arguments.iter().position(|a| a == "--ode").map(|i| {
         arguments.remove(i);
@@ -3179,6 +3182,10 @@ fn main() {
         }
         if let Some(file) = &inipp_list {
             inipp::run(dll as usize, file);
+            stop(0, "end of the run");
+        }
+        if net_cars {
+            netcars::run(dll as usize);
             stop(0, "end of the run");
         }
         if let Some(file) = &net_hook {

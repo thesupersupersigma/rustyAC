@@ -57,6 +57,8 @@ pub struct RaceCar {
     pub gui_short_name: String,
     /// `isConnected()`, `isBlackFlagged`, `isInPitlane()`
     pub connected: bool,
+    /// CSP: the overlay leaderboard takes the car as not connected
+    pub labels_hidden: bool,
     pub is_black_flagged: bool,
     pub in_pitlane: bool,
     /// `getCurrentCompoundShortName()`

@@ -234,6 +234,10 @@ pub struct CarView {
     /// Task 25: another player's car that is not there (its slot is empty, or nothing has
     /// been heard of it for five seconds): not drawn, not heard (`carNode->isActive`).
     pub disconnected: bool,
+    /// `--csp`: the server hides the car's labels (`AB 02`): CSP takes the car as not connected
+    /// while DriverNameDisplayer::renderHUD, TrackMap::render, ProximityIndicator::renderHUD and
+    /// OverlayLeaderboard::renderHUD run (dwrite+0xb2b130), and nowhere else.
+    pub labels_hidden: bool,
 }
 
 /// What the displays show of a KERS or an ERS and of the cockpit's engine-brake setting.
@@ -450,6 +454,7 @@ impl Default for CarView {
             total_torque: 0.0,
             drive_ratio: 0.0,
             disconnected: false,
+            labels_hidden: false,
         }
     }
 }
@@ -606,7 +611,8 @@ impl CarView {
 
     /// Every car of the session after the last step, the player's first.
     pub fn capture_world(sim: &GameSim, drive_seconds: f64) -> Vec<CarView> {
-        std::iter::once(CarView::capture(sim, drive_seconds))
+        let labels_hidden = sim.online.as_ref().is_some_and(|session| session.looks.labels_hidden.contains(&session.net.client.session_id));
+        std::iter::once(CarView { labels_hidden, ..CarView::capture(sim, drive_seconds) })
             .chain((0..sim.opponents.len()).map(|index| CarView::capture_opponent(sim, index, drive_seconds)))
             .chain((0..sim.remote_count()).map(|index| CarView::capture_remote(sim, index)))
             .collect()
@@ -646,6 +652,7 @@ impl CarView {
             road: own.env.road_temperature,
             grip: own.env.dynamic_grip_level,
             disconnected: provider.is_disconnected,
+            labels_hidden: sim.online.as_ref().is_some_and(|session| session.looks.labels_hidden.contains(&remote.entry.session_id)),
             ..CarView::default()
         };
         for wheel in 0..4 {
