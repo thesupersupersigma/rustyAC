@@ -45,7 +45,7 @@ and the plan: [platform_differences.md](platform_differences.md).
   from it. **Resume at 15.5** (round 2's archive).
 - **F1 (branch `web`), section 18:** force feedback as AC: on, no cap (`--ffb-cap` / `--no-ffb`
   opt in), the soft lock and the system file's settings ported, the chain held against the game's
-  own `SetParameters` over a strong drive (Windows and Linux); K1's question answered (the AI
+  own `SetParameters` over a strong drive (Windows and Linux, the kernel's uploads up to full strength); K1's question answered (the AI
   driver of `INPUT_METHOD=AI` loses its aid with AUTO_CLUTCH=0, fixed). Resume at 18.
 
 ## 1. Plain-English summary
@@ -2261,6 +2261,8 @@ the same value again); the force is the same.
 | flags | the game's `SetParameters` flags are `DIEP_START | DIEP_DIRECTION | DIEP_TYPESPECIFICPARAMS` (0x20000140) the first time, `DIEP_TYPESPECIFICPARAMS` (0x100) after: dinput.rs's |
 | unit tests | `force_feedback_is_on_with_no_cap_unless_asked` (keys and flags), `the_force_chain` (the soft lock, `ffEnabled`, the system file), `magnitude`'s overflow |
 | **Linux (WSL)**: the same tape through the Linux build (`re/scratch/taskF1/lb.sh`); Linux clippy (`wgpu`, all targets) and the input tests | **68,001 IDENTICAL**, the drive's largest 10000; clean, pass |
+| **Linux, the kernel's uploads**: `linux_input_check` on taskP3's uinput G29 (`fakedev.py`): 53 forces (0, +-1, +-1.5, NaN, tiny, random) as the kernel's constant-force level against DirectInput's magnitude, now with no cap | **53 IDENTICAL** (+-1 and beyond: the full level) |
+| **Linux, a drive** (P3c's `ffdrive.sh` with `re/scratch/taskF1/ffdrive_user.sh`: no bindings, the game started **without** `--ffb`, BMW M3 E30 at Laguna Seca, the keyboard first, then the fake G29 turned to and fro, pedals pressed) | "force feedback ON (the constant force made on /dev/input/event0, opened read-write)"; the kernel got **12,162 uploads**, levels **-27171 .. 32767** (32767 = the wheel's full strength), 11,611 not zero; the game's end line "12160 updates sent, **largest 100 %**, errors: none" (before F1, capped: 24.19 %) |
 | **K1's question** (section 17): `car_oracle clutch-micro` now also makes the session's device an `AIDriver` (its class, and what its constructor 0x140298c60 sets that the manager reads) before the game's own `DrivingAssistManager`: AUTO_CLUTCH 0 / 1, offline / server off / on | the game: **off** with AUTO_CLUTCH=0 or the server's off (`0 1`), on otherwise. `clutch_check`: 24 sessions **IDENTICAL** (6 of them the AI driver's at Magione, through a reset and a new session); before the fix DIFFERENT ("step 0 has (true, true), the game (false, true)") |
 
 **Rerun:** `CAR_ORACLE_FF=<scratch>/forces.txt car_oracle run --track spa --scenario spa_lap --car
@@ -2268,5 +2270,4 @@ ks_ferrari_f2004 --out <dir> --root <root>`, then `car_oracle ff-micro --root <s
 `forces.txt`, writes `ff.tape`), then the example `ffb_check <scratch>/ff.tape [--fault]`; or
 `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`.
 
-**Resume here:** Linux through the kernel's uploads in WSL (a drive with the fake G29, no cap);
-`run_all.sh --quick`.
+**Resume here:** `run_all.sh --quick`.
