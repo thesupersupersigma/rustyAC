@@ -338,6 +338,28 @@ impl PhysicsThread {
     }
 }
 
+/// Every file under `folder` (recursively) modified after `now`.
+fn future_files(folder: &std::path::Path, now: std::time::SystemTime) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(future_files(&path, now));
+        } else if entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t > now) {
+            found.push(path.display().to_string());
+        }
+    }
+    found
+}
+
+#[test]
+fn future_files_recurse_and_compare() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let all = future_files(&src, std::time::UNIX_EPOCH);
+    assert!(all.iter().any(|f| f.ends_with("main.rs")) && all.len() > 1);
+    assert!(future_files(&src, std::time::SystemTime::now() + std::time::Duration::from_secs(86400)).is_empty());
+}
+
 fn stop(code: u32, why: &str) -> ! {
     say(&format!("STOP ({code}): {why}"));
     let _ = std::io::stdout().flush();
@@ -3085,6 +3107,13 @@ fn main() {
     let run = full_path(&arguments[2]);
     if std::path::Path::new(&run).exists() {
         eprintln!("the run folder {run} exists already: every run gets a new one");
+        std::process::exit(2);
+    }
+    // a cache file dated in the future crashes CSP's payload loader in a way that hides the cause (C5l
+    // Resume 10); the clock may be the wrong one, so refuse and name them instead of moving them
+    let future = future_files(std::path::Path::new(&format!("{root}\\cache")), std::time::SystemTime::now());
+    if !future.is_empty() {
+        eprintln!("error: the cache holds {} file(s) dated in the future; check the clock, else move them out:\n  {}", future.len(), future.join("\n  "));
         std::process::exit(2);
     }
     // the functions index: address, size, library, object file, name
