@@ -2175,3 +2175,12 @@ from c7aa4e71's sources crashes the same way on the same drive, so it is the ins
 code. csp was 75 / 75 on 2026-11-30 20:09, and at 07:12 on 2026-12-01 the install's extension/config-ext,
 weather, weather-controllers, lua/pp-filters and system/cfg/ppfilters lost entries (folder times only,
 no new files).
+
+Resume 9 (2026-12-03), stopped at step 1 before any csp run. The two obfuscated files in the install's
+`extension/internal` (patch.lua, user.lua; the same bytes as `ignored/ac_quarantine`) were back. Content
+Manager writes them at the same instant it logs `StartAsync_Ui(): Starting game` (11-29 23:29:52.34 / .346,
+12-02 19:32:22, 12-02 21:11:50.781 / .781), on any track and car. Moving them out therefore lasts only until
+the next game start from CM. Their content was not found in plain text in the install, Documents cfg, CM's data
+folder or `Content Manager.exe` (0.8.2895.40668, file date 2026-08-09, packed). Whether this is CM's own
+behaviour or something added to it is open. Not proven to cause the Spa crash. Super's checks come before
+any csp run (the oracle loads CSP from the install).
