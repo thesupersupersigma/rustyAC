@@ -1423,12 +1423,11 @@ fn ffb_test(options: &Options) -> Result<(), String> {
     let wheel = WheelDevice::open(&bindings, window.handle.0 as isize, true);
     print!("{}", list_devices(&bindings, &wheel));
     let mut wheel = wheel.filter(|w| w.ffb).ok_or("no force feedback (the lines above say why)")?;
-    // (20 % of the wheel's strength = 2/3 of rustyAC's 30 % cap)
-    let steps: [(f32, &str); 3] = [(2.0 / 3.0, "LEFT"), (-2.0 / 3.0, "RIGHT"), (0.0, "nothing")];
+    let steps: [(f32, &str); 3] = [(0.2, "LEFT"), (-0.2, "RIGHT"), (0.0, "nothing")];
     for (k, (ff, way)) in steps.iter().enumerate() {
         let sent = wheel.send_test_ff(*ff)?;
         let magnitude = sent.map(|m| m.to_string()).unwrap_or("unchanged".into());
-        println!("{:.1} s: sending {way}: {:+.0} % of the wheel's strength (DirectInput magnitude {magnitude})", k as f32 * 1.5, ff * 30.0);
+        println!("{:.1} s: sending {way}: {:+.0} % of the wheel's strength (DirectInput magnitude {magnitude})", k as f32 * 1.5, ff * 100.0);
         if k < 2 {
             std::thread::sleep(std::time::Duration::from_millis(1500));
         }
@@ -1543,7 +1542,7 @@ fn run_window(options: &Options) -> Result<(), String> {
     let config = LoopConfig { replay: replay.clone(), duration: None, max_steps: None, pause_unfocused: !options.no_focus, auto_reset: true, net_tape: options.net_tape.clone(), chat: options.chat.clone(), referee_out: referee_out(options), session_script: session_script(options), pit_clicks: options.pit_clicks.clone(), drawn_frames: None, achievements: steam_achievements(options) };
     let steam_messages = config.achievements.clone();
     let source = {
-        let (bindings, shared, rumble, ffb, live) = (bindings.clone(), Arc::clone(&shared), !options.no_rumble, options.ffb, replay.is_none());
+        let (bindings, shared, rumble, ffb, live) = (bindings.clone(), Arc::clone(&shared), !options.no_rumble, bindings.ffb, replay.is_none());
         let (autodrive, drift_drive) = (options.autodrive, options.drift_drive);
         move || -> Box<dyn DriverSource> {
             if !live {

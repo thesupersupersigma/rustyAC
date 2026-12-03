@@ -350,6 +350,7 @@ fn main() {
         "steer-micro" => steer_micro(&args),
         "pad-micro" => pad_micro(&args),
         "wheel-micro" => wheel_micro(&args),
+        "ff-micro" => ff_micro(&args),
         "clutch-micro" => clutch_micro(&args),
         "start-camera-micro" => start_camera_micro(&args),
         "steam-micro" => steam_micro(&args),
@@ -569,6 +570,28 @@ fn wheel_micro(args: &Args) -> Result<(), String> {
     let tape = unsafe { game::wheel::micro(&acs, args.seed as u32, args.steps.unwrap_or(20_000))? };
     std::fs::write(&out, &tape).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("wheel-micro seed {}: {} lines of the game into {}", args.seed, tape.lines().count(), out.display());
+    Ok(())
+}
+
+/// Task F1: `car_oracle ff-micro [--seed <n>] [--steps <calls a group>] [--root <dir>]` (reads
+/// `<root>/forces.txt`, a drive's `CAR_ORACLE_FF` recording; tape: `<root>/ff.tape`): the game's
+/// own wheel force chain, `DICarControl::sendFF` down to the effect's `SetParameters`, for the
+/// port's `ffb_check` example. The first group is the drive itself with a wheel as AC's controls
+/// window leaves it; 24 more change the settings.
+fn ff_micro(args: &Args) -> Result<(), String> {
+    let root = std::path::absolute(&args.root).map_err(|e| e.to_string())?;
+    if root.join("acs.exe").is_file() {
+        return Err(format!("{} is a game folder: the oracle writes only into a scratch folder of its own", root.display()));
+    }
+    let forces = std::fs::read_to_string(root.join("forces.txt")).map_err(|e| format!("{}: {e}", root.join("forces.txt").display()))?;
+    let out = root.join("ff.tape");
+    std::env::set_current_dir(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    acs::set_extra_overrides(game::wheel::overrides());
+    let acs = acs::Acs::load(&args.acs)?;
+    acs.silence_game_stdout();
+    let tape = unsafe { game::ffb::micro(&acs, args.seed as u32, &forces, 25, args.steps.unwrap_or(2000))? };
+    std::fs::write(&out, &tape).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("ff-micro seed {}: {} lines of the game into {}", args.seed, tape.lines().count(), out.display());
     Ok(())
 }
 
@@ -1716,6 +1739,7 @@ fn sus_micro(args: &Args) -> Result<(), String> {
 
 /// One scenario, in this process (the game's objects cannot be torn down and rebuilt).
 fn run(args: &Args) -> Result<(), String> {
+    game::ffb::start_recording()?;
     let mut found =
         scenario::find(&args.scenario).ok_or_else(|| format!("no scenario {:?} (see `car_oracle list`)", args.scenario))?;
     let scenario = &mut found;

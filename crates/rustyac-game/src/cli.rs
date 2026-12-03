@@ -20,8 +20,11 @@ pub struct Options {
     pub replay: Option<PathBuf>,
     /// `--sound-tape <file>`: hear a sound tape of the page (Task 41b), with `--audio-wav`.
     pub sound_tape: Option<PathBuf>,
-    /// `--ffb`: force feedback out to a DirectInput wheel, if one is found.
-    pub ffb: bool,
+    /// `--no-ffb`: no force feedback (also `[RUSTYAC] FFB=0` in the bindings).
+    pub no_ffb: bool,
+    /// `--ffb-cap <percent>` (not AC's): no force stronger than this share of the wheel's own
+    /// maximum. Also `[RUSTYAC] FFB_CAP` in the bindings.
+    pub ffb_cap: Option<f32>,
     /// `--no-rumble`: no rumble on the Xbox pad.
     pub no_rumble: bool,
     /// `--headless`: no window. With `--replay` the file is run as fast as possible (in real
@@ -408,7 +411,8 @@ impl Default for Options {
             record: None,
             replay: None,
             sound_tape: None,
-            ffb: false,
+            no_ffb: false,
+            ffb_cap: None,
             no_rumble: false,
             headless: false,
             realtime: false,
@@ -788,7 +792,11 @@ usage: rustyac [options]
   --replay-script <l>   with --replay in a window: press the replay's keys by the clock, for
                         unattended checks: a list of key@seconds with the keys pause, slow,
                         ffwd, stop (e.g. slow@2,pause@4,ffwd@5,stop@8,pause@9)
-  --ffb                 force feedback to a DirectInput wheel, if one is found (low strength)
+  --no-ffb              no force feedback (also [RUSTYAC] FFB=0 in rustyac_controls.ini); by
+                        default a bound wheel gets the car's force while it drives, as in AC
+  --ffb-cap <percent>   not AC's: no force stronger than this share of the wheel's own maximum
+                        (also [RUSTYAC] FFB_CAP in rustyac_controls.ini; default 100: no cap)
+  --ffb                 does nothing: force feedback is on by default (kept for old command lines)
   --no-rumble           no rumble on the Xbox pad
   --auto-shifter        the automatic gearbox aid on (Alt+G or Ctrl+G toggles it); default:
   --no-auto-shifter     as assists.ini says (AUTO_SHIFTER), off without the file
@@ -1010,7 +1018,16 @@ impl Options {
                 "--no-shm" => o.no_shm = true,
                 "--record" => o.record = Some(absolute(value("--record")?)),
                 "--replay" => o.replay = Some(absolute(value("--replay")?)),
-                "--ffb" => o.ffb = true,
+                // (force feedback is on by default now: kept for old command lines)
+                "--ffb" => {}
+                "--no-ffb" => o.no_ffb = true,
+                "--ffb-cap" => {
+                    let cap: f32 = value("--ffb-cap")?.parse().map_err(|e| format!("--ffb-cap: {e}"))?;
+                    if !(0.0..=100.0).contains(&cap) {
+                        return Err("--ffb-cap: a percentage from 0 to 100".to_string());
+                    }
+                    o.ffb_cap = Some(cap);
+                }
                 "--no-rumble" => o.no_rumble = true,
                 "--headless" => o.headless = true,
                 "--realtime" => o.realtime = true,

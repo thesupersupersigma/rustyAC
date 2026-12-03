@@ -7,13 +7,13 @@
 # the kept one. The unpacked copies in target/proofs/fresh/rec are deleted once compared.
 # Quick keys (tools/proofs/quick/fresh.txt): "car", "conditions <scenario>", "awd <car>",
 # "hybrid <car>", "sus <car>", "collide spa", "collide-worlds", "rays <track> <layout>",
-# "survey <car> <track> <layout>", "crash <car>", "micro <kind>/<seed>", "cameras <seed>", "modes <seed>", "drive ta|drift|drag", "clutch", "ini <file>", "multi ...", "shm ...".
-#   FRESH_PARTS="car conditions awd hybrid sus collide rays survey crash micro cameras clutch modes ini multi shm" (default: all of them)
+# "survey <car> <track> <layout>", "crash <car>", "micro <kind>/<seed>", "cameras <seed>", "modes <seed>", "drive ta|drift|drag", "clutch", "ffb", "ini <file>", "multi ...", "shm ...".
+#   FRESH_PARTS="car conditions awd hybrid sus collide rays survey crash micro cameras clutch ffb modes ini multi shm" (default: all of them)
 area=fresh
 . "$(dirname "$0")/lib.sh"
 tool car_oracle
 tool chassis_compare
-parts=${FRESH_PARTS:-"car conditions awd hybrid sus collide rays survey crash micro cameras clutch modes ini multi shm"}
+parts=${FRESH_PARTS:-"car conditions awd hybrid sus collide rays survey crash micro cameras clutch ffb modes ini multi shm"}
 root=$out/root     # the scratch game folder the oracles build for themselves
 rec=$out/rec
 
@@ -238,6 +238,20 @@ if part clutch && keep clutch; then
         r=$(grep "^$what: " "$out/clutch.txt")
         case "$r" in *IDENTICAL*) verdict "$what" IDENTICAL "$r" ;; *) verdict "$what" DIFFERENT "${r:-$(why "$out/clutch.txt" 'rror|panic')}" ;; esac
     done
+fi
+
+# Task F1: the wheel's force with no cap. The game's own car sends its forces over a lap of Spa in
+# the F2004 (CAR_ORACLE_FF); the game's own DICarControl turns them into DirectInput magnitudes
+# (25 settings: the drive as AC's controls window leaves a wheel, then gains, minimum force, centre
+# boost, skipped steps, soft lock, the SideWinder); ffb_check holds the port's to them
+if part ffb && keep ffb; then
+    d=$root/ffb
+    mkdir -p "$d"
+    CAR_ORACLE_FF="$(cygpath -am "$d")/forces.txt" "$CO" run --track spa --scenario spa_lap --car ks_ferrari_f2004 --out "$d/drive" --root "$root" > "$out/ffb.txt" 2>&1
+    "$CO" ff-micro --root "$(cygpath -am "$d")" >> "$out/ffb.txt" 2>&1
+    cargo run --release --locked --quiet -p rustyac-game --example ffb_check -- "$d/ff.tape" >> "$out/ffb.txt" 2>&1
+    r=$(grep "^ffb: " "$out/ffb.txt")
+    case "$r" in *IDENTICAL*) verdict "ffb" IDENTICAL "$r" ;; *) verdict "ffb" DIFFERENT "${r:-$(why "$out/ffb.txt" 'rror|panic')}" ;; esac
 fi
 
 if part modes; then  # Task 45: special-event files and goals, hotlap, Time Attack, drift, drag and race events judged by the game's code, and their race_out.json extras

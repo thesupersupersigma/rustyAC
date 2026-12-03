@@ -20,6 +20,7 @@ const VA_DI_CAR_CONTROL: usize = 0x1_4007_ddd0;
 const VA_JOYPAD_CAR_CONTROL: usize = 0x1_401d_9280; // JoypadCarControl(Car*, Joypad*)
 const VA_KEYBOARD_CAR_CONTROL: usize = 0x1_4010_f0e0; // KeyboardCarControl(Car*)
 const VA_X360_JOYPAD_VFTABLE: usize = 0x1_404f_1160;
+const VA_AI_DRIVER_VFTABLE: usize = 0x1_404f_bfd0; // AIDriver::`vftable'
 const VA_DIRECT_INPUT_SINGLETON: usize = 0x1_4155_a5f8;
 
 const CAR_BYTES: usize = 0x4000;
@@ -36,7 +37,7 @@ pub fn overrides() -> Vec<(&'static str, &'static str, usize)> {
     pad::overrides().into_iter().chain(["GetActiveWindow", "GetCursorPos"].map(|name| ("user32.dll", name, no_window as *const () as usize))).collect()
 }
 
-/// One line per device, option and server: `<INPUT_METHOD> <AUTO_CLUTCH> <none|off|on> ->
+/// One line per device (the wheel, the pad, the keyboard, the AI driver), option and server: `<INPUT_METHOD> <AUTO_CLUTCH> <none|off|on> ->
 /// <useAutoOnStart> <useAutoOnChange>`; the car's own flags before any of it are 0 and 0.
 pub unsafe fn micro(acs: &Acs) -> Result<String, String> {
     // the game objects' list, the jobs for the physics thread (the other aids) and the licence
@@ -61,7 +62,7 @@ pub unsafe fn micro(acs: &Acs) -> Result<String, String> {
     let joy = acs.alloc(0x18);
     wr(joy, 0, acs.va(VA_X360_JOYPAD_VFTABLE));
     let mut tape = String::new();
-    for method in ["WHEEL", "X360", "KEYBOARD"] {
+    for method in ["WHEEL", "X360", "KEYBOARD", "AI"] {
         for option in [0, 1] {
             for server in ["none", "off", "on"] {
                 write(&cfg.join("controls.ini"), format!("[HEADER]\r\nINPUT_METHOD={method}\r\n"))?;
@@ -94,7 +95,19 @@ pub unsafe fn micro(acs: &Acs) -> Result<String, String> {
                 match method {
                     "WHEEL" => wheel(device),
                     "X360" => pad(device, car, joy),
-                    _ => keyboard(device, car),
+                    "KEYBOARD" => keyboard(device, car),
+                    _ => {
+                        // Task F1: `INPUT_METHOD=AI` makes `new AIDriver(car)` here. What its constructor
+                        // 0x140298c60 does that the manager can see: its class, `isAutoclutchNeeded` (+0x11)
+                        // 0 (0x140298ccf), `ffEnabled` and `keyboardEnabled` 1, and the car's aid on with
+                        // both flags (the game's own flags at the hand-over of `ai_handover_manual`)
+                        wr(device, 0, acs.va(VA_AI_DRIVER_VFTABLE));
+                        wr(device, 0x8, 1u8);
+                        wr(device, 0x13, 1u8);
+                        wr(car, CAR_AUTOCLUTCH + 0xc, 1u8);
+                        wr(car, CAR_AUTOCLUTCH + 0xd, 1u8);
+                        device
+                    }
                 };
                 wr(car, CAR_CONTROLS_PROVIDER, device);
                 manager(acs.alloc(0x100), sim);

@@ -49,7 +49,11 @@ of rotation, and the force feedback under "Advanced". "configuration
 wizard" does all of it step by step. Back saves nothing more: every change
 is saved at once, and the next Drive uses it. "save current" keeps a copy
 under a name.
-    ./rustyac-launcher --game-arg --ffb      Drive with force feedback
+A wheel gets force feedback while it drives, as in Assetto Corsa, at the
+strength set under "Advanced" and the car's own.
+    ./rustyac-launcher --game-arg --no-ffb        Drive without it
+    ./rustyac-launcher --game-arg --ffb-cap --game-arg 30
+                                Every force at 30 % of the wheel's strength or less
 A Logitech G25, G27, G29, Driving Force GT or Pro with no bindings is set up
 by itself (Linux's layout of its axes, 900 degrees). Force feedback needs
 write access to the wheel's /dev/input/event node (desktops usually give

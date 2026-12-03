@@ -5,9 +5,8 @@
 //! axis and button bindings, ported from the disassembly
 //! (`re/scratch/task11/spec_wheel_ffb.md` sections 3 and 4), on top of [`super::dinput`].
 //!
-//! Not ported: the damper effect, the force post-processor, the soft lock, the rev LEDs. Nobody
-//! had a wheel on the desk when this was written: the arithmetic is tested against AC's numbers,
-//! the hardware path is not.
+//! Not ported: the damper effect, the force post-processor, the rev LEDs. The force's arithmetic
+//! (`sendFF` down to DirectInput's magnitude) is held against acs.exe's by `car_oracle ff-micro`.
 
 use rustyac_math::powf;
 use rustyac_physics::car::{CarControls, CarControlsInput, VibrationDef};
@@ -258,6 +257,11 @@ pub struct DiCarControl {
     pub ff_counter: i32,
     /// `FF_SKIP_STEPS`: the force goes out every `ff_interval + 1` steps.
     pub ff_interval: i32,
+    /// `system/cfg/assetto_corsa.ini [SOFT_LOCK] ENABLED`: past the car's lock the wheel gets full
+    /// force back towards it.
+    pub use_soft_lock: bool,
+    /// `ICarControlsProvider::ffEnabled` (+0x8): on from the constructor; off sends only the vibrations.
+    pub ff_enabled: bool,
     pub current_vibration: f32,
     /// The steering before its clamp to -1..1.
     pub current_lock: f32,
@@ -321,8 +325,11 @@ impl DiCarControl {
             center_boost_gain: if tweaks { ini.get_float("FF_TWEAKS", "CENTER_BOOST_GAIN") } else { 0.0 },
             center_boost_range: if tweaks { ini.get_float("FF_TWEAKS", "CENTER_BOOST_RANGE") } else { 0.1 },
             ff_counter: 0,
-            // `system/cfg/assetto_corsa.ini [FORCE_FEEDBACK] FF_SKIP_STEPS` ships as 0
-            ff_interval: if ini.has_section("FF_SKIP_STEPS") { ini.get_int("FF_SKIP_STEPS", "VALUE") } else { 0 },
+            // 1 until `read_system` reads `system/cfg/assetto_corsa.ini [FORCE_FEEDBACK] FF_SKIP_STEPS`
+            // (it ships as 0)
+            ff_interval: if ini.has_section("FF_SKIP_STEPS") { ini.get_int("FF_SKIP_STEPS", "VALUE") } else { 1 },
+            use_soft_lock: false,
+            ff_enabled: true,
             current_vibration: 0.0,
             current_lock: 0.0,
             last_speed: 0.0,
@@ -480,7 +487,35 @@ impl DiCarControl {
             return None;
         }
         self.ff_counter = 0;
+        if !self.ff_enabled {
+            ff = 0.0;
+        }
+        // (0x140080f54) past the lock: full force towards the centre, the damper at 1
+        if self.use_soft_lock && self.current_lock.abs() > 1.0 {
+            return Some(if self.current_lock > 0.0 { 1.0 } else { -1.0 });
+        }
         Some(((ff + self.current_vibration) * self.ff_gain) * user_gain)
+    }
+
+    /// The constructor's `system/cfg/assetto_corsa.ini` part (`None`: the file cannot be read):
+    /// `[FORCE_FEEDBACK] FF_SKIP_STEPS` unless `controls` has its own `[FF_SKIP_STEPS]`, and
+    /// `[SOFT_LOCK] ENABLED` where the section is there.
+    pub fn read_system(&mut self, system: Option<&ControlsIni>, controls: &ControlsIni) {
+        let Some(system) = system else { return };
+        if !controls.has_section("FF_SKIP_STEPS") {
+            self.ff_interval = system.get_int("FORCE_FEEDBACK", "FF_SKIP_STEPS");
+        }
+        if system.has_section("SOFT_LOCK") {
+            self.use_soft_lock = system.get_int("SOFT_LOCK", "ENABLED") != 0;
+        }
+    }
+
+    /// The constructor's last word: one wheel gets fewer forces, whatever the files say.
+    pub fn check_device(&mut self, steer_device_name: &str) {
+        if steer_device_name == "SideWinder Force Feedback Wheel (USB)" {
+            println!("WARNING: SideWinder Force Feedback Wheel (USB) detected, forcing ffInterval to 4");
+            self.ff_interval = 4;
+        }
     }
 }
 
@@ -543,8 +578,10 @@ const FF_SAID_GAIN: u8 = 2;
 pub struct WheelDevice {
     pub di: DirectInput,
     pub control: DiCarControl,
-    /// Force feedback is on (`--ffb`, a wheel that has it, and it could be set up).
+    /// Force feedback is on (`[RUSTYAC] FFB`, a wheel that has it, and it could be set up).
     pub ffb: bool,
+    /// `Bindings::ffb_cap`: the share of the wheel's strength no force goes beyond (1: none).
+    ff_cap: f32,
     /// What happened while the devices were set up, for the console.
     pub notes: Vec<String>,
     /// The steering axis as it was at the last look (to see whether somebody turns it).
@@ -573,6 +610,8 @@ impl WheelDevice {
         #[cfg(not(windows))]
         let di = di.ordered(&bindings.ini);
         let mut control = DiCarControl::from_ini(&bindings.ini);
+        let system = rustyac_content::install::ac_root().and_then(|root| ControlsIni::load(&root.join("system/cfg/assetto_corsa.ini")).ok());
+        control.read_system(system.as_ref(), &bindings.ini);
         let mut notes = Vec::new();
         let usable = |joy: i32| di.state(joy).is_some();
         if !usable(control.steer.joy) {
@@ -633,20 +672,21 @@ impl WheelDevice {
         if control.shifter.unproven() {
             notes.push(format!("unproven: [SHIFTER] has a button number outside -32..143 ({:?}): taken as not held (the game reads whatever lies in its memory there)", control.shifter.buttons));
         }
-        let mut device = WheelDevice { di, control, ffb: false, notes, last_axes: [0.0; 3], moved: false, force_on: false, ff_stats: FfStats::default() };
+        if let Some(steer) = usize::try_from(control.steer.joy).ok().and_then(|k| di.devices.get(k)).filter(|_| control.steer.index >= 0) {
+            control.check_device(&steer.name);
+        }
+        let mut device = WheelDevice { di, control, ffb: false, ff_cap: bindings.ffb_cap, notes, last_axes: [0.0; 3], moved: false, force_on: false, ff_stats: FfStats::default() };
         if ffb {
             match device.steer_joy() {
                 Some(joy) => match device.di.enable_ff(joy) {
                     Ok(made) => {
                         device.ffb = true;
-                        device.notes.push(format!(
-                            "force feedback ON{made}, capped at {:.0} % of the wheel's strength",
-                            super::dinput::FF_CAP * 100.0
-                        ));
+                        let cap = if device.ff_cap < 1.0 { format!(", capped at {} % of the wheel's strength", device.ff_cap * 100.0) } else { String::new() };
+                        device.notes.push(format!("force feedback ON{made}{cap}"));
                     }
                     Err(message) => device.notes.push(format!("no force feedback: {message}")),
                 },
-                None => device.notes.push("--ffb: no wheel is bound, no force feedback".to_string()),
+                None => device.notes.push("no wheel is bound, no force feedback".to_string()),
             }
         }
         Some(device)
@@ -711,7 +751,8 @@ impl WheelDevice {
                 let line = format!("force feedback: every force is 0: the gain is 0 (the bindings' [STEER] FF_GAIN {}, the car's own gain {user_gain})", self.control.ff_gain);
                 self.say_once(FF_SAID_GAIN, line);
             }
-            let sent = self.di.send_ff(joy, if active { out } else { 0.0 });
+            // (the cap, if any, is a share of the wheel's strength: the force is held there first)
+            let sent = self.di.send_ff(joy, if active { if self.ff_cap < 1.0 { out.clamp(-1.0, 1.0) * self.ff_cap } else { out } } else { 0.0 });
             self.count_ff(sent);
             self.force_on = active;
         }
@@ -728,7 +769,7 @@ impl WheelDevice {
         }
     }
 
-    /// `--ffb-test`: one force straight to the steering wheel (-1..1 of the capped strength),
+    /// `--ffb-test`: one force straight to the steering wheel (-1..1 of its strength),
     /// counted as the car's are.
     pub fn send_test_ff(&mut self, ff: f32) -> Result<Option<i32>, String> {
         let joy = self.steer_joy().ok_or("no wheel steers")?;
@@ -941,6 +982,10 @@ mod tests {
     fn the_force_chain() {
         // spec 9.G.26
         let mut w = wheel("[FF_ENHANCEMENT]\nCURBS=0.4\nROAD=0.5\nSLIPS=0\nABS=0.21\n[FF_TWEAKS]\nMIN_FF=0.05\nCENTER_BOOST_GAIN=0\nCENTER_BOOST_RANGE=0.1\n");
+        // (no system file: 1; the installed one's FF_SKIP_STEPS: 0)
+        assert_eq!(w.ff_interval, 1);
+        w.read_system(Some(&ControlsIni::parse("[FORCE_FEEDBACK]\nFF_SKIP_STEPS=0\n[SOFT_LOCK]\nENABLED=0\n")), &ControlsIni::parse(""));
+        assert_eq!((w.ff_interval, w.use_soft_lock), (0, false));
         w.set_vibrations(&VibrationDef { curbs: 0.5, gforce: -0.2, slips: 0.9, engine: 0.3, abs: 1.0 });
         assert_eq!(bits(w.current_vibration), 0x3e9eb852);
         // H.27
@@ -968,5 +1013,16 @@ mod tests {
         w.ff_interval = 1;
         let sent: Vec<usize> = (1..=6).filter(|_| w.send_ff(0.1, 0.0, 1.0).is_some()).collect();
         assert_eq!(sent.len(), 3);
+        // the force off: only the vibrations; the soft lock past the car's lock: full force back
+        w.ff_interval = 0;
+        w.ff_gain = 1.0;
+        w.current_vibration = 0.25;
+        w.ff_enabled = false;
+        assert_eq!(w.send_ff(0.8, 0.0, 1.0), Some(0.25));
+        w.use_soft_lock = true;
+        w.current_lock = -1.5;
+        assert_eq!(w.send_ff(0.8, 0.0, 1.0), Some(-1.0));
+        w.current_lock = 0.9;
+        assert_eq!(w.send_ff(0.8, 0.0, 1.0), Some(0.25));
     }
 }
