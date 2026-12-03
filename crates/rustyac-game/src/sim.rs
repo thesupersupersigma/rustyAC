@@ -1060,6 +1060,18 @@ fn first_lap_armed(csp: bool, spawn: &str, session_type: i32) -> bool {
     session_type == 4 || csp && spawn == "hotlap" && session_type <= 2
 }
 
+/// `CarAvatar::setAutoClutchEnabled` as `DrivingAssistManager` calls it at the start: the aid
+/// switches the automatic clutch, and with it the one on shifts
+/// ("AUTO CLUTCH TURNED OFF BY THE SERVER", "Selected controlProvider requires autoclutch,
+/// request to turn off ignored": a pad or the keyboard; an AI driver does not need it).
+fn set_auto_clutch_enabled(clutch: &mut rustyac_physics::car::Autoclutch, setup: &SimSetup, rules: Option<&ServerRules>) {
+    let auto_clutch = setup.auto_clutch && (setup.auto_clutch_needed || rules.is_none_or(|rules| rules.auto_clutch));
+    clutch.use_auto_on_start = auto_clutch;
+    if auto_clutch {
+        clutch.use_auto_on_change = true;
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_physics_car(
     setup: &SimSetup,
@@ -1188,15 +1200,7 @@ fn build_physics_car(
             car.car.transponder.arm_first_lap();
         }
     }
-    // `CarAvatar::setAutoClutchEnabled`: the aid switches the automatic clutch at the start,
-    // and with it the one on shifts
-    // ("AUTO CLUTCH TURNED OFF BY THE SERVER", "Selected controlProvider requires autoclutch,
-    // request to turn off ignored")
-    let auto_clutch = setup.auto_clutch && (setup.auto_clutch_needed || rules.is_none_or(|rules| rules.auto_clutch));
-    car.car.autoclutch.use_auto_on_start = auto_clutch;
-    if auto_clutch {
-        car.car.autoclutch.use_auto_on_change = true;
-    }
+    set_auto_clutch_enabled(&mut car.car.autoclutch, setup, rules);
     // `CarAvatar::setAutoShifter`'s job (0x1400d09b0)
     car.car.auto_shifter.is_active = setup.auto_shifter;
     car.device.source.on_auto_shifter_changed(setup.auto_shifter);
@@ -1978,6 +1982,11 @@ impl GameSim {
             driver.base_push = push;
             driver.aggression = aggression;
             slot.device.ai = Some(Box::new(driver));
+            if index == 0 {
+                // Task F1: `INPUT_METHOD=AI`'s driver is the session's device (`CarAvatar::initControls`),
+                // made before `DrivingAssistManager`, whose setting then stands (AUTO_CLUTCH=0: off)
+                set_auto_clutch_enabled(&mut slot.car.autoclutch, &self.setup, self.rules.as_ref());
+            }
             match &mut self.engine {
                 Some(engine) => engine.ai_rand = rand,
                 None => self.solo_ai.rand = rand,

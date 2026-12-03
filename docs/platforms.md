@@ -45,7 +45,8 @@ and the plan: [platform_differences.md](platform_differences.md).
   from it. **Resume at 15.5** (round 2's archive).
 - **F1 (branch `web`), section 18:** force feedback as AC: on, no cap (`--ffb-cap` / `--no-ffb`
   opt in), the soft lock and the system file's settings ported, the chain held against the game's
-  own `SetParameters` over a strong drive. Resume at 18 (Linux in WSL, K1's question).
+  own `SetParameters` over a strong drive (Windows and Linux); K1's question answered (the AI
+  driver of `INPUT_METHOD=AI` loses its aid with AUTO_CLUTCH=0, fixed). Resume at 18.
 
 ## 1. Plain-English summary
 
@@ -2187,6 +2188,7 @@ W6 is done. The H-pattern shifter in the game (`wheel.rs`, `DICarControl::acquir
 | the automatic gearbox (`AUTO_SHIFTER`, Ctrl+G) | on: the lever is off, the paddles and the aid shift. Off again: the lever is back. An AI driver that has taken over (Ctrl+C) keeps the key's news from the device |
 | a server's "auto clutch off" | counts with the wheel only: a pad and the keyboard need the aid (`isAutoclutchNeeded`), and `CarAvatar::setAutoClutchEnabled` ignores the request to switch it off (Task K1; we heard the server on every device before) |
 | the AI driver after Ctrl+C | its constructor switches the aid on, and nothing switches it off again |
+| `INPUT_METHOD=AI` (Task F1) | the AI driver is the session's device (`CarAvatar::initControls`), made before `DrivingAssistManager`, and it does not need the aid (`isAutoclutchNeeded` 0): `AUTO_CLUTCH=0` or a server's "off" switches its aid off again at every session's start (we used to leave it on) |
 | the automatic clutch | does not know the lever. On, it overwrites the clutch of every device each step; `--clutch-override` / `[RUSTYAC] CLUTCH_OVERRIDE=1` (not AC's, off by default): it stands back while the clutch is held |
 
 **Not AC's** (`docs/game/first_drive.md` 5): AC has one device a session. When a pad or the keyboard
@@ -2258,11 +2260,13 @@ the same value again); the force is the same.
 | **Windows, in process:** the game's own car (`car_oracle run --scenario spa_lap --track spa --car ks_ferrari_f2004`, `CAR_ORACLE_FF`) records every `sendFF(force, damper, userGain)` with the device's input and vibrations: 20,001 calls, 9,223 above 30 % of the wheel's strength, 420 above 100 %. `car_oracle ff-micro` hands them to the game's own `DICarControl` (constructor, `acquireControls`, `setVibrations`, `sendFF`) on a made-up wheel whose constant-force effect is a stand-in: the magnitude and flags its `SetParameters` gets. The example `ffb_check` plays the tape through `DiCarControl` and DirectInput's magnitude as `WheelDevice::send_ff` sends them | **68,001 calls IDENTICAL** in 25 settings, 46,195 forces sent. The drive with the wheel as AC's controls window leaves it (FF_GAIN 1, MIN_FF 0.05): every magnitude the game's, the largest **10000 (100 %)**, 9,222 past the old cap. The other 24: gains 0 to 1,000,000 and negative (1,992 overflow forces of -10000), minimum force, centre boost, skipped steps 0 / 1 / 2 / 4, no system file, the soft lock in 12 (1,367 full forces from weak requests), `ffEnabled` off, the SideWinder. Area `fresh`, part `ffb` (in `--quick`); `--fault` (the old cap back) is DIFFERENT at the second call |
 | flags | the game's `SetParameters` flags are `DIEP_START | DIEP_DIRECTION | DIEP_TYPESPECIFICPARAMS` (0x20000140) the first time, `DIEP_TYPESPECIFICPARAMS` (0x100) after: dinput.rs's |
 | unit tests | `force_feedback_is_on_with_no_cap_unless_asked` (keys and flags), `the_force_chain` (the soft lock, `ffEnabled`, the system file), `magnitude`'s overflow |
+| **Linux (WSL)**: the same tape through the Linux build (`re/scratch/taskF1/lb.sh`); Linux clippy (`wgpu`, all targets) and the input tests | **68,001 IDENTICAL**, the drive's largest 10000; clean, pass |
+| **K1's question** (section 17): `car_oracle clutch-micro` now also makes the session's device an `AIDriver` (its class, and what its constructor 0x140298c60 sets that the manager reads) before the game's own `DrivingAssistManager`: AUTO_CLUTCH 0 / 1, offline / server off / on | the game: **off** with AUTO_CLUTCH=0 or the server's off (`0 1`), on otherwise. `clutch_check`: 24 sessions **IDENTICAL** (6 of them the AI driver's at Magione, through a reset and a new session); before the fix DIFFERENT ("step 0 has (true, true), the game (false, true)") |
 
 **Rerun:** `CAR_ORACLE_FF=<scratch>/forces.txt car_oracle run --track spa --scenario spa_lap --car
 ks_ferrari_f2004 --out <dir> --root <root>`, then `car_oracle ff-micro --root <scratch>` (reads
 `forces.txt`, writes `ff.tape`), then the example `ffb_check <scratch>/ff.tape [--fault]`; or
 `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`.
 
-**Resume here:** Linux through the kernel's uploads in WSL (no cap, a drive with strong forces); K1's
-open question (`INPUT_METHOD=AI`, `AUTO_CLUTCH=0`); `run_all.sh --quick`.
+**Resume here:** Linux through the kernel's uploads in WSL (a drive with the fake G29, no cap);
+`run_all.sh --quick`.

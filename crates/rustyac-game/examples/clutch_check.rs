@@ -2,7 +2,8 @@
 
 //! Task K1: the automatic clutch aid through a whole session of `GameSim`, against the game's:
 //! - a server's "auto clutch off": every line of `car_oracle clutch-micro`'s tape (the game's own
-//!   `DrivingAssistManager` on a wheel, a pad and the keyboard) as a session, the clutch held by
+//!   `DrivingAssistManager` on a wheel, a pad, the keyboard and, Task F1, the AI driver of
+//!   `INPUT_METHOD=AI`) as a session, the clutch held by
 //!   hand, a reset and a new session among its steps;
 //! - the AI driver after Ctrl+C: `car_oracle multi --scenario ai_handover_manual`'s recording (the
 //!   aid's two flags in the game after each step).
@@ -65,6 +66,11 @@ fn server(tape: &str, cfg: &Path, fault: bool) -> Result<String, String> {
         let options = Options { race_ini_file: Some(cfg.join("race.ini")), ..Options::default() };
         let mut setup = SimSetup::default();
         rustyac_game::conditions::apply(&options, &mut setup, method)?;
+        if method == "AI" {
+            // (the AI driver needs a track; the other sessions drive on the flat road)
+            setup.track = "magione".to_string();
+            setup.track_objects = true;
+        }
         let mut sim = GameSim::new(setup, Box::new(Driver { pending: 0 }))?;
         if server != "none" {
             sim.rules = Some(ServerRules {
@@ -105,8 +111,8 @@ fn server(tape: &str, cfg: &Path, fault: bool) -> Result<String, String> {
         }
         lines += 1;
     }
-    if lines != 18 {
-        return Err(format!("{lines} lines in the tape, 18 expected"));
+    if lines != 24 {
+        return Err(format!("{lines} lines in the tape, 24 expected"));
     }
     Ok(format!("{lines} sessions, {steps} steps"))
 }
