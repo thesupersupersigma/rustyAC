@@ -57,7 +57,9 @@ pub fn magnitude(ff: f32) -> i32 {
     if ff.is_nan() {
         return 0;
     }
-    ((ff * 10000.0) as i32).clamp(-10000, 10000)
+    // cvttss2si: beyond an i32 it gives i32::MIN, so a huge force is full force the other way
+    let x = ff * 10000.0;
+    (if (-2147483648.0..2147483648.0).contains(&x) { x as i32 } else { i32::MIN }).clamp(-10000, 10000)
 }
 
 /// SDL's value of a raw evdev value in `min..=max` (`SDL_sysjoystick.c`, `AxisCorrect`, in

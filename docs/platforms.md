@@ -43,6 +43,9 @@ and the plan: [platform_differences.md](platform_differences.md).
   the surface fixed, glibc 2.43 found, `linux_check.sh` records the tester's setup). Resume 1
   (15.6): the programs need glibc 2.35 at most. Resume 2 (15.6): CI's own file proved, round 3 made
   from it. **Resume at 15.5** (round 2's archive).
+- **F1 (branch `web`), section 18:** force feedback as AC: on, no cap (`--ffb-cap` / `--no-ffb`
+  opt in), the soft lock and the system file's settings ported, the chain held against the game's
+  own `SetParameters` over a strong drive. Resume at 18 (Linux in WSL, K1's question).
 
 ## 1. Plain-English summary
 
@@ -2212,3 +2215,54 @@ starting choose alike. Its start used to write `cfg\controls.ini` again unchange
 pt_lever,pt_lever_aid`, `chassis_compare run --dir <dir>` (the oracle's own tyre-only check says
 "pressureStatic" for cars with a setup; it is not this proof). Linux: `re/scratch/taskI1/drive.sh <name>
 <car>` as root in WSL.
+
+## 18. Force feedback as AC: no cap, on by default (Task F1)
+
+**Why:** the CachyOS tester's round 2 (G29) said yes to everything, with one note: "force feedback was
+very light but worked". That was rustyAC's own safety cap (`FF_CAP = 0.3` in `input/dinput.rs` and
+`dinput_sdl.rs`, from before anyone had a wheel): his drive's largest force was 30 %, so every strong
+force was clipped too. And force feedback was off unless `--ffb` was given.
+
+**Now, as AC:** a bound wheel gets the car's force while it drives (as before: turning it or pressing its
+pedals takes over from the keyboard or a pad), with no cap; the strength is AC's own chain only, all set in
+the controls window (W6): `[STEER] FF_GAIN` and `FILTER_FF`, `[FF_TWEAKS] MIN_FF` and the centre boost,
+`[FF_ENHANCEMENT]`, the car's gain and yours.
+
+| Option | What it does |
+|---|---|
+| `--no-ffb`, `[RUSTYAC] FFB=0` | no force feedback |
+| `--ffb-cap <percent>`, `[RUSTYAC] FFB_CAP` | **not AC's**: no force beyond this share of the wheel's strength (a stronger one is held there); default 100, none |
+| `--ffb` | does nothing now (kept so that old command lines start) |
+| `--ffb-test` | unchanged: 20 % left, 20 % right, nothing |
+
+**Ported on the way** (`DICarControl` in acs.exe, `input/wheel.rs`; they were missing):
+- `sendFF` 0x140080e40's **soft lock**: with `system/cfg/assetto_corsa.ini [SOFT_LOCK] ENABLED` (read where
+  the section is there, `!= 0`; ships as 0) and the wheel past the car's lock (`|currentLock| > 1`), full
+  force back towards the centre (damper 1) instead of the car's.
+- `ffEnabled` (+0x8, on from the constructor): off, the force is 0 and only the vibrations go out.
+- The constructor's `system/cfg/assetto_corsa.ini`: `[FORCE_FEEDBACK] FF_SKIP_STEPS` when the file reads
+  (ships as 0), else the constructor's own **1**, the port's old guess was 0; controls.ini's
+  `[FF_SKIP_STEPS] VALUE` before both; a "SideWinder Force Feedback Wheel (USB)" gets 4 whatever they say.
+- `InputDevice::sendFF` 0x14023f9b0's `cvttss2si`: a force too large for an int (over 214,748 times the
+  wheel's strength, from gains in the thousands) is full force **the other way**, as in AC. The one
+  difference kept: a force that is not a number sends nothing (AC: full force one way), as before.
+
+**Still not ported:** the damper effect (`InputDevice::initFF` makes a `GUID_Damper` effect; `sendFF` sets
+its coefficients to the car's damper x 10000 when it changes, and `[FF_EXPERIMENTAL] DAMPER_GAIN=1.0` ships
+on, so AC's wheels are damped and ours are not), the force post-processor (`cfg/ff_post_process.ini`,
+ships `ENABLED=0`), the rev LEDs. And rustyAC sends a magnitude only when it changed (AC: every due step,
+the same value again); the force is the same.
+
+| Proof | Result |
+|---|---|
+| **Windows, in process:** the game's own car (`car_oracle run --scenario spa_lap --track spa --car ks_ferrari_f2004`, `CAR_ORACLE_FF`) records every `sendFF(force, damper, userGain)` with the device's input and vibrations: 20,001 calls, 9,223 above 30 % of the wheel's strength, 420 above 100 %. `car_oracle ff-micro` hands them to the game's own `DICarControl` (constructor, `acquireControls`, `setVibrations`, `sendFF`) on a made-up wheel whose constant-force effect is a stand-in: the magnitude and flags its `SetParameters` gets. The example `ffb_check` plays the tape through `DiCarControl` and DirectInput's magnitude as `WheelDevice::send_ff` sends them | **68,001 calls IDENTICAL** in 25 settings, 46,195 forces sent. The drive with the wheel as AC's controls window leaves it (FF_GAIN 1, MIN_FF 0.05): every magnitude the game's, the largest **10000 (100 %)**, 9,222 past the old cap. The other 24: gains 0 to 1,000,000 and negative (1,992 overflow forces of -10000), minimum force, centre boost, skipped steps 0 / 1 / 2 / 4, no system file, the soft lock in 12 (1,367 full forces from weak requests), `ffEnabled` off, the SideWinder. Area `fresh`, part `ffb` (in `--quick`); `--fault` (the old cap back) is DIFFERENT at the second call |
+| flags | the game's `SetParameters` flags are `DIEP_START | DIEP_DIRECTION | DIEP_TYPESPECIFICPARAMS` (0x20000140) the first time, `DIEP_TYPESPECIFICPARAMS` (0x100) after: dinput.rs's |
+| unit tests | `force_feedback_is_on_with_no_cap_unless_asked` (keys and flags), `the_force_chain` (the soft lock, `ffEnabled`, the system file), `magnitude`'s overflow |
+
+**Rerun:** `CAR_ORACLE_FF=<scratch>/forces.txt car_oracle run --track spa --scenario spa_lap --car
+ks_ferrari_f2004 --out <dir> --root <root>`, then `car_oracle ff-micro --root <scratch>` (reads
+`forces.txt`, writes `ff.tape`), then the example `ffb_check <scratch>/ff.tape [--fault]`; or
+`FRESH_PARTS=ffb bash tools/proofs/fresh.sh`.
+
+**Resume here:** Linux through the kernel's uploads in WSL (no cap, a drive with strong forces); K1's
+open question (`INPUT_METHOD=AI`, `AUTO_CLUTCH=0`); `run_all.sh --quick`.

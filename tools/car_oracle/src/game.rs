@@ -12,6 +12,7 @@ pub mod ghost;
 pub mod telemetry;
 pub mod camera;
 pub mod clutch;
+pub mod ffb;
 pub mod mouse;
 pub mod multi;
 pub mod net;
@@ -920,9 +921,13 @@ extern "C" fn device_destructor(_this: *mut u8, _flags: u32) -> *mut u8 {
 /// `ICarControlsProvider::acquireControls(CarControls&, float dt, CarControlsInput&)`. Like the
 /// game's keyboard device it writes only what it has; the rest of `Car::controls` keeps the
 /// values the constructor gave it (no H-shifter request, no handbrake …).
-extern "C" fn device_acquire_controls(_this: *mut u8, controls: *mut u8, _dt: f32, _input: *const f32) {
+extern "C" fn device_acquire_controls(_this: *mut u8, controls: *mut u8, _dt: f32, input: *const f32) {
     let st = state();
     let c = st.controls;
+    if ffb::recording() {
+        // (CarControlsInput: the car's lock, its speed)
+        unsafe { ffb::note_input([*input, *input.add(1), c.steer]) };
+    }
     st.polled += 1;
     unsafe {
         wr(controls, CC_GEAR_UP, c.gear_up as u8);
@@ -946,7 +951,9 @@ extern "C" fn device_get_action(_this: *mut u8, action: i32) -> u8 {
     let st = state();
     (st.whole && action == 4 && st.controls.headlights) as u8
 }
-extern "C" fn device_send_ff(_this: *mut u8, _force: f32, _damper: f32, _gain: f32) {}
+extern "C" fn device_send_ff(_this: *mut u8, force: f32, damper: f32, gain: f32) {
+    ffb::record(force, damper, gain);
+}
 extern "C" fn device_get_ff_global_gain(_this: *mut u8) -> f32 {
     1.0
 }
@@ -957,7 +964,11 @@ extern "C" fn device_on_auto_shifter_changed(_this: *mut u8, _on: u8) {}
 extern "C" fn device_false(_this: *mut u8) -> u8 {
     0
 }
-extern "C" fn device_set_vibrations(_this: *mut u8, _def: *const u8) {}
+extern "C" fn device_set_vibrations(_this: *mut u8, def: *const u8) {
+    if ffb::recording() {
+        unsafe { ffb::note_vibrations(std::array::from_fn(|k| *(def as *const f32).add(k))) };
+    }
+}
 extern "C" fn device_set_engine_rpm(_this: *mut u8, _rpm: f32, _limiter: f32) {}
 
 // --- function wrappers -----------------------------------------------------------------------

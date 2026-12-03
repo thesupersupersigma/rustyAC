@@ -373,7 +373,9 @@ pub fn magnitude(ff: f32) -> i32 {
     if ff.is_nan() {
         return 0;
     }
-    ((ff * 10000.0) as i32).clamp(-10000, 10000)
+    // cvttss2si: beyond an i32 it gives i32::MIN, so a huge force is full force the other way
+    let x = ff * 10000.0;
+    (if (-2147483648.0..2147483648.0).contains(&x) { x as i32 } else { i32::MIN }).clamp(-10000, 10000)
 }
 
 impl Drop for DirectInput {
@@ -432,6 +434,7 @@ mod tests {
         }
         // spec 9.I.34, but not-a-number is no force
         assert_eq!((magnitude(1.5), magnitude(-2.0), magnitude(-0.99999), magnitude(0.00009), magnitude(f32::NAN)), (10000, -10000, -9999, 0, 0));
+        assert_eq!((magnitude(214748.3), magnitude(214748.4), magnitude(f32::INFINITY), magnitude(-1e9)), (10000, -10000, -10000, -10000));
         // the hand-built data format: 8 axes, 4 hats, 128 buttons inside the 272-byte state
         let format = joystick_format();
         assert_eq!(format.len(), 140);
