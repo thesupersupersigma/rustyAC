@@ -85,6 +85,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 11. clock guard, configs, row 5 done | csp_oracle refuses a future-dated cache; `configs` 6/6 (cache-hit-only entries counted); `csp::tyre_cast` (+0x6a5c50 with hysteresis, shifted casts, sink, sine, granularity, Perlin and simplex noise) 0 wrong on BDC S14, unreached branches forced; row 6 is not surface lookups (D by load goes with row 8) |
 | C5l Resume 10. Spa crash, row 5 batch ported | the csp Spa crash was the oracle's own future-dated AI payload cache (`CSP_ORACLE_FILES=1` read log); `Scene::tyre_rays` = +0x91aac0 with its batch +0x922c00: 420094 rays 0 wrong on BDC S14, AVX2 (8-wide) and SSE2 (4-wide) |
 | C5l Resume 8. record default, rows 3-4 ported | csp_oracle keeps the car's record (`CSP_ORACLE_RECORD=0` off), an armed C5l compare that never ran fails (exit 3); `csp::tyre_frame` (row 3) and `csp::tyre_grid` with CSP's sincosf (row 4) equal every step on BDC S14 and VRC alpha 2026 600 steps, unreached branches forced |
 | C5l Resume 7. row 2 ported | `csp::tyre_rate` (+0x6a0893..+0x6a0cd7 with +0x8c8ff0/+0x8c9150): Tyre+0x14/+0x7c/+0x250/+0x560 and the smoothing state equal as bits every step, BDC and VRC 600 steps, tc_thermal/tc_master/tc_v3 300 |
@@ -98,7 +99,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0). Next: row 5's caller +0x6a5c50. About 5-8 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load. Next: row 7 (+0x6a7190) with +0x6aabf0/+0x6aad30. About 4-7 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -1850,8 +1851,8 @@ The record path in call order (step 1, counts for 4 wheels; "new" = not run with
 | 2 | stiffness / LUT block | +0x8c8ff0, +0x8c9150, +0x14a2120, +0x14a3780, +0x72d200 | 0x160, 0x6d, 0xc2, 0x61, 0x12d | per-step radial stiffness Tyre+0x14 (data.k) and Tyre+0x250/+0x560/+0x7c from LUTs (front if wheel<2), smoothed; +0x72d200 runs 66× (**ported in Resume 7**: `csp::tyre_rate`, kind `T` equal every step) | every wheel, every step (new) | (with 1) |
 | 3 | hub frame, field resets | tyre step +0x6a0cd7..+0x6a1438 (+0x8ccf90 inline) | | reset timer, speed scale on four fields, hub matrix via the hub's vtable +8, zeroes Tyre+0x334.., guard on an infinite wheel speed, ray grid size (**ported in Resume 8**: `csp::tyre_frame`, kind `F` equal every step) | every wheel | 0.5 |
 | 4 | ray grid | +0x6ab050, +0x6aca80, +0x6abef0 | 0x8f, 0x168, 0x1ce | (2·n+1)·(2·m+1) rays per wheel, rotated by a step angle (vec3×mat3 800×, mat3×mat3 796×); **done in Resume 8** (`csp::tyre_grid`, kind `Y`) | every wheel (new) | 1 |
-| 5 | raycasts ("Car #1/Tyre/Raycasts", "Post RC") | +0x6a5c50 → +0x91aac0 → +0x922c00 → +0x18d41e0 | 0x96b, 0x26, 0x2106, 0x74 | batched ray query on CSP's scene; +0x18d41e0 per ray (88×), sibling of C5h's +0x18d4260 | 7 batches per step (new) | 2 |
-| 6 | surface / ray processing | +0x6aabf0, +0x6aad30, +0x922390, +0x9229f0 | | surface lookup per hit (twice as many calls as without the record) | every wheel | (with 5) |
+| 5 | raycasts ("Car #1/Tyre/Raycasts", "Post RC") | +0x6a5c50 → +0x91aac0 → +0x922c00 → +0x18d41e0 | 0x96b, 0x26, 0x2106, 0x74 | batched ray query on CSP's scene; +0x18d41e0 per ray (88×), sibling of C5h's +0x18d4260 | 7 batches per step (new) | 2 (**ported in Resumes 10-11**: `Scene::tyre_rays`, `csp::tyre_cast`, kinds `B`/`C`) |
+| 6 | surface / ray processing | +0x6aabf0, +0x6aad30, +0x922390, +0x9229f0 | | surface lookup per hit (twice as many calls as without the record); **Resume 11**: +0x6aabf0/+0x6aad30 are the friction D by load (with row 8), +0x922390/+0x9229f0 scene plumbing (done with 5) | every wheel | (with 5) |
 | 7 | addGroundContact, CSP's own body | +0x6a7190 (+0x8cdb60, +0x8cd9f0, +0x8cae80) | 0x11f0 | contact point/normal from the ray grid | every wheel (new; without the record +0x6a70c0 forwards to acs) | 1-2 |
 | 8 | addTyreForcesV10, CSP's own body | +0x6a84a0 (+0x68fd60) | 0x2738 (0x20e) | tyre forces | every wheel (new) | 2-3 |
 | 9 | forces on the body | +0x118a580 (+0x118b250 → +0x494720) | | add force at local position ×4, torque | every wheel | (ported: C5g) |
@@ -2168,7 +2169,9 @@ about 3-4 sessions; the path is about 12-16.
 Scene::tyre_rays` = +0x91aac0 → +0x922c00 → +0x18d41e0, Resume 10). Next: the rest of row 5, its caller +0x6a5c50
 (a lambda: per-wheel hysteresis that lengthens the rays by `*a1[0]` while a ray hit last step, `a1+32`/`a1+40`
 surface paths +0x6ab100/+0x6ab370, mode 2 at `*a1[64]` with +0x69f060 per hit; which branches the cars reach is not
-surveyed yet). Resume 11 did the clock guard and the `configs` difference (below). Sessions left: about 5-8.
+surveyed yet). Resume 11 did the clock guard, the `configs` difference and ported +0x6a5c50 (`csp::tyre_cast`,
+below); row 6 turned out to be the friction D by load (+0x6aabf0/+0x6aad30). Next: row 7 (+0x6a7190) with them.
+Sessions left: about 4-7.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2226,3 +2229,34 @@ the check, so CSP's second start at a track with IGNORE_OTHER_CONFIGS also loads
 no ConfigsCache and loads as CSP's first start (`shortcut:` in csp::config::load_all); no case runs
 acu_yasmarina, so csp_configs.py counts such entries ("read only on a cache hit") instead of comparing them:
 `configs` 6/6 IDENTICAL, 1 counted.
+
+Resume 11, row 5's caller: +0x6a5c50 is the tyre step's lambda (called at +0x6a27f2, +0x6a3ad5, +0x6a407f), now
+`csp::tyre_cast::cast`. Captures: [0] hysteresis length, [8] the acs Tyre (+0xc width, +0x10 reach, +0x628
+wheel, +0x640 car), [16]/[24] set to the table's second half and 0.5 after a hysteresis cast, [32] depth, [40]
+height, [48] the ground plane's normal (y set to 1 after a shifted cast), [56] the plane's point (x +48, z +56),
+[64] mode, [80] first noisy point, [88] first noise. In order: (A) with 2..512 rays and a hysteresis, rays 1..n
+that hit last time (table +0x2856a60, 1024 B per wheel and car) are lengthened, the table updated and the
+length taken back after the cast; (B) the batch +0x91aac0, or with a height the shifted casts +0x6ab100 /
++0x6ab370 (origin moved to the plane at the ray's end, normals turned by +0x69ef00), and the sink of surfaces
+whose CSP table byte 18 is set (distance minus depth over the ray's steepness, dropped past the length);
+(C) in mode 2 the surface noise +0x69f060 on downward rays: the sine (+0x69f590, SIN_HEIGHT/SIN_LENGTH), the
+granularity (+184, three sines) and CSP's own noise kinds from table byte 14 (1: Perlin +0x69f440 →
++0x6ac210, normal +0x6ab910; else simplex +0x69f2f0 → +0x6ac4b0 / +0x3e82a0, normal +0x6abb80; -1 only with
+byte 17 and global +0x2803216, at 0.8 of the height; octaves byte 15, persistence +8); the hit moves by the
+noise over the steepness and its normal turns. Installed cars reach only the plain batch and mode 2 (all four
+surveyed: hysteresis, depth and height 0); Spa's grass (GRS-CUT, SIN_HEIGHT 0.03) gives the sine with normal.
+Proofs, break kind `C` on +0x6a5c50 (answers, rays after, hysteresis table, captures written, all as bits),
+BDC S14 on `oracle/game/track_spa_grass.ryin` (`LAP=... BRK=6a5c50C bash re/scratch/taskC5l/survey.sh`): 1500
+steps 6085 casts 0 wrong (5289 sine lookups). The rest forced with `CSP_ORACLE_CAST` (600 steps each,
+`re/scratch/taskC5l/r11/force.sh` and `noise.sh`): hysteresis + granularity + sink 2584/0, shifted 2481/0,
+shifted with sink 3118/0 and 2541/0, Perlin (noise=1) 2482/0, simplex (noise=2) 2482/0, kind -1 enabled with
+granularity 2483/0, kind -1 not enabled (the sine) 2482/0. sinf/cosf/expf/log2f are Rust std's (the same UCRT on
+Windows; `shortcut:` in tyre_cast.rs).
+
+Row 6 (survey, Resume 11): not surface lookups. +0x922390 is a lazily made 16-byte singleton getter (+0x2885370)
+used by the scene code; +0x9229f0 is the scene's ready state, already handled in the batch (casts "before CSP's
+scene was ready" counted by kind `C`). +0x6aabf0 and +0x6aad30 (0x13b each, the same body on two blocks, +0x138
+and +0x1b8) take the tyre model and a load: a LUT (+312, by +0x5ad680 or a callback when byte +2089) when one is
+loaded, else a power curve (+0x1db47a0 powf, +572/+568) or the linear `load * 0.0005 * (+96) + (+92)`, divided by
+`1 + 0.2 * clamp(+880 * 0.01, 0, 1)`: the extended model's friction D by load (DX/DY), so they belong with row 8's
+forces, called from the tyre step and from acs's tyre code (+0x8cb850). Next: row 7 (+0x6a7190) with them.
