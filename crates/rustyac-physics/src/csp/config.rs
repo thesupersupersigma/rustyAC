@@ -106,6 +106,7 @@ fn load_all(f: &Folders, std: &[u8], files: Vec<PathBuf>, kind: &str, dirs: Vec<
         }
         let after = if first { vec![generic.clone()] } else { Vec::new() };
         let Some(s) = one(file, after, 10000 * (n - 1 - i) as i64, true) else { continue };
+        // shortcut: no ConfigsCache, so CSP's first start; on a cache hit (sub_18141B750) CSP skips this check and loads the dropped files too, port the cache if a run must match a later start
         let basic = s.iter().find(|(name, _)| name == b"BASIC");
         ignore |= basic.and_then(|(_, keys)| keys.iter().find(|(k, _)| k == b"IGNORE_OTHER_CONFIGS")).is_some_and(|(_, v)| inipp::truthy(v.first()));
     }

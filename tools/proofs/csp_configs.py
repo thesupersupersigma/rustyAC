@@ -51,7 +51,8 @@ for line in open(ours_path, encoding='utf-8', errors='replace', newline='\n').re
     elif cur is not None and line:
         cur.append(line)
 
-total, same, bad, ids, stale, known = 0, 0, [], set(), 0, 0
+total, same, bad, ids, stale, known, hit = 0, 0, [], set(), 0, 0, 0
+IGNORE = 'BASIC\x1fIGNORE_OTHER_CONFIGS\x1f1'
 folder = f'{ac}/cache/csp_configs'
 zips = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
 install = max((s for z in zips for e in zipfile.ZipFile(f'{folder}/{z}').infolist()
@@ -69,6 +70,11 @@ for z in zips:
         if cid in KNOWN:
             known += 1
             continue
+        # CSP on a ConfigsCache hit (sub_18141B750) skips the IGNORE_OTHER_CONFIGS check, so a later start
+        # also reads the extension\config files it dropped; rustyAC loads as CSP's first start
+        if not runs and any(IGNORE in l for k, rs in ours.items() if k[0] == cid for _, l in rs):
+            hit += 1
+            continue
         total += 1
         ids.add(cid)
         if any(sorted(l) == lines for _, l in runs):
@@ -76,7 +82,7 @@ for z in zips:
         else:
             bad.append((cid, e.filename, runs, lines))
 
-note = f'{len(ids)} cars and tracks the game loaded, {stale} entries from an older CSP install skipped, {known} entries of cars with encrypted data not compared'
+note = f'{len(ids)} cars and tracks the game loaded, {stale} entries from an older CSP install skipped, {known} entries of cars with encrypted data not compared, {hit} read only on a cache hit (IGNORE_OTHER_CONFIGS skipped)'
 if total and not bad:
     print(f'IDENTICAL | {same}/{total} cached configs load the same ({note})')
 else:

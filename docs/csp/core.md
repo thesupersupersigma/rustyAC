@@ -2168,7 +2168,7 @@ about 3-4 sessions; the path is about 12-16.
 Scene::tyre_rays` = +0x91aac0 → +0x922c00 → +0x18d41e0, Resume 10). Next: the rest of row 5, its caller +0x6a5c50
 (a lambda: per-wheel hysteresis that lengthens the rays by `*a1[0]` while a ray hit last step, `a1+32`/`a1+40`
 surface paths +0x6ab100/+0x6ab370, mode 2 at `*a1[64]` with +0x69f060 per hit; which branches the cars reach is not
-surveyed yet). Sessions left: about 5-8.
+surveyed yet). Resume 11 did the clock guard and the `configs` difference (below). Sessions left: about 5-8.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2215,3 +2215,14 @@ answers and index: `BRK=91aac0B bash re/scratch/taskC5l/survey.sh bdc_streetspec
 0 wrong, 0 index wrong (8-wide, plus 94 short calls); with `CSP_ORACLE_ISA=sse2 BRK=18d4260n,91aac0B` the
 4-wide path, 420094 / 0. State 1 (no 4-wide rays) cannot happen with this Embree on x64. ks_ferrari_f2004 has no
 record, so no extended-tyre rays.
+
+Resume 11 (2026-12-03): csp_oracle refuses to start when `<root>\cache` holds a file dated in the future
+(names them, exit 2; Resume 10's crash). The csp `configs` case's one difference was cache entry 457b0869 in
+`cache\csp_configs\acu_yasmarina.zip`: `extension\config\tracks\loaded\acu_yasmarina.ini` (Paul12451's config),
+written 10 minutes after the track's own `extension\ext_config.ini` entry (Mitch9's, `[BASIC]
+IGNORE_OTHER_CONFIGS=1`). The track loader +0x141a1a0 / per file +0x1416320 sets the ignore flag only when it
+parses the file; on a ConfigsCache hit (+0x141b750, "[ConfigsCache] Loaded cached version of") it returns before
+the check, so CSP's second start at a track with IGNORE_OTHER_CONFIGS also loads the dropped files. rustyAC keeps
+no ConfigsCache and loads as CSP's first start (`shortcut:` in csp::config::load_all); no case runs
+acu_yasmarina, so csp_configs.py counts such entries ("read only on a cache hit") instead of comparing them:
+`configs` 6/6 IDENTICAL, 1 counted.

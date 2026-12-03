@@ -514,7 +514,9 @@ sub_181416320, file search sub_18142BFC0):
 - The files are read with index n-1 down to 0 (`PREFIX_...` numbers from 10000 x index); the first file
   outside the user folder gets `extension\config\<kind>\generic\generic.ini` included after it (alone,
   uncached, when there is no such file); `[BASIC] IGNORE_OTHER_CONFIGS` drops later `extension\config`
-  files. Include folders: user, `extension\config`, `extension\lua`, each `\<kind>`.
+  files, but only when the file was parsed: a file served from the ConfigsCache (sub_18141B750) skips the
+  check, so CSP's second start at acu_yasmarina also loads `extension\config\tracks\loaded\acu_yasmarina.ini`
+  (cache entry 457b0869); rustyAC keeps no cache and loads as CSP's first start. Include folders: user, `extension\config`, `extension\lua`, each `\<kind>`.
 - `read()` answers (car reader sub_18150C4D0): `car/id`, `car/skin`, `car/index`,
   `data/<file>/<section>/<key>` (the car's data, first value), `meta/year` (ui_car.json, else
   `data_car_years.ini`, else 2000), `meta/open_wheeler` (ui tags), `meta/has_rain_tyres`,
