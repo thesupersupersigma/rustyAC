@@ -85,6 +85,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 10. Spa crash, row 5 batch ported | the csp Spa crash was the oracle's own future-dated AI payload cache (`CSP_ORACLE_FILES=1` read log); `Scene::tyre_rays` = +0x91aac0 with its batch +0x922c00: 420094 rays 0 wrong on BDC S14, AVX2 (8-wide) and SSE2 (4-wide) |
 | C5l Resume 8. record default, rows 3-4 ported | csp_oracle keeps the car's record (`CSP_ORACLE_RECORD=0` off), an armed C5l compare that never ran fails (exit 3); `csp::tyre_frame` (row 3) and `csp::tyre_grid` with CSP's sincosf (row 4) equal every step on BDC S14 and VRC alpha 2026 600 steps, unreached branches forced |
 | C5l Resume 7. row 2 ported | `csp::tyre_rate` (+0x6a0893..+0x6a0cd7 with +0x8c8ff0/+0x8c9150): Tyre+0x14/+0x7c/+0x250/+0x560 and the smoothing state equal as bits every step, BDC and VRC 600 steps, tc_thermal/tc_master/tc_v3 300 |
 | C5l Resume 7. master curve ported | USE_MASTER_CURVE (+0x8e5e10 fit, +0x8ee150 quadrature, +0x8e5720 Cholesky) and the empty PERFORMANCE_MAP; test car tc_master equal in process; VRC's resetSuspensionDamageLevel crash = oracle record 0 (`REC=1` drives) |
@@ -97,7 +98,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Next: row 5 (the raycasts). About 6-9 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0). Next: row 5's caller +0x6a5c50. About 5-8 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -2163,16 +2164,17 @@ about 3-4 sessions; the path is about 12-16.
   BDC 2400 / 0 with single ray 12, m = 0 4, half step 8, turned rows 2376, both angled sides.
 
 **Resume here (C5l):** rows 1-4 are ported and equal in process (`csp::tyre_ext`/`tyre_compound`/
-`tyre_gen`/`tyre_thermal`, `tyre_rate`, `tyre_frame`, `tyre_grid`). Next: row 5, the raycasts
-(+0x6a5c50 → +0x91aac0 → +0x922c00 → +0x18d41e0) on the list kind `Y` proves; start from C5h's ray
-compare (kinds e/y/v/s) and check whether +0x922c00's batch is the same Embree scene. Sessions
-left: about 6-9.
+`tyre_gen`/`tyre_thermal`, `tyre_rate`, `tyre_frame`, `tyre_grid`), and row 5's batch (`rustyac_ode::csp_ray::
+Scene::tyre_rays` = +0x91aac0 → +0x922c00 → +0x18d41e0, Resume 10). Next: the rest of row 5, its caller +0x6a5c50
+(a lambda: per-wheel hysteresis that lengthens the rays by `*a1[0]` while a ray hit last step, `a1+32`/`a1+40`
+surface paths +0x6ab100/+0x6ab370, mode 2 at `*a1[64]` with +0x69f060 per hit; which branches the cars reach is not
+surveyed yet). Sessions left: about 5-8.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
 CSP worker at dwrite.dll+0x14333b0 (null + 0x90, `AISpline::loadFast` on the stack). The oracle built
-from c7aa4e71's sources crashes the same way on the same drive, so it is the install, not Resume 8's
-code. csp was 75 / 75 on 2026-11-30 20:09, and at 07:12 on 2026-12-01 the install's extension/config-ext,
+from c7aa4e71's sources crashes the same way on the same drive, so it is not Resume 8's code (nor the
+install: Resume 10 below found the cause in the oracle's own cache). csp was 75 / 75 on 2026-11-30 20:09, and at 07:12 on 2026-12-01 the install's extension/config-ext,
 weather, weather-controllers, lua/pp-filters and system/cfg/ppfilters lost entries (folder times only,
 no new files).
 
@@ -2184,3 +2186,32 @@ the next game start from CM. Their content was not found in plain text in the in
 folder or `Content Manager.exe` (0.8.2895.40668, file date 2026-08-09, packed). Whether this is CM's own
 behaviour or something added to it is open. Not proven to cause the Spa crash. Super's checks come before
 any csp run (the oracle loads CSP from the install).
+Resume 10 (2026-12-03): the Spa crash is the oracle's own payload cache, not the install. With
+`CSP_ORACLE_FILES=1` (new: csp_oracle logs every file opened for reading) the CSP worker T7 reads
+`content/tracks/spa/ai/fast_lane.ai`, the grid cache, then
+`re/csp/fakeac/cache/ai_payloads/magione__38400d8eb5e5e5df.bin` (CSP names the cache after race.ini's
+`TRACK=magione`, keyed by the spline's hash) and faults at once. That file and its pit-lane twin were dated
+2026-12-10 09:11, the day the clock jumped. +0x577d00 (CSP's payload loader, "Loading cached payloads for")
+compares the cache's file time with the `.ai` file's and then calls +0x1433320, which reads a path from the
+global +0x2820268/+0x2820270 that the oracle never sets (null + 0x80, string length at +0x90). A fresh cache
+file takes the same loader without the fault; the fresh file re-dated to 2026-12-10 faults again, so the
+future date alone is the trigger. Fixed by moving the three future-dated files (two payloads, one Spa grid
+`spa__a7b409740d06cf95.bin`) to `re/scratch/taskC5l/r10/payloads_moved/`; CSP rebuilt them and Spa and Monza
+run. If the clock jumps again: `find re/csp/fakeac/cache -newermt now -type f` lists the files to move. The
+"pure" pp-filter the CSP log asks for is named by Documents\Assetto Corsa\cfg\extension\graphics_adjustments.ini
+`[SCRIPTABLE_FILTER] ENABLED=1, IMPLEMENTATION=pure` (the install's own default is `ENABLED=0`); weather_fx.ini
+there also names `CONTROLLER='pureCtrl static'`. Neither is read by the oracle (its own cfg).
+
+Resume 10, row 5's batch: +0x91aac0 (count, rays of 28 B: origin, direction, length; answers of 24 B: mesh,
+normal, distance; returns the first hit's index or -1) calls the batch +0x922c00, which falls back ray by ray to
++0x932900 only while CSP's scene is not built (0x7FFFFFFF). The batch's packet width is the scene's state byte
+(+0x9223e0: 3 when Embree reports native 8-wide rays, 2 for 4-wide, else 1), with `rtcIntersect1`-style calls
+(+0x18d4130) for four rays or fewer. It keeps Embree's `tfar` as the distance (not the hit point's distance: that
+was 38808 of 420094 rays off by an ulp or two), the length on a miss, and turns the normal like the single cast
+(+0x922b80, now `Scene::normal`). Proofs: break kind `P` on `rtcIntersect8` (+0x18d41e0) checks each active lane
+against the port's single-ray `intersect`: BDC S14 600 steps 420000 lanes, 0 wrong (the only other input is the
+mask, which CSP's Embree does not read). Break kind `B` on +0x91aac0 checks `Scene::tyre_rays` against its
+answers and index: `BRK=91aac0B bash re/scratch/taskC5l/survey.sh bdc_streetspec_s14_v4 600 r10/b2` 420094 rays
+0 wrong, 0 index wrong (8-wide, plus 94 short calls); with `CSP_ORACLE_ISA=sse2 BRK=18d4260n,91aac0B` the
+4-wide path, 420094 / 0. State 1 (no 4-wide rays) cannot happen with this Embree on x64. ks_ferrari_f2004 has no
+record, so no extended-tyre rays.
