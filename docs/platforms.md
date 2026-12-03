@@ -46,7 +46,7 @@ and the plan: [platform_differences.md](platform_differences.md).
 - **F1 (branch `web`), section 18:** force feedback as AC: on, no cap (`--ffb-cap` / `--no-ffb`
   opt in), the soft lock and the system file's settings ported, the chain held against the game's
   own `SetParameters` over a strong drive (Windows and Linux, the kernel's uploads up to full strength); K1's question answered (the AI
-  driver of `INPUT_METHOD=AI` loses its aid with AUTO_CLUTCH=0, fixed). Resume at 18.
+  driver of `INPUT_METHOD=AI` loses its aid with AUTO_CLUTCH=0, fixed). Done; the damper effect is next.
 
 ## 1. Plain-English summary
 
@@ -2265,9 +2265,12 @@ the same value again); the force is the same.
 | **Linux, a drive** (P3c's `ffdrive.sh` with `re/scratch/taskF1/ffdrive_user.sh`: no bindings, the game started **without** `--ffb`, BMW M3 E30 at Laguna Seca, the keyboard first, then the fake G29 turned to and fro, pedals pressed) | "force feedback ON (the constant force made on /dev/input/event0, opened read-write)"; the kernel got **12,162 uploads**, levels **-27171 .. 32767** (32767 = the wheel's full strength), 11,611 not zero; the game's end line "12160 updates sent, **largest 100 %**, errors: none" (before F1, capped: 24.19 %) |
 | **K1's question** (section 17): `car_oracle clutch-micro` now also makes the session's device an `AIDriver` (its class, and what its constructor 0x140298c60 sets that the manager reads) before the game's own `DrivingAssistManager`: AUTO_CLUTCH 0 / 1, offline / server off / on | the game: **off** with AUTO_CLUTCH=0 or the server's off (`0 1`), on otherwise. `clutch_check`: 24 sessions **IDENTICAL** (6 of them the AI driver's at Magione, through a reset and a new session); before the fix DIFFERENT ("step 0 has (true, true), the game (false, true)") |
 
+| `run_all.sh --quick` (13 of 14 areas, in two parts: the PC turned off during the first) | **190 of 190 IDENTICAL**, 0 errors: physics 9, dumps 6, render 18, shaders 4, fresh 67 (with `ffb` and the clutch's AI sessions), net 20, gui 29, python 1, sound 4, replays 6, launcher 2, browser 24, ai_page 10. **csp not run**: the suspect `extension/internal/patch.lua` / `user.lua` were back in the install (written 2026-12-03 00:30), and csp runs wait until Super quarantines them |
+| clippy `-D warnings --all-targets` (Windows, Linux with `wgpu`, both wasm targets, car_oracle) | clean |
+
 **Rerun:** `CAR_ORACLE_FF=<scratch>/forces.txt car_oracle run --track spa --scenario spa_lap --car
 ks_ferrari_f2004 --out <dir> --root <root>`, then `car_oracle ff-micro --root <scratch>` (reads
 `forces.txt`, writes `ff.tape`), then the example `ffb_check <scratch>/ff.tape [--fault]`; or
 `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`.
 
-**Resume here:** `run_all.sh --quick`.
+**Done.** Left for later: the damper effect (above), the post-processor, the csp area of this commit's quick run.
