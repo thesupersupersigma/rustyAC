@@ -21,7 +21,7 @@ fn main() {
     use std::io::BufRead;
 
     use rustyac_game::input::bindings::{default_ini, Bindings};
-    use rustyac_game::input::dinput::{axis_value, magnitude, DiState, FF_CAP};
+    use rustyac_game::input::dinput::{axis_value, magnitude, DiState};
     use rustyac_game::input::pad::{motor_word, JoypadCarControl, PadState, XInput};
     use rustyac_game::input::wheel::{DiCarControl, WheelDevice};
     use rustyac_game::input::Extra;
@@ -122,7 +122,7 @@ fn main() {
             Some("ff") => {
                 let ff: f32 = f[1].parse().expect("force");
                 let _ = wheel.di.send_ff(joy, ff);
-                println!("ff {} magnitude {}", f[1], magnitude(ff.clamp(-1.0, 1.0) * FF_CAP));
+                println!("ff {} magnitude {}", f[1], magnitude(ff));
                 continue;
             }
             Some("rumble") => {

@@ -543,8 +543,10 @@ const FF_SAID_GAIN: u8 = 2;
 pub struct WheelDevice {
     pub di: DirectInput,
     pub control: DiCarControl,
-    /// Force feedback is on (`--ffb`, a wheel that has it, and it could be set up).
+    /// Force feedback is on (`[RUSTYAC] FFB`, a wheel that has it, and it could be set up).
     pub ffb: bool,
+    /// `Bindings::ffb_cap`: the share of the wheel's strength no force goes beyond (1: none).
+    ff_cap: f32,
     /// What happened while the devices were set up, for the console.
     pub notes: Vec<String>,
     /// The steering axis as it was at the last look (to see whether somebody turns it).
@@ -633,20 +635,18 @@ impl WheelDevice {
         if control.shifter.unproven() {
             notes.push(format!("unproven: [SHIFTER] has a button number outside -32..143 ({:?}): taken as not held (the game reads whatever lies in its memory there)", control.shifter.buttons));
         }
-        let mut device = WheelDevice { di, control, ffb: false, notes, last_axes: [0.0; 3], moved: false, force_on: false, ff_stats: FfStats::default() };
+        let mut device = WheelDevice { di, control, ffb: false, ff_cap: bindings.ffb_cap, notes, last_axes: [0.0; 3], moved: false, force_on: false, ff_stats: FfStats::default() };
         if ffb {
             match device.steer_joy() {
                 Some(joy) => match device.di.enable_ff(joy) {
                     Ok(made) => {
                         device.ffb = true;
-                        device.notes.push(format!(
-                            "force feedback ON{made}, capped at {:.0} % of the wheel's strength",
-                            super::dinput::FF_CAP * 100.0
-                        ));
+                        let cap = if device.ff_cap < 1.0 { format!(", capped at {} % of the wheel's strength", device.ff_cap * 100.0) } else { String::new() };
+                        device.notes.push(format!("force feedback ON{made}{cap}"));
                     }
                     Err(message) => device.notes.push(format!("no force feedback: {message}")),
                 },
-                None => device.notes.push("--ffb: no wheel is bound, no force feedback".to_string()),
+                None => device.notes.push("no wheel is bound, no force feedback".to_string()),
             }
         }
         Some(device)
@@ -711,7 +711,8 @@ impl WheelDevice {
                 let line = format!("force feedback: every force is 0: the gain is 0 (the bindings' [STEER] FF_GAIN {}, the car's own gain {user_gain})", self.control.ff_gain);
                 self.say_once(FF_SAID_GAIN, line);
             }
-            let sent = self.di.send_ff(joy, if active { out } else { 0.0 });
+            // (the cap, if any, is a share of the wheel's strength: the force is held there first)
+            let sent = self.di.send_ff(joy, if active { if self.ff_cap < 1.0 { out.clamp(-1.0, 1.0) * self.ff_cap } else { out } } else { 0.0 });
             self.count_ff(sent);
             self.force_on = active;
         }
@@ -728,7 +729,7 @@ impl WheelDevice {
         }
     }
 
-    /// `--ffb-test`: one force straight to the steering wheel (-1..1 of the capped strength),
+    /// `--ffb-test`: one force straight to the steering wheel (-1..1 of its strength),
     /// counted as the car's are.
     pub fn send_test_ff(&mut self, ff: f32) -> Result<Option<i32>, String> {
         let joy = self.steer_joy().ok_or("no wheel steers")?;

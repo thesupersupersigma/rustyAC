@@ -15,7 +15,7 @@
 //!   DirectInput number.
 //! - **Values:** the raw value in the device's range, found again from SDL's -32768..32767,
 //!   to DirectInput's -10000..10000 as `MulDiv` rounds.
-//! - **Force:** DirectInput's magnitude (`dinput.rs`, capped the same) as SDL's level, the
+//! - **Force:** DirectInput's magnitude (`dinput.rs`) as SDL's level, the
 //!   smallest that SDL's own DirectInput backend turns back into that magnitude.
 //!
 //! As on Windows: an Xbox-layout pad is listed but read through [`super::pad`]'s `XInput`.
@@ -46,9 +46,6 @@ impl Default for DiState {
         DiState { axes: [0.0; 8], povs: [0; 4], buttons: [0; 128] }
     }
 }
-
-/// As `dinput.rs`.
-pub const FF_CAP: f32 = 0.3;
 
 /// `InputDevice::poll`'s scaling, as `dinput.rs`.
 pub fn axis_value(raw: i32) -> f32 {
@@ -444,7 +441,7 @@ impl DirectInput {
         if entry.haptic.is_null() {
             return Ok(None);
         }
-        let magnitude = magnitude(ff.clamp(-1.0, 1.0) * FF_CAP);
+        let magnitude = magnitude(ff);
         if entry.ff_started && magnitude == entry.last_magnitude {
             return Ok(None);
         }

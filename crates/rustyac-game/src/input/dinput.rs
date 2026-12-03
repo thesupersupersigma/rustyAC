@@ -6,8 +6,8 @@
 //!
 //! Differences from AC, on purpose: devices are opened non-exclusive (AC takes every
 //! controller exclusively), an Xbox pad's DirectInput twin is listed but not opened (the pad
-//! is read through XInput), a failed read keeps the last state (AC reads zeros), and force
-//! feedback exists only with `--ffb`, capped far below the wheel's strength.
+//! is read through XInput), a failed read keeps the last state (AC reads zeros). Force feedback is AC's: on, no cap
+//! (`--ffb-cap` / `[RUSTYAC] FFB_CAP` add one, in `wheel.rs`).
 
 use std::ffi::c_void;
 
@@ -38,11 +38,6 @@ impl Default for DiState {
 pub fn axis_value(raw: i32) -> f32 {
     raw as f32 * 0.0001
 }
-
-/// Force feedback is never stronger than this share of the wheel's own maximum: every force
-/// is scaled by it before it is sent (the device's own gain setting is left alone: whether
-/// a driver honours it cannot be seen from here).
-pub const FF_CAP: f32 = 0.3;
 
 pub struct DiDevice {
     /// AC's `JOY` number: the place in the enumeration.
@@ -336,13 +331,13 @@ impl DirectInput {
         Ok(String::new())
     }
 
-    /// `InputDevice::sendFF` (the constant force only): -1..1, scaled to the capped strength.
-    /// A number that is not one sends no force (AC would send full force one way). Returns the
-    /// magnitude sent (`None`: nothing to send), or DirectInput's error.
+    /// `InputDevice::sendFF` (the constant force only): -1..1 of the wheel's strength, beyond
+    /// that held at full strength. A number that is not one sends no force (AC would send full
+    /// force one way). Returns the magnitude sent (`None`: nothing to send), or DirectInput's error.
     pub fn send_ff(&mut self, joy: i32, ff: f32) -> Result<Option<i32>, String> {
         let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return Ok(None) };
         let Some(effect) = &entry.effect else { return Ok(None) };
-        let magnitude = magnitude(ff.clamp(-1.0, 1.0) * FF_CAP);
+        let magnitude = magnitude(ff);
         if entry.ff_started && magnitude == entry.last_magnitude {
             return Ok(None);
         }

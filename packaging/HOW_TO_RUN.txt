@@ -193,8 +193,12 @@ shows). A level goes up to its highest and then to
 off, as in the game. The numbers are the game's own: the level and count its
 own message shows, and the brake bias of its shared memory (brakeBias).
 
-A wheel is read through your Assetto Corsa bindings; add --ffb for force
-feedback (low strength).
+A wheel is read through your Assetto Corsa bindings and gets force feedback
+while it drives, as in Assetto Corsa, at the strength of your bindings (the
+controls window's force feedback gain, filter and minimum force) and the
+car's. --no-ffb switches it off; --ffb-cap 30 holds every force at 30 % of
+the wheel's strength or less (also [RUSTYAC] FFB=0 / FFB_CAP=30 in
+rustyac_controls.ini).
 
 
 4. Licenses

@@ -115,6 +115,11 @@ pub struct Bindings {
     /// `[RUSTYAC] CLUTCH_OVERRIDE` or `--clutch-override`. Not AC's: there the automatic clutch
     /// overwrites the pedal, whatever device it is.
     pub clutch_override: bool,
+    /// `[RUSTYAC] FFB`, off with `--no-ffb`: force feedback to a wheel that drives (on, as in AC).
+    pub ffb: bool,
+    /// `[RUSTYAC] FFB_CAP` or `--ffb-cap`, as a share (1 = none, as in AC): no force stronger than
+    /// this share of the wheel's own maximum.
+    pub ffb_cap: f32,
     /// rustyAC's own pad buttons.
     pub pad_reset: PadButton,
     pub pad_pause: PadButton,
@@ -247,6 +252,8 @@ fn add_own_sections(ini: &mut ControlsIni) {
     default("RUSTYAC", "USE_LEGACY_GAMEPAD_CODE", "0");
     default("RUSTYAC", "COMMAND_MODIFIER", "AUTO");
     default("RUSTYAC", "CLUTCH_OVERRIDE", "0");
+    default("RUSTYAC", "FFB", "1");
+    default("RUSTYAC", "FFB_CAP", "100");
     default("RUSTYAC_RESET", "XBOXBUTTON", "BACK");
     default("RUSTYAC_PAUSE", "XBOXBUTTON", "START");
     // a second key for each action: WASD beside the arrows, E / Q for the gears
@@ -337,6 +344,8 @@ impl Bindings {
             input_method: if method.is_empty() { "X360".to_string() } else { method },
             use_legacy_gamepad_code: ini.get_int("RUSTYAC", "USE_LEGACY_GAMEPAD_CODE") != 0,
             clutch_override: ini.get_int("RUSTYAC", "CLUTCH_OVERRIDE") != 0,
+            ffb: ini.get_int("RUSTYAC", "FFB") != 0,
+            ffb_cap: ini.get_float("RUSTYAC", "FFB_CAP").clamp(0.0, 100.0) / 100.0,
             pad_reset: button("RUSTYAC_RESET"),
             pad_pause: button("RUSTYAC_PAUSE"),
             keep: true,
@@ -374,6 +383,10 @@ impl Bindings {
     pub fn load(options: &Options, notes: &mut Vec<String>) -> Bindings {
         let mut bindings = Bindings::load_from(options, ac_controls_path(), notes);
         bindings.clutch_override |= options.clutch_override;
+        bindings.ffb &= !options.no_ffb;
+        if let Some(cap) = options.ffb_cap {
+            bindings.ffb_cap = cap / 100.0;
+        }
         bindings
     }
 
@@ -468,7 +481,11 @@ impl Bindings {
              ; [RUSTYAC] COMMAND_MODIFIER: the key held for the commands (T: traction control, A: ABS, G: automatic\n\
              ;             gearbox). AUTO = Alt, or a Ctrl key that is not a driving key; or ALT, LCTRL, RCTRL.\n\
              ; [RUSTYAC] CLUTCH_OVERRIDE: 1 = the automatic clutch stands back while you hold the clutch (in Assetto\n\
-             ;             Corsa, and with 0, it overwrites the pedal, the button and the key).\n\n{}",
+             ;             Corsa, and with 0, it overwrites the pedal, the button and the key).\n\
+             ; [RUSTYAC] FFB: 0 = no force feedback (1, as in Assetto Corsa: a wheel gets the car's force while it\n\
+             ;             drives; its strength is [STEER] FF_GAIN, the car's own gain and yours).\n\
+             ; [RUSTYAC] FFB_CAP: not Assetto Corsa's: no force stronger than this percentage of the wheel's\n\
+             ;             maximum (100 = none, as in Assetto Corsa).\n\n{}",
             self.origin,
             self.ini.to_text()
         )
@@ -744,6 +761,18 @@ mod tests {
         write(&own, mine, 200);
         assert_eq!(load(&options).0, "KEYBOARD", "the window was never opened");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn force_feedback_is_on_with_no_cap_unless_asked() {
+        let b = Bindings::from_ini(&default_ini(), "test".to_string());
+        assert_eq!((b.ffb, b.ffb_cap), (true, 1.0));
+        let b = Bindings::from_ini(&ControlsIni::parse("[STEER]\nJOY=0\n[RUSTYAC]\nFFB=0\nFFB_CAP=30\n"), "test".to_string());
+        assert_eq!((b.ffb, b.ffb_cap), (false, 0.3));
+        let parse = |line: &[&str]| Options::parse(line.iter().map(|s| s.to_string()));
+        let o = parse(&["--ffb", "--no-ffb", "--ffb-cap", "25"]).unwrap();
+        assert_eq!((o.no_ffb, o.ffb_cap), (true, Some(25.0)));
+        assert!(parse(&["--ffb-cap", "150"]).is_err());
     }
 
     #[test]
