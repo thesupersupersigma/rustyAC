@@ -6,7 +6,8 @@
 //! the port's cast against what CSP writes to the result (`Y`); `n` on `rtcNewDevice`
 //! (`+0x18d4260`): with `CSP_ORACLE_ISA=sse2|avx|avx2` CSP's device gets `max_isa=` too; `x` on
 //! the ODE cast `+0x926270`: rustyac-ode's `csp_raycast` against the same space, compared at the
-//! return.
+//! return. `P` (Task C5l row 5) on `rtcIntersect8` (`+0x18d41e0`) called from the batch `+0x922c00`:
+//! each active lane against the port's `rtcIntersect1` on the same ray, compared at the return.
 
 use rustyac_ode::csp_collide::Unhandled;
 use rustyac_ode::csp_collision::Collision;
@@ -26,6 +27,8 @@ struct Rays {
     casts: [usize; 3],
     /// ODE casts (compared, wrong, the port's unhandled with why)
     odes: [usize; 2],
+    /// packet lanes (compared, wrong, inputs other than a single cast's tnear/time/flags)
+    lanes: [usize; 3],
     unhandled: std::collections::BTreeMap<&'static str, usize>,
     /// ray flags seen, with counts
     flags: std::collections::BTreeMap<u32, usize>,
@@ -44,6 +47,8 @@ enum Pending {
     Hit(usize, RayHit),
     Cast(usize, Cast),
     Ode(usize, Result<Option<OdeHit>, Unhandled>),
+    /// the RTCRayHit8, then each active lane with its tnear/time/mask/flags and the port's answer
+    Packet(usize, Vec<(usize, [u32; 4], RayHit)>),
 }
 
 /// The ray space as the port reads it, with CSP's pointer and child count it was read at.
@@ -131,7 +136,7 @@ unsafe fn rays(dll: usize) -> std::sync::MutexGuard<'static, Option<Rays>> {
         let robust = read::<u8>(dll + 0x280_3200) != 0;
         let scene = Scene::new(&config(), robust, &trace).unwrap_or_else(|e| panic!("{e}"));
         println!("Embree scene: {} meshes, robust {robust}, {:?}", meshes.len(), config());
-        *guard = Some(Rays { scene, meshes, hits: [0; 2], casts: [0; 3], odes: [0; 2], unhandled: Default::default(), flags: Default::default(), ready: Vec::new(), log: String::new() });
+        *guard = Some(Rays { scene, meshes, hits: [0; 2], casts: [0; 3], odes: [0; 2], lanes: [0; 3], unhandled: Default::default(), flags: Default::default(), ready: Vec::new(), log: String::new() });
     }
     guard
 }
@@ -145,6 +150,26 @@ pub(crate) unsafe fn intersect(dll: usize, r8: usize, rsp: usize) {
     let rh = read::<RayHit>(r8);
     let mine = rays(dll).as_ref().unwrap().scene.intersect(rh.org, rh.dir, rh.tfar);
     OPEN.with(|o| o.borrow_mut().push((rsp, Pending::Hit(r8, mine))));
+}
+
+/// `+0x18d41e0` entered (`rtcIntersect8`: `rcx` valid, `r9` the SoA RTCRayHit8, 32 B a field):
+/// only the batch `+0x922c00`'s packets (its return address), other scenes skipped.
+pub(crate) unsafe fn packet(dll: usize, valid: usize, rh: usize, rsp: usize) {
+    if !(0x92_2c00..0x92_4d06).contains(&(read::<usize>(rsp) - dll)) {
+        return;
+    }
+    let guard = rays(dll);
+    let scene = &guard.as_ref().unwrap().scene;
+    let lanes = (0..8)
+        .filter(|&i| read::<i32>(valid + 4 * i) == -1)
+        .map(|i| {
+            let f = |field: usize| read::<f32>(rh + 32 * field + 4 * i);
+            let other = [f(3).to_bits(), f(7).to_bits(), f(9).to_bits(), f(11).to_bits()];
+            (i, other, scene.intersect([f(0), f(1), f(2)], [f(4), f(5), f(6)], f(8)))
+        })
+        .collect();
+    drop(guard);
+    OPEN.with(|o| o.borrow_mut().push((rsp, Pending::Packet(rh, lanes))));
 }
 
 /// `+0x932900` entered: `rcx` the result, `rdx` origin, `r8` direction, xmm3 the length, the
@@ -204,18 +229,39 @@ pub(crate) unsafe fn leave(dll: usize, rsp: usize) {
     };
     let mut guard = rays(dll);
     let r = guard.as_mut().unwrap();
+    // the fields Embree writes: tfar, and on a hit Ng, u, v, primID, geomID
+    let bits = |h: &RayHit| {
+        let mut v = vec![h.tfar.to_bits(), h.geom_id];
+        if h.geom_id != u32::MAX {
+            v.extend(h.ng.map(f32::to_bits));
+            v.extend([h.u.to_bits(), h.v.to_bits(), h.prim_id]);
+        }
+        v
+    };
     match p {
+        Pending::Packet(at, lanes) => {
+            for (i, other, mine) in lanes {
+                let f = |field: usize| read::<u32>(at + 32 * field + 4 * i);
+                let fl = |field: usize| f32::from_bits(f(field));
+                let csp = RayHit { tfar: fl(8), ng: [fl(12), fl(13), fl(14)], u: fl(15), v: fl(16), prim_id: f(17), geom_id: f(18), ..mine };
+                r.lanes[0] += 1;
+                // a single cast (+0x932900) sets tnear 0, time 0, flags 0; the mask is unread (CSP's Embree has no ray masks)
+                if [other[0], other[1], other[3]] != [0, 0, 0] {
+                    if r.lanes[2] == 0 {
+                        r.log.push_str(&format!("  first lane with other inputs: tnear, time, mask, flags {other:x?}\n"));
+                    }
+                    r.lanes[2] += 1;
+                }
+                if bits(&csp) != bits(&mine) {
+                    r.lanes[1] += 1;
+                    if r.log.len() < 8000 {
+                        r.log.push_str(&format!("  lane {i}: csp {csp:?}\n          port {mine:?}\n"));
+                    }
+                }
+            }
+        }
         Pending::Hit(at, mine) => {
             let csp = read::<RayHit>(at);
-            // the fields Embree writes: tfar, and on a hit Ng, u, v, primID, geomID
-            let bits = |h: &RayHit| {
-                let mut v = vec![h.tfar.to_bits(), h.geom_id];
-                if h.geom_id != u32::MAX {
-                    v.extend(h.ng.map(f32::to_bits));
-                    v.extend([h.u.to_bits(), h.v.to_bits(), h.prim_id]);
-                }
-                v
-            };
             r.hits[0] += 1;
             if bits(&csp) != bits(&mine) {
                 r.hits[1] += 1;
@@ -298,5 +344,5 @@ pub(crate) fn finish() -> String {
         r.unhandled,
         r.flags,
         r.log
-    )
+    ) + &if r.lanes[0] > 0 { format!("packets: {} lanes ({} wrong, {} with other inputs)\n", r.lanes[0], r.lanes[1], r.lanes[2]) } else { String::new() }
 }

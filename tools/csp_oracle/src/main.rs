@@ -665,6 +665,10 @@ unsafe extern "system" fn create_file_w(name: *const u16, access: u32, share: u3
     if opens_for_writing(access, disposition, flags) && !guard("CreateFileW", &from_wide(name)) {
         return usize::MAX as Handle;
     }
+    // the write guard says the opens that may write; this says the rest, for load traces (Task C5l Resume 10)
+    if std::env::var_os("CSP_ORACLE_FILES").is_some() && !opens_for_writing(access, disposition, flags) {
+        say(&format!("CreateFileW {}: read", from_wide(name)));
+    }
     CreateFileW(name, access, share, security, disposition, flags, template)
 }
 
@@ -1001,7 +1005,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1155,13 +1159,14 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x6a_2838 => grid::filled(context, step),
             _ => grid::raycast(context, step),
         }
-    } else if step != usize::MAX && matches!(dump, 'e' | 'y' | 'v' | 's') {
+    } else if step != usize::MAX && matches!(dump, 'e' | 'y' | 'v' | 'P' | 's') {
         // Task C5h: tyre rays against the port's Embree; 's' the return sites (every other letter is taken)
         let dll = DLL_BASE.load(Ordering::Relaxed);
         let rsp = read::<usize>(context + 0x98);
         let [rcx, rdx, r8, r9] = [0x80, 0x88, 0xb8, 0xc0].map(|offset| read::<usize>(context + offset));
         match dump {
             'e' => rays::intersect(dll, r8, rsp),
+            'P' => rays::packet(dll, rcx, r9, rsp),
             'v' => rays::ode(dll, rdx, r8, r9, read::<usize>(rsp + 0x28), rsp),
             'y' => rays::cast(dll, rcx, rdx, r8, read::<f32>(context + 0x1a0 + 0x30), read::<usize>(rsp + 0x28), rsp),
             _ => rays::leave(dll, rsp),
