@@ -15,6 +15,7 @@ use rustyac_ode::csp_collision::Collision;
 use rustyac_ode::csp_core::RayMesh;
 use rustyac_ode::csp_ray::{Cast, RayHit, Scene, TraceMesh, TyreHit};
 use rustyac_ode::csp_raycast::{self, OdeHit, Ray};
+use rustyac_physics::csp::tyre_cast;
 use std::cell::RefCell;
 use std::ffi::CString;
 use std::sync::Mutex;
@@ -54,6 +55,230 @@ enum Pending {
     Packet(usize, Vec<(usize, [u32; 4], RayHit)>),
     /// the answers' address and the port's
     Batch(usize, (Option<usize>, Vec<TyreHit>)),
+    Tyre(Box<TyreCast>),
+}
+
+/// `+0x6a5c50` entered: CSP's captures and vectors, and what the port left.
+struct TyreCast {
+    a1: usize,
+    rays_at: usize,
+    out: usize,
+    table: usize,
+    rays: Vec<tyre_cast::Ray>,
+    hits: Vec<tyre_cast::Hit>,
+    held: [u8; 1024],
+    ran: bool,
+    plane: [f32; 3],
+    first_point: [f32; 3],
+    first_noise: f32,
+}
+
+/// `+0x6a5c50` calls (compared, wrong; before CSP's scene was ready), the branches taken (hysteresis,
+/// plain, sink, shifted, shifted with sink, mode 2) and the noisy surface hits.
+static CASTS: Mutex<([usize; 3], [usize; 6], usize, String)> =
+    Mutex::new(([0; 3], [0; 6], 0, String::new()));
+
+/// A hit mesh's surface as +0x6a5c50 reads it (vtbl+16, then +124 into the table +0x28173a0).
+unsafe fn surface_of(dll: usize, mesh: usize) -> Option<(usize, usize)> {
+    let s = std::mem::transmute::<usize, extern "C" fn(usize) -> usize>(read::<usize>(
+        read::<usize>(mesh) + 16,
+    ))(mesh);
+    if s == 0 {
+        return None;
+    }
+    let index = read::<u32>(s + 124);
+    let entry = if index >= read::<u32>(dll + 0x281_7398) {
+        dll + 0x274_6210
+    } else {
+        read::<usize>(dll + 0x281_73a0) + 48 * index as usize
+    };
+    Some((s, entry))
+}
+
+unsafe fn surface(dll: usize, mesh: usize) -> Option<tyre_cast::Surface> {
+    let (s, e) = surface_of(dll, mesh)?;
+    Some(tyre_cast::Surface {
+        sin_height: read(s + 168),
+        sin_length: read(s + 172),
+        granularity: read(s + 184),
+        kind: read(e + 14),
+        noise_ok: read::<u8>(e + 17) != 0,
+        sinks: read::<u8>(e + 18) != 0,
+        octaves: read(e + 15),
+        persistence: read(e + 8),
+    })
+}
+
+/// `CSP_ORACLE_CAST`: inputs no installed car gives, written into CSP before both run:
+/// `hyst=<m>`, `depth=<m>`, `height=<m>`, `plane=<x>:<y>:<z>`, and on every ray mesh's surface
+/// `gran=<v>` (+184), `sinh=<v>` (+168), `sink` (table byte 18), `noise=<kind>` (byte 14),
+/// `oct=<n>` (byte 15), `pers=<v>` (+8), `noiseok` (byte 17), and `noiseon` (global +0x2803216).
+unsafe fn force(dll: usize, a1: usize, meshes: &[usize]) {
+    let Ok(spec) = std::env::var("CSP_ORACLE_CAST") else {
+        return;
+    };
+    for part in spec.split(',').filter(|p| !p.is_empty()) {
+        let (key, value) = part.split_once('=').unwrap_or((part, ""));
+        let f = |v: &str| {
+            v.parse::<f32>()
+                .unwrap_or_else(|_| panic!("CSP_ORACLE_CAST {part}: not a number"))
+        };
+        match key {
+            "hyst" => *(read::<usize>(a1) as *mut f32) = f(value),
+            "depth" => *(read::<usize>(a1 + 32) as *mut f32) = f(value),
+            "height" => *(read::<usize>(a1 + 40) as *mut f32) = f(value),
+            "plane" => {
+                let p: Vec<f32> = value.split(':').map(f).collect();
+                std::ptr::copy_nonoverlapping(p.as_ptr(), read::<usize>(a1 + 48) as *mut f32, 3);
+            }
+            "noiseon" => *((dll + 0x280_3216) as *mut u8) = 1,
+            "gran" | "sinh" | "sink" | "noise" | "oct" | "pers" | "noiseok" => {}
+            _ => panic!("CSP_ORACLE_CAST: unknown key {key}"),
+        }
+    }
+    static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if DONE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    for part in spec.split(',') {
+        let (key, value) = part.split_once('=').unwrap_or((part, ""));
+        for &m in meshes.iter().filter(|&&m| m != 0) {
+            let Some((s, e)) = surface_of(dll, m) else {
+                continue;
+            };
+            match key {
+                "gran" => *((s + 184) as *mut f32) = value.parse().unwrap(),
+                "sinh" => *((s + 168) as *mut f32) = value.parse().unwrap(),
+                "sink" => *((e + 18) as *mut u8) = 1,
+                "noise" => *((e + 14) as *mut i8) = value.parse().unwrap(),
+                "oct" => *((e + 15) as *mut i8) = value.parse().unwrap(),
+                "pers" => *((e + 8) as *mut f32) = value.parse().unwrap(),
+                "noiseok" => *((e + 17) as *mut u8) = 1,
+                _ => {}
+            }
+        }
+    }
+    println!("CSP_ORACLE_CAST {spec} written");
+}
+
+/// `+0x6a5c50` entered (`rcx` the captures, `rdx`/`r8` the rays' and answers' vectors, `r9` the
+/// count): the port's `tyre_cast::cast` on the same inputs, its batch the port's Embree.
+pub(crate) unsafe fn tyre(dll: usize, a1: usize, a2: usize, a3: usize, count: usize, rsp: usize) {
+    if crate::port::on() {
+        return;
+    }
+    let mut guard = rays(dll);
+    let r = guard.as_mut().unwrap();
+    force(dll, a1, &r.meshes);
+    if !(read::<u8>(dll + 0x280_31ff) == 1 && read::<i8>(dll + 0x283_8668) > 0) {
+        CASTS.lock().unwrap().0[2] += 1;
+        return;
+    }
+    let (rays_at, out, n) = (read::<usize>(a2), read::<usize>(a3), count as u32 as usize);
+    let mut rays: Vec<tyre_cast::Ray> = (0..n).map(|i| read(rays_at + 28 * i)).collect();
+    let tyre = read::<usize>(a1 + 8);
+    let table = dll
+        + 0x285_6a60
+        + 8 * (read::<u32>(tyre + 0x628) + 4 * read::<u32>(read::<usize>(tyre + 0x640) + 0x3238))
+            as usize;
+    let mut held = if read::<usize>(table) == 0 {
+        [0; 1024]
+    } else {
+        read::<[u8; 1024]>(read::<usize>(table))
+    };
+    let mut plane: [f32; 3] = read(read::<usize>(a1 + 48));
+    let mut first_point: [f32; 3] = read(read::<usize>(a1 + 80));
+    let mut first_noise: f32 = read(read::<usize>(a1 + 88));
+    let m = read::<usize>(a1 + 56);
+    let mut i = tyre_cast::CastIn {
+        hysteresis: read(read::<usize>(a1)),
+        held: &mut held,
+        depth: read(read::<usize>(a1 + 32)),
+        height: read(read::<usize>(a1 + 40)),
+        plane: &mut plane,
+        origin: [read(m + 48), read(m + 56)],
+        mode: read(read::<usize>(a1 + 64)),
+        width: read(tyre + 0xc),
+        reach: read(tyre + 0x10),
+        first_point: &mut first_point,
+        first_noise: &mut first_noise,
+        sine_normal: read::<u8>(dll + 0x280_3215) != 0,
+        noise_on: read::<u8>(dll + 0x280_3216) != 0,
+    };
+    {
+        let mut c = CASTS.lock().unwrap();
+        let shifted =
+            !(i.height == 0.0 && i.plane[1] == 1.0) && !(i.depth == 0.0 && i.height == 0.0);
+        let branch = match (i.depth != 0.0 || i.height != 0.0, shifted, i.depth != 0.0) {
+            (false, ..) => 1,
+            (true, false, _) => 2,
+            (true, true, false) => 3,
+            (true, true, true) => 4,
+        };
+        c.1[branch] += 1;
+        c.1[5] += (i.mode == 2) as usize;
+    }
+    let (scene, meshes) = (&r.scene, &r.meshes);
+    let noisy = std::cell::Cell::new(0);
+    let (hits, ran) = tyre_cast::cast(
+        &mut rays,
+        &mut i,
+        &mut |rays| {
+            let rays: Vec<_> = rays
+                .iter()
+                .map(|r| ([r[0], r[1], r[2]], [r[3], r[4], r[5]], r[6]))
+                .collect();
+            scene
+                .tyre_rays(&rays)
+                .1
+                .into_iter()
+                .map(|h| tyre_cast::Hit {
+                    mesh: h.mesh,
+                    normal: h.normal,
+                    distance: h.distance,
+                })
+                .collect()
+        },
+        &|mesh| {
+            let s = surface(dll, meshes[mesh as usize]);
+            noisy.set(
+                noisy.get()
+                    + s.is_some_and(|s| s.sin_height != 0.0 || s.granularity != 0.0) as usize,
+            );
+            s
+        },
+    );
+    drop(guard);
+    let mut c = CASTS.lock().unwrap();
+    c.1[0] += ran as usize;
+    c.2 += noisy.get();
+    drop(c);
+    let t = TyreCast {
+        a1,
+        rays_at,
+        out,
+        table,
+        rays,
+        hits,
+        held,
+        ran,
+        plane,
+        first_point,
+        first_noise,
+    };
+    OPEN.with(|o| o.borrow_mut().push((rsp, Pending::Tyre(Box::new(t)))));
+}
+
+/// "tyre casts (+0x6a5c50): ..." and the first differences.
+pub(crate) fn tyre_finish() -> String {
+    let c = CASTS.lock().unwrap();
+    if c.0[0] + c.0[2] == 0 {
+        return String::new();
+    }
+    format!(
+        "tyre casts (+0x6a5c50): {} compared ({} wrong), {} before CSP's scene was ready; hysteresis {}, plain {}, sink {}, shifted {}, shifted with sink {}, mode 2 {}; {} noisy surface lookups\n{}",
+        c.0[0], c.0[1], c.0[2], c.1[0], c.1[1], c.1[2], c.1[3], c.1[4], c.1[5], c.2, c.3
+    )
 }
 
 /// The ray space as the port reads it, with CSP's pointer and child count it was read at.
@@ -266,6 +491,102 @@ pub(crate) unsafe fn leave(dll: usize, rsp: usize, rax: usize) {
         v
     };
     match p {
+        Pending::Tyre(t) => {
+            let n = t.rays.len();
+            let mut wrong = Vec::new();
+            for (i, mine) in t.hits.iter().enumerate() {
+                let at = t.out + 24 * i;
+                let mesh = read::<usize>(at);
+                let csp = tyre_cast::Hit {
+                    mesh: (mesh != 0).then(|| {
+                        r.meshes
+                            .iter()
+                            .position(|&m| m == mesh)
+                            .map_or(u32::MAX, |m| m as u32)
+                    }),
+                    normal: if mesh != 0 { read(at + 8) } else { [0.0; 3] },
+                    distance: read(at + 20),
+                };
+                let mine = tyre_cast::Hit {
+                    normal: if mine.mesh.is_some() {
+                        mine.normal
+                    } else {
+                        [0.0; 3]
+                    },
+                    ..*mine
+                };
+                let bits =
+                    |h: &tyre_cast::Hit| (h.mesh, h.normal.map(f32::to_bits), h.distance.to_bits());
+                if bits(&csp) != bits(&mine) {
+                    wrong.push(format!(
+                        "  answer {i}: csp {csp:?}
+            port {mine:?}
+"
+                    ));
+                }
+            }
+            for (i, ray) in t.rays.iter().enumerate() {
+                let csp = read::<[f32; 7]>(t.rays_at + 28 * i);
+                if csp.map(f32::to_bits) != ray.map(f32::to_bits) {
+                    wrong.push(format!(
+                        "  ray {i} after: csp {csp:?}
+                port {ray:?}
+"
+                    ));
+                }
+            }
+            let held = read::<usize>(t.table);
+            if t.ran && (held == 0 || read::<[u8; 1024]>(held) != t.held) {
+                wrong.push(format!(
+                    "  hysteresis table (+0x2856a60 slot {:#x}) differs
+",
+                    t.table - dll
+                ));
+            }
+            if t.ran
+                && (read::<usize>(read::<usize>(t.a1 + 16)) != held + 512
+                    || read::<f32>(read::<usize>(t.a1 + 24)) != 0.5)
+            {
+                wrong.push(
+                    "  cap[16]/cap[24] not the table's second half and 0.5
+"
+                    .into(),
+                );
+            }
+            let plane: [f32; 3] = read(read::<usize>(t.a1 + 48));
+            let point: [f32; 3] = read(read::<usize>(t.a1 + 80));
+            let noise: f32 = read(read::<usize>(t.a1 + 88));
+            if (
+                plane.map(f32::to_bits),
+                point.map(f32::to_bits),
+                noise.to_bits(),
+            ) != (
+                t.plane.map(f32::to_bits),
+                t.first_point.map(f32::to_bits),
+                t.first_noise.to_bits(),
+            ) {
+                wrong.push(format!(
+                    "  plane, first point, first noise: csp {plane:?} {point:?} {noise:?}
+                                port {:?} {:?} {:?}
+",
+                    t.plane, t.first_point, t.first_noise
+                ));
+            }
+            let mut c = CASTS.lock().unwrap();
+            c.0[0] += 1;
+            if !wrong.is_empty() {
+                c.0[1] += 1;
+                if c.3.len() < 8000 {
+                    let line = format!(
+                        "  call {} ({n} rays):
+{}",
+                        c.0[0],
+                        wrong.concat()
+                    );
+                    c.3.push_str(&line);
+                }
+            }
+        }
         Pending::Batch(out, (first, hits)) => {
             r.batches[0] += hits.len();
             if rax as u32 != first.map_or(u32::MAX, |i| i as u32) {

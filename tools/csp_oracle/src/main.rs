@@ -1027,7 +1027,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1181,7 +1181,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x6a_2838 => grid::filled(context, step),
             _ => grid::raycast(context, step),
         }
-    } else if step != usize::MAX && matches!(dump, 'e' | 'y' | 'v' | 'P' | 'B' | 's') {
+    } else if step != usize::MAX && matches!(dump, 'e' | 'y' | 'v' | 'P' | 'B' | 'C' | 's') {
         // Task C5h: tyre rays against the port's Embree; 's' the return sites (every other letter is taken)
         let dll = DLL_BASE.load(Ordering::Relaxed);
         let rsp = read::<usize>(context + 0x98);
@@ -1190,6 +1190,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             'e' => rays::intersect(dll, r8, rsp),
             'P' => rays::packet(dll, rcx, r9, rsp),
             'B' => rays::batch(dll, rcx, rdx, r8, rsp),
+            'C' => rays::tyre(dll, rcx, rdx, r8, r9, rsp),
             'v' => rays::ode(dll, rdx, r8, r9, read::<usize>(rsp + 0x28), rsp),
             'y' => rays::cast(dll, rcx, rdx, r8, read::<f32>(context + 0x1a0 + 0x30), read::<usize>(rsp + 0x28), rsp),
             _ => rays::leave(dll, rsp, read::<usize>(context + 0x78)),
@@ -1216,6 +1217,59 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             line.push_str(&format!(" w{}", read::<u32>(rcx + 0x628)));
             [0x2c, 0x34, 0x3c, 0x2ec, 0x314, 0x45c, 0x614].iter().for_each(|&o| line.push_str(&format!(" {:?}", read::<f32>(rcx + o))));
             line.push_str(&format!(" {:?} {:?} {rate:?}", read::<f64>(rcx + 0x368), if surface == 0 { f32::NAN } else { read::<f32>(surface + 0x90) }));
+        }
+        if dump == 'L' {
+            // Task C5l row 5: +0x6a5c50's captures (rcx = the lambda): hysteresis length, the two surface
+            // values, the scale, mode, and the ray count (r9)
+            let f = |o: usize| read::<f32>(read::<usize>(rcx + o));
+            let scale = read::<f32>(read::<usize>(rcx + 48) + 4);
+            line.push_str(&format!(
+                " n {} len {:?} s32 {:?} s40 {:?} scale {scale:?} mode {}",
+                r9 as u32,
+                f(0),
+                f(32),
+                f(40),
+                read::<u8>(read::<usize>(rcx + 64))
+            ));
+            // where each capture points: the tyre (r15) or the dll
+            let (tyre, dll) = (
+                read::<usize>(context + 0xf0),
+                DLL_BASE.load(Ordering::Relaxed),
+            );
+            (0..12).for_each(|i| {
+                let p = read::<usize>(rcx + 8 * i);
+                line.push_str(&if p.wrapping_sub(tyre) < 0x10000 {
+                    format!(" t+{:#x}", p - tyre)
+                } else if p.wrapping_sub(dll) < 0x400_0000 {
+                    format!(" d+{:#x}", p - dll)
+                } else {
+                    format!(" {p:#x}")
+                });
+            });
+        }
+        if dump == 'N' {
+            // Task C5l row 5: +0x69f060's surface (rdx): index, sin height/length, granularity, its table entry's
+            // bytes 14/15/17/18 (+0x28173a0, 48 B each), the global flags +0x2803215/6, the point (r8)
+            let dll = DLL_BASE.load(Ordering::Relaxed);
+            let index = read::<u32>(rdx + 124);
+            let entry = if index >= read::<u32>(dll + 0x2817398) {
+                dll + 0x2746210
+            } else {
+                read::<usize>(dll + 0x28173a0) + 48 * index as usize
+            };
+            line.push_str(&format!(
+                " s{index} {:?} {:?} {:?} k{} {} {} {} g{} {}",
+                read::<f32>(rdx + 168),
+                read::<f32>(rdx + 172),
+                read::<f32>(rdx + 184),
+                read::<i8>(entry + 14),
+                read::<i8>(entry + 15),
+                read::<u8>(entry + 17),
+                read::<u8>(entry + 18),
+                read::<u8>(dll + 0x2803215),
+                read::<u8>(dll + 0x2803216)
+            ));
+            (0..3).for_each(|i| line.push_str(&format!(" {:?}", read::<f32>(r8 + 4 * i))));
         }
         if dump == 'K' {
             // Task C5l: an INI section/key lookup's name (rdx = MSVC std::string), set-up hits with CSP_ORACLE_BREAK_SETUP
@@ -2619,7 +2673,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {

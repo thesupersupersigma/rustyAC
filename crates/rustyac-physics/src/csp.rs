@@ -22,6 +22,7 @@ pub mod tyre_compound;
 pub mod tyre_ext;
 pub mod tyre_frame;
 pub mod tyre_grid;
+pub mod tyre_cast;
 pub mod tyre_gen;
 pub mod tyre_thermal;
 pub mod tyre_rate;
