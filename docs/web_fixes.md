@@ -492,7 +492,7 @@ installed", which `tools/proofs/expected_skips.txt` now lists, so it counts as e
 - The wgpu render proof (`tools/proofs/render_wgpu.sh`, not a run_all area) will log the FXAA
   target made again on its RESIZE rows with FXAA on; its call-log diff against Direct3D 11 there
   is this change.
-- **Still seen once (R2, 2026-11-27):** "Full mode at render scale 50 %" was DIFFERENT in R2's
+- **Found (K1): see the end of this list. Still seen once (R2, 2026-11-27):** "Full mode at render scale 50 %" was DIFFERENT in R2's
   quick run (`bad 588 app-bar red pixels at the top left of x=1200`: the app bar's arrows at
   x ≈ 325, its hidden place 650 at a 640-wide layout times the 0.5 scale, so the GUI was again
   laid out at 640x360), with every lane busy; the same case alone 4 of 4 ok
@@ -501,6 +501,14 @@ installed", which `tools/proofs/expected_skips.txt` now lists, so it counts as e
   `resizeCanvas(true)` runs just before `create()`, so something set the canvas back to the
   scaled size in between, or `clientWidth` was half then. Next: log `canvas.width` /
   `clientWidth` at `create()` and at each `resizeCanvas` call under load.
+- **Found (K1, 2026-12-01): the page was right, the check was wrong.** The canvas was logged at every
+  change and every frame's top 26 rows were read, with the PC busy: the canvas is 1280 wide from before
+  `create()` on, and the red pixels are AC's own pit-box markers (the brackets and the arrow round the
+  box the drive spawned in), which move past the top as the car leaves (x = 587, 373, 281 in three
+  frames). A slow PC has the car still in the box after 8 s, hence "only in quick runs". A GUI really
+  laid out at 640x360 (that line of `app.js` put back as before W3) shows the arrow at x = 652-712, in
+  **every second frame**: the one screenshot missed it half the time. Now both cases start on the track
+  (`spawn=hotlap`) and `scale_page.js` reads 20 frames: the old fault gives 10 bad of 20, every time.
 
 # W4: ai_page's headless Chrome grows to 18.5 GB
 

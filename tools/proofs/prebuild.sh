@@ -27,12 +27,12 @@ cargo build $R -p rustyac-physics --bin track_survey --bin acd_check
 cargo build $R -p rustyac-launcher
 files="$files target/release/rustyac.exe target/release/replay_hash.exe target/release/track_survey.exe target/release/acd_check.exe target/release/rustyac-launcher.exe"
 # the examples the areas `cargo run` (fresh, shaders) or build and start themselves (net)
-cargo build $R -p rustyac-game --example start_camera_check --example steam_check --example mirror_check --example achievements_check
+cargo build $R -p rustyac-game --example start_camera_check --example steam_check --example mirror_check --example achievements_check --example clutch_check
 cargo build $R -p rustyac-dxbc --example shader_table
 cargo build $R -p rustyac-render --features wgpu --example shader_proof
 cargo build $R -p rustyac-net --example net_golden
 CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS="--sysroot $(pwd -W)/target/wasm-sysroot" cargo build $R -p rustyac-net --example net_golden --target wasm32-wasip1
-for e in start_camera_check steam_check mirror_check achievements_check shader_table shader_proof net_golden; do
+for e in start_camera_check steam_check mirror_check achievements_check clutch_check shader_table shader_proof net_golden; do
     files="$files target/release/examples/$e.exe"
 done
 files="$files target/wasm32-wasip1/release/examples/net_golden.wasm target/web-tools/wasmtime/bin/wasmtime.exe"

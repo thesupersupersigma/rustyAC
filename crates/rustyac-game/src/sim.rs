@@ -1190,8 +1190,9 @@ fn build_physics_car(
     }
     // `CarAvatar::setAutoClutchEnabled`: the aid switches the automatic clutch at the start,
     // and with it the one on shifts
-    // ("AUTO CLUTCH TURNED OFF BY THE SERVER")
-    let auto_clutch = setup.auto_clutch && rules.is_none_or(|rules| rules.auto_clutch);
+    // ("AUTO CLUTCH TURNED OFF BY THE SERVER", "Selected controlProvider requires autoclutch,
+    // request to turn off ignored")
+    let auto_clutch = setup.auto_clutch && (setup.auto_clutch_needed || rules.is_none_or(|rules| rules.auto_clutch));
     car.car.autoclutch.use_auto_on_start = auto_clutch;
     if auto_clutch {
         car.car.autoclutch.use_auto_on_change = true;

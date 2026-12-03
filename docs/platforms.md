@@ -2182,6 +2182,8 @@ W6 is done. The H-pattern shifter in the game (`wheel.rs`, `DICarControl::acquir
 | a gear held | the request goes to the gearbox as it is: 0 reverse, 1 neutral, n + 1 gear n. Nothing held: neutral. Several held: the highest. The paddles and their keys do nothing |
 | the clutch pedal | does not matter to the request; whether the gear goes in is `Drivetrain::setCurrentGear`'s rule (clutch, revs, grinding), ported long ago |
 | the automatic gearbox (`AUTO_SHIFTER`, Ctrl+G) | on: the lever is off, the paddles and the aid shift. Off again: the lever is back. An AI driver that has taken over (Ctrl+C) keeps the key's news from the device |
+| a server's "auto clutch off" | counts with the wheel only: a pad and the keyboard need the aid (`isAutoclutchNeeded`), and `CarAvatar::setAutoClutchEnabled` ignores the request to switch it off (Task K1; we heard the server on every device before) |
+| the AI driver after Ctrl+C | its constructor switches the aid on, and nothing switches it off again |
 | the automatic clutch | does not know the lever. On, it overwrites the clutch of every device each step; `--clutch-override` / `[RUSTYAC] CLUTCH_OVERRIDE=1` (not AC's, off by default): it stands back while the clutch is held |
 
 **Not AC's** (`docs/game/first_drive.md` 5): AC has one device a session. When a pad or the keyboard
@@ -2203,6 +2205,7 @@ starting choose alike. Its start used to write `cfg\controls.ini` again unchange
 | the two files: both orders, equal times, the window never opened, one unusable, one missing, `--controls` | unit test `the_newer_of_the_two_controls_files_counts` |
 | the same with the launcher's start line | that test, and rustyac-launcher's `a_drive_takes_the_bindings_as_the_game_alone_does` (the line itself) |
 | the clutch held with the automatic clutch on: by default `GameSim` equals the car stepped directly, which equals the game's (`launch_autoclutch_on`, `pt_lever_aid`), every bit of 1,970 steps; with the switch the old behaviour, also in its replay | test `the_clutch_button_holds_the_car_only_with_the_switch` |
+| Task K1: the server's and the AI driver's clutch aid through whole sessions of `GameSim` (the clutch held by hand, a reset, a new session). The game's side: its own `DrivingAssistManager` on its own wheel, pad and keyboard objects, aid off and on, offline and both servers (18 sessions, 10,800 steps); and the aid's flags after each of 10,000 steps of a drive begun without it and handed to `AIDriver` (`ai_handover_manual`: off until step 300, on from there), the drive itself bit-exact at 0, 1 and 8 threads | IDENTICAL; with `sim.rs` as before I1 Resume 1 (`clutch_check --fault`) both are DIFFERENT. Area `fresh`, part `clutch` (in `--quick`) |
 
 **Rerun:** `car_oracle wheel-micro --seed <n> --steps <calls> --root <scratch>`, then the example
 `wheel_check <scratch>/wheel.tape [--fault]`; `car_oracle all --car <car> --out <dir> --only

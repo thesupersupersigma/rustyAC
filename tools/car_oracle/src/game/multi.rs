@@ -59,7 +59,7 @@ pub fn ai_session(scenario: &str) -> Option<(i32, f64, f64, i32)> {
         "ai_race" | "ai_race_levels" | "ai_field" => Some((3, 6000.0, 0.0, 3)),
         "ai_pass_front" | "ai_pass_mid" | "ai_pass_rev" | "ai_pass_free" => Some((3, 5000.0, 0.0, 3)),
         "ai_practice" => Some((1, 0.0, 1800.0, 0)),
-        "ai_handover" => Some((4, 0.0, 0.0, 0)),
+        "ai_handover" | "ai_handover_manual" => Some((4, 0.0, 0.0, 0)),
         "ai_qualify" => Some((2, 0.0, 600.0, 0)),
         _ => None,
     }
@@ -126,6 +126,7 @@ const VA_TIME_EVALUATION: usize = 0x1_4155_9c48; // its cache: estimatedLapTime_
 pub fn ai_handover(scenario: &str) -> Option<usize> {
     match scenario {
         "ai_handover" => Some(2400),
+        "ai_handover_manual" => Some(300),
         _ => None,
     }
 }
@@ -786,6 +787,17 @@ pub fn scenarios() -> Vec<MultiScenario> {
             },
         },
         MultiScenario {
+            name: "ai_handover_manual",
+            about: "Task K1: the same without the automatic clutch aid, handed over after 0.9 s: the AI driver switches the aid on, and it stays on",
+            seconds: 30.0,
+            no_collision_steps: 250,
+            default_cars: &[F2004],
+            cars: |track, cars| {
+                let (position, tail) = line_pose(track, 0.02, 0.0, 0.0)?;
+                Ok(vec![MultiCar { name: name_of(cars, 0, &[F2004]), position, tail, drive: Drive::Follow { lateral: vec![(0.0, 0.0)], pace: 0.8, limit: 70.0, brake_at: f32::MAX } }])
+            },
+        },
+        MultiScenario {
             name: "ai_drag",
             about: "Task 27: a drag race: the game's AIDriverDrag in every car on the first grid slots (2 by default), levels 100 and 90, the start after 4 s",
             seconds: 20.0,
@@ -1156,8 +1168,12 @@ impl<'a> MultiWorld<'a> {
                 }
                 wr(car, CAR_TELEMETRY_IS_ENABLED, 0u8);
                 // the automatic clutch and gearbox (CarAvatar::setAutoClutchEnabled, the assist option)
-                wr(car, CAR_AUTOCLUTCH + 0xc, 1u8);
-                wr(car, CAR_AUTOCLUTCH + 0xd, 1u8);
+                // (off in ai_handover_manual: "on gear change" stays as the car's file has it)
+                let auto_clutch = scenario.name != "ai_handover_manual";
+                wr(car, CAR_AUTOCLUTCH + 0xc, auto_clutch as u8);
+                if auto_clutch {
+                    wr(car, CAR_AUTOCLUTCH + 0xd, 1u8);
+                }
                 // (the car that jumps the start shifts by hand: the H-shifter's first gear)
                 let auto_shifter = !((scenario.name.starts_with("rc_jump") || scenario.name.ends_with("_pass_rev") || matches!(planned.drive, Drive::PitBox { .. })) && index == 0);
                 wr(car, CAR_AUTO_SHIFT, auto_shifter as u8);
@@ -1183,7 +1199,7 @@ impl<'a> MultiWorld<'a> {
                     seed: car_seed,
                     position: planned.position,
                     tail: planned.tail,
-                    auto_clutch: true,
+                    auto_clutch,
                     auto_shifter,
                     collider_mesh: true,
                     ai: None,
@@ -1748,6 +1764,15 @@ impl<'a> MultiWorld<'a> {
                 }
             }
 
+            // Task K1: the automatic clutch's two flags after each step of a drive that began
+            // without the aid: "<first step>:<useAutoOnStart><useAutoOnChange>" at every change
+            if !self.recording.cars[0].auto_clutch {
+                let now = format!("{}{}", rd::<u8>(self.cars[0].car, CAR_AUTOCLUTCH + 0xc), rd::<u8>(self.cars[0].car, CAR_AUTOCLUTCH + 0xd));
+                let so_far = self.recording.get("clutch_aid").unwrap_or("").to_string();
+                if !so_far.ends_with(&format!(":{now}")) {
+                    self.recording.set("clutch_aid", format!("{so_far} {}:{now}", self.step_index).trim().to_string());
+                }
+            }
             let core: *const u8 = rd(self.engine, PE_CORE);
             let mut row: Vec<u32> = Vec::with_capacity(self.recording.row_words());
             row.extend(contact_words(&self.contacts()));
