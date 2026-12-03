@@ -146,15 +146,49 @@ impl Scene {
         }
         let t = rh.tfar;
         let point = [org[0] + dir[0] * t, org[1] + dir[1] * t, org[2] + dir[2] * t];
+        Cast::Hit { point, normal: self.normal(&rh, dir), mesh: rh.geom_id }
+    }
+
+    /// A hit's unit normal, turned to face the ray on two-sided meshes (`+0x922b80`).
+    fn normal(&self, rh: &RayHit, dir: [f32; 3]) -> [f32; 3] {
         let [x, y, z] = rh.ng;
         let inv = 1.0 / ((x * x + y * y) + z * z).sqrt();
-        let mut normal = [x * inv, inv * y, inv * z];
-        // +0x922b80
+        let normal = [x * inv, inv * y, inv * z];
         if self.flip[rh.geom_id as usize] && (normal[1] * dir[1] + normal[0] * dir[0]) + normal[2] * dir[2] > 0.0 {
-            normal = [-normal[0], -normal[1], -normal[2]];
+            return [-normal[0], -normal[1], -normal[2]];
         }
-        Cast::Hit { point, normal, mesh: rh.geom_id }
+        normal
     }
+
+    /// `+0x91aac0` (Task C5l row 5): CSP's extended tyre's rays (origin, direction, length) with
+    /// the first hit's index. Its batch `+0x922c00` intersects 4 or 8 at a time (`rtcIntersect8`
+    /// the same bits per ray, proven lane by lane, break kind `P`) and keeps Embree's `tfar` as
+    /// the distance, the length on a miss.
+    pub fn tyre_rays(&self, rays: &[([f32; 3], [f32; 3], f32)]) -> (Option<usize>, Vec<TyreHit>) {
+        let mut first = None;
+        let hits = rays
+            .iter()
+            .enumerate()
+            .map(|(i, &(org, dir, length))| {
+                let rh = self.intersect(org, dir, length);
+                if rh.geom_id == u32::MAX {
+                    return TyreHit { mesh: None, normal: [0.0; 3], distance: rh.tfar };
+                }
+                first.get_or_insert(i);
+                TyreHit { mesh: Some(rh.geom_id), normal: self.normal(&rh, dir), distance: rh.tfar }
+            })
+            .collect();
+        (first, hits)
+    }
+}
+
+/// One of `+0x91aac0`'s answers (24 B: mesh, normal, distance). A
+/// miss leaves the normal as it was: here zero, not compared.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TyreHit {
+    pub mesh: Option<u32>,
+    pub normal: [f32; 3],
+    pub distance: f32,
 }
 
 impl Drop for Scene {

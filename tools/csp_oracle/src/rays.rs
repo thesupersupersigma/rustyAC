@@ -7,12 +7,13 @@
 //! (`+0x18d4260`): with `CSP_ORACLE_ISA=sse2|avx|avx2` CSP's device gets `max_isa=` too; `x` on
 //! the ODE cast `+0x926270`: rustyac-ode's `csp_raycast` against the same space, compared at the
 //! return. `P` (Task C5l row 5) on `rtcIntersect8` (`+0x18d41e0`) called from the batch `+0x922c00`:
-//! each active lane against the port's `rtcIntersect1` on the same ray, compared at the return.
+//! each active lane against the port's `rtcIntersect1` on the same ray, compared at the return;
+//! `B` on `+0x91aac0` (the batch's caller): the port's `Scene::tyre_rays` against its answers.
 
 use rustyac_ode::csp_collide::Unhandled;
 use rustyac_ode::csp_collision::Collision;
 use rustyac_ode::csp_core::RayMesh;
-use rustyac_ode::csp_ray::{Cast, RayHit, Scene, TraceMesh};
+use rustyac_ode::csp_ray::{Cast, RayHit, Scene, TraceMesh, TyreHit};
 use rustyac_ode::csp_raycast::{self, OdeHit, Ray};
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -29,6 +30,8 @@ struct Rays {
     odes: [usize; 2],
     /// packet lanes (compared, wrong, inputs other than a single cast's tnear/time/flags)
     lanes: [usize; 3],
+    /// `+0x91aac0` rays (compared, wrong; first-index wrong; calls before CSP's scene was ready)
+    batches: [usize; 4],
     unhandled: std::collections::BTreeMap<&'static str, usize>,
     /// ray flags seen, with counts
     flags: std::collections::BTreeMap<u32, usize>,
@@ -49,6 +52,8 @@ enum Pending {
     Ode(usize, Result<Option<OdeHit>, Unhandled>),
     /// the RTCRayHit8, then each active lane with its tnear/time/mask/flags and the port's answer
     Packet(usize, Vec<(usize, [u32; 4], RayHit)>),
+    /// the answers' address and the port's
+    Batch(usize, (Option<usize>, Vec<TyreHit>)),
 }
 
 /// The ray space as the port reads it, with CSP's pointer and child count it was read at.
@@ -136,7 +141,7 @@ unsafe fn rays(dll: usize) -> std::sync::MutexGuard<'static, Option<Rays>> {
         let robust = read::<u8>(dll + 0x280_3200) != 0;
         let scene = Scene::new(&config(), robust, &trace).unwrap_or_else(|e| panic!("{e}"));
         println!("Embree scene: {} meshes, robust {robust}, {:?}", meshes.len(), config());
-        *guard = Some(Rays { scene, meshes, hits: [0; 2], casts: [0; 3], odes: [0; 2], lanes: [0; 3], unhandled: Default::default(), flags: Default::default(), ready: Vec::new(), log: String::new() });
+        *guard = Some(Rays { scene, meshes, hits: [0; 2], casts: [0; 3], odes: [0; 2], lanes: [0; 3], batches: [0; 4], unhandled: Default::default(), flags: Default::default(), ready: Vec::new(), log: String::new() });
     }
     guard
 }
@@ -170,6 +175,28 @@ pub(crate) unsafe fn packet(dll: usize, valid: usize, rh: usize, rsp: usize) {
         .collect();
     drop(guard);
     OPEN.with(|o| o.borrow_mut().push((rsp, Pending::Packet(rh, lanes))));
+}
+
+/// `+0x91aac0` entered (`rcx` the count, `rdx` the rays, 28 B: origin, direction, length; `r8`
+/// the answers, 24 B): before CSP's scene is built its rays are ODE's, not compared.
+pub(crate) unsafe fn batch(dll: usize, count: usize, at: usize, out: usize, rsp: usize) {
+    // the batch's other paths: ODE's rays too (+0x9232e4), Embree off
+    assert!(read::<usize>(read::<usize>(dll + 0x281_7690) + 24) == 0, "a dynamic ray space");
+    assert!(read::<usize>(dll + 0x282_0270) == 0, "Embree off (+0x2820270)");
+    if crate::port::on() {
+        return;
+    }
+    let ready = read::<u8>(dll + 0x280_31ff) == 1 && read::<i8>(dll + 0x283_8668) > 0;
+    let mut guard = rays(dll);
+    let r = guard.as_mut().unwrap();
+    if !ready {
+        r.batches[3] += 1;
+        return;
+    }
+    let rays: Vec<_> = (0..count as u32 as usize).map(|i| (read(at + 28 * i), read(at + 28 * i + 12), read::<f32>(at + 28 * i + 24))).collect();
+    let mine = r.scene.tyre_rays(&rays);
+    drop(guard);
+    OPEN.with(|o| o.borrow_mut().push((rsp, Pending::Batch(out, mine))));
 }
 
 /// `+0x932900` entered: `rcx` the result, `rdx` origin, `r8` direction, xmm3 the length, the
@@ -218,7 +245,7 @@ pub(crate) unsafe fn ode(dll: usize, ray: usize, out: usize, org: usize, dir: us
 }
 
 /// A return site (`rsp` after the return): the open call's answer checked.
-pub(crate) unsafe fn leave(dll: usize, rsp: usize) {
+pub(crate) unsafe fn leave(dll: usize, rsp: usize, rax: usize) {
     let Some(p) = OPEN.with(|o| {
         let mut o = o.borrow_mut();
         let i = o.iter().rposition(|x| x.0 == rsp - 8)?;
@@ -239,6 +266,29 @@ pub(crate) unsafe fn leave(dll: usize, rsp: usize) {
         v
     };
     match p {
+        Pending::Batch(out, (first, hits)) => {
+            r.batches[0] += hits.len();
+            if rax as u32 != first.map_or(u32::MAX, |i| i as u32) {
+                r.batches[2] += 1;
+            }
+            for (i, mine) in hits.into_iter().enumerate() {
+                let at = out + 24 * i;
+                let mesh = read::<usize>(at);
+                let csp = TyreHit {
+                    mesh: (mesh != 0).then(|| r.meshes.iter().position(|&m| m == mesh).map_or(u32::MAX, |m| m as u32)),
+                    // a miss leaves the normal as it was
+                    normal: if mesh != 0 { read(at + 8) } else { [0.0; 3] },
+                    distance: read(at + 20),
+                };
+                let bits = |h: &TyreHit| (h.mesh, h.normal.map(f32::to_bits), h.distance.to_bits());
+                if bits(&csp) != bits(&mine) {
+                    r.batches[1] += 1;
+                    if r.log.len() < 8000 {
+                        r.log.push_str(&format!("  tyre ray {i}: csp {csp:?}\n              port {mine:?}\n"));
+                    }
+                }
+            }
+        }
         Pending::Packet(at, lanes) => {
             for (i, other, mine) in lanes {
                 let f = |field: usize| read::<u32>(at + 32 * field + 4 * i);
@@ -345,4 +395,9 @@ pub(crate) fn finish() -> String {
         r.flags,
         r.log
     ) + &if r.lanes[0] > 0 { format!("packets: {} lanes ({} wrong, {} with other inputs)\n", r.lanes[0], r.lanes[1], r.lanes[2]) } else { String::new() }
+        + &if r.batches[0] + r.batches[3] > 0 {
+            format!("tyre rays (+0x91aac0): {} compared ({} wrong, {} first-index wrong), {} calls before CSP's scene was ready\n", r.batches[0], r.batches[1], r.batches[2], r.batches[3])
+        } else {
+            String::new()
+        }
 }
