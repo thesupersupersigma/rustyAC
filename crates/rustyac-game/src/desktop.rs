@@ -1504,6 +1504,15 @@ fn run_window(options: &Options) -> Result<(), String> {
         setup.env.use_fake_understeer_ff = wheel.use_fake_understeer_ff;
         setup.ff_gain = wheel.ff_gain;
     }
+    if replay.is_none() {
+        // PhysicsEngine's damper keys (they feed the wheel's damper only)
+        let system = rustyac_content::install::ac_root().and_then(|root| rustyac_physics::data::ini::IniReader::load(&root.join("system/cfg/assetto_corsa.ini")).ok());
+        match system.filter(|ini| ini.ready).map(|ini| rustyac_game::input::wheel::damper_keys(&ini)) {
+            Some(Ok((min, gain))) => (setup.env.damper_min_value, setup.env.damper_gain) = (min, gain),
+            Some(Err(message)) => println!("system/cfg/assetto_corsa.ini: {message}; the damper keeps 0 and 1 (Assetto Corsa stops at this file)"),
+            None => {}
+        }
+    }
     let window = Window::create("rustyAC", options.width, options.height, options.windowed, options.no_focus)?;
     let window_handle = window.handle.0 as isize;
     // a pad does not count as "somebody is at the PC": keep the display on while the window is open

@@ -243,15 +243,27 @@ fi
 # Task F1: the wheel's force with no cap. The game's own car sends its forces over a lap of Spa in
 # the F2004 (CAR_ORACLE_FF); the game's own DICarControl turns them into DirectInput magnitudes
 # (25 settings: the drive as AC's controls window leaves a wheel, then gains, minimum force, centre
-# boost, skipped steps, soft lock, the SideWinder); ffb_check holds the port's to them
+# boost, skipped steps, soft lock, the SideWinder); ffb_check holds the port's to them. Task F2: the
+# damper (its value from [FF_EXPERIMENTAL] DAMPER_MIN_LEVEL / DAMPER_GAIN, its DICONDITION and flags)
+# and the post-processor (ff_post_process.ini), in three drives: the damper keys 0 0, 0.2 0.5, 0 1
 if part ffb && keep ffb; then
-    d=$root/ffb
-    mkdir -p "$d"
-    CAR_ORACLE_FF="$(cygpath -am "$d")/forces.txt" "$CO" run --track spa --scenario spa_lap --car ks_ferrari_f2004 --out "$d/drive" --root "$root" > "$out/ffb.txt" 2>&1
-    "$CO" ff-micro --root "$(cygpath -am "$d")" >> "$out/ffb.txt" 2>&1
-    cargo run --release --locked --quiet -p rustyac-game --example ffb_check -- "$d/ff.tape" >> "$out/ffb.txt" 2>&1
+    : > "$out/ffb.txt"
+    for k in "0 0" "0.2 0.5" "0 1"; do
+        d=$root/ffb/${k// /_}
+        mkdir -p "$d"
+        CAR_ORACLE_DAMPER="$k" CAR_ORACLE_FF="$(cygpath -am "$d")/forces.txt" "$CO" run --track spa --scenario spa_lap --car ks_ferrari_f2004 --out "$d/drive" --root "$root" >> "$out/ffb.txt" 2>&1
+        rm -rf "$d/drive"
+        "$CO" ff-micro --root "$(cygpath -am "$d")" >> "$out/ffb.txt" 2>&1
+        cargo run --release --locked --quiet -p rustyac-game --example ffb_check -- "$d/ff.tape" >> "$out/ffb.txt" 2>&1
+    done
     r=$(grep "^ffb: " "$out/ffb.txt")
-    case "$r" in *IDENTICAL*) verdict "ffb" IDENTICAL "$r" ;; *) verdict "ffb" DIFFERENT "${r:-$(why "$out/ffb.txt" 'rror|panic')}" ;; esac
+    n=$(grep -c "^ffb: IDENTICAL" "$out/ffb.txt")
+    if [ "$n" = 3 ]; then
+        verdict "ffb" IDENTICAL "3 damper settings: $(echo "$r" | tail -1)"
+    else
+        msg=$(echo "$r" | grep -v IDENTICAL | head -1)
+        verdict "ffb" DIFFERENT "${msg:-$(why "$out/ffb.txt" 'rror|panic')}"
+    fi
 fi
 
 if part modes; then  # Task 45: special-event files and goals, hotlap, Time Attack, drift, drag and race events judged by the game's code, and their race_out.json extras

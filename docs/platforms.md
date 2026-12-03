@@ -2273,4 +2273,53 @@ ks_ferrari_f2004 --out <dir> --root <root>`, then `car_oracle ff-micro --root <s
 `forces.txt`, writes `ff.tape`), then the example `ffb_check <scratch>/ff.tape [--fault]`; or
 `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`.
 
-**Done.** Left for later: the damper effect (above), the post-processor, the csp area of this commit's quick run.
+**Done.** Left for later: the damper effect (above), the post-processor (both done in Task F2, section 19), the csp area of this commit's quick run.
+
+## 19. The wheel's damper and the force post-processor, as AC (Task F2)
+
+**Why:** after F1 the force was AC's, but AC's wheels are also **damped**: `system/cfg/assetto_corsa.ini
+[FF_EXPERIMENTAL] DAMPER_GAIN=1.0` ships on, and rustyAC sent no damper. (The prompt says controls.ini's
+DAMPER_GAIN; AC reads both damper keys from the system file, in `PhysicsEngine`'s constructor.)
+
+**Ported** (`input/wheel.rs`, `dinput.rs`, `dinput_sdl.rs`, `desktop.rs`):
+- **The car's damper**, `Car::onTyresStepCompleted` (already ported, now `chassis::device_damper`):
+  `((1 - DAMPER_MIN_LEVEL) * fade + DAMPER_MIN_LEVEL) * DAMPER_GAIN`, `fade` 1 at a standstill to 0 by
+  10 km/h. New: the two keys are read from the install's `system/cfg/assetto_corsa.ini` as
+  `PhysicsEngine` 0x140262430 reads them (whether `[FF_EXPERIMENTAL]` is there or not, a missing key 0),
+  before they were always the shipped 0 and 1. A value the game throws on is said in the log, and the
+  damper keeps 0 and 1.
+- **The effect**, `InputDevice::initFF` 0x14023f580: a `GUID_Damper` next to the constant force (coefficients
+  and saturations 10000, endless, not started). A wheel whose driver cannot make one: "force feedback ON,
+  no damper (the wheel's driver ...)" once at the start, and the force goes on alone, as AC's ("ERROR:
+  DAMPER CREATION FAILED").
+- **Its updates**, `InputDevice::sendFF` 0x14023fa90, on every step the force is due: the first sets
+  `DIEP_START | DIEP_DIRECTION | DIEP_TYPESPECIFICPARAMS | DIEP_GAIN` (gain 10000), later ones only
+  `DIEP_TYPESPECIFICPARAMS`, and only when the value changed (a value that is not a number: never). The
+  `DICONDITION`: offset 0, both coefficients `cvttss2si(damper * 10000)` (no clamp: beyond an int it is
+  `i32::MIN`), both saturations 10000, dead band 0. Past the car's lock with `[SOFT_LOCK]` on, the damper is 1.
+- **Linux:** SDL's `SDL_HAPTIC_DAMPER` (the kernel's `FF_DAMPER`) with the same `DICONDITION`, converted as F1
+  converts magnitudes: the smallest SDL value that SDL's own DirectInput backend turns back into it
+  (coefficients `haptic_level`, saturations 65534 for 10000: `CCONVERT(sat / 2)`).
+- **rustyAC's own, as for the force:** a wheel that is not driving (the keyboard or a pad drives), or the
+  pause, gets damper 0; `--ffb-cap` does not touch the damper (it is no force).
+- **The post-processor**, `FFPostProcessor` (DICarControl +0xa88): its constructor 0x140279560 reads Documents'
+  `cfg/ff_post_process.ini` (ships `[HEADER] ENABLED=0`); `getProcessedFF` 0x140279a80 shapes the force after
+  the gains: `TYPE=GAMMA` `sign * |f|^[GAMMA] VALUE`, `TYPE=LUT` `[LUT] CURVE(|f|) * sign` (an inline curve or a
+  file beside the ini; none: an empty curve, every force 0), sign 1 / 0 / -1 (not a number: -1). Another
+  `TYPE` leaves the type as memory had it: zero here, gamma with gamma 1 (`docs/port/differences.md`,
+  Repeatability). The soft lock's full force is not post-processed. On, the start says so in one line.
+
+| Proof | Result |
+|---|---|
+| **Windows, in process** (`fresh`, part `ffb`, three drives): F1's Spa lap in the F2004 with the damper keys `0 0`, `0.2 0.5`, `0 1` (`CAR_ORACLE_DAMPER`); `ff-micro` now also gives the game's `InputDevice` a stand-in damper (its `SetParameters`: the `DICONDITION`, `dwGain`, flags, and the rest of the `DIEFFECT` checked) and each settings a `cfg/ff_post_process.ini` (10 files: off, gamma 0.5 / 1.7 / none, two inline curves, a missing curve file, an unknown and a lower-case type, no file). `ffb_check` holds the port to every call: the car's damper from the call's speed and the keys, the post-processor's reading (enabled, gamma, type, the curve's points as hex), the magnitude and flags, the damper's parameters | **3 x 68,001 calls IDENTICAL** in 25 settings (21 with the post-processor on). Damper updates: 860 / 2,504 / 2,504; the drive's own: 1 (all 0) / 574 (largest coefficient 5000) / 574 (largest **10000**). The drive's hash is the same at the three gains (the damper does not touch the physics). `--fault` (the cap), `--fault post` (no post-processor), `--fault damper` (the gain read as 1): each DIFFERENT |
+| **Linux (WSL)**: the three tapes through the Linux build (`re/scratch/taskF2/lb.sh`), its input tests and clippy (`wgpu`, all targets) | **3 x 68,001 IDENTICAL**; 36 tests pass; clean |
+| **Linux, the kernel's uploads**: `linux_input_check` (new `damper <f>`) on P3's uinput G29, which now also offers `FF_DAMPER` (`re/scratch/taskF2/fakedev.py`, `linux.sh` as root): 43 dampers (1, 0.5, 0, 0.97125, 2, -0.3, NaN, 1e6, tiny, repeats, 30 random): each upload's `ff_condition_effect` against DirectInput's `DICONDITION` through SDL's DirectInput conversion, direction 0x4000, endless; no upload where DirectInput gets none | **43 IDENTICAL** ("force feedback ON (the constant force and the damper made on /dev/input/event0 ...)"); forces 53, rumble 6 IDENTICAL as before |
+| unit tests | `the_damper_and_the_post_processor`, the soft lock's damper in `the_force_chain` |
+
+**Rerun:** `CAR_ORACLE_DAMPER="0.2 0.5" CAR_ORACLE_FF=<scratch>/forces.txt car_oracle run --track spa --scenario
+spa_lap --car ks_ferrari_f2004 --out <dir> --root <root>`, `car_oracle ff-micro --root <scratch>`, the example
+`ffb_check <scratch>/ff.tape [--fault [post|damper]]`; or `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`. Linux:
+`re/scratch/taskF2/lb.sh` (WSL user), `re/scratch/taskF2/linux.sh` (`wsl -u root`).
+
+**Not done:** the rev LEDs; `[FF_EXPERIMENTAL] ENABLE_GYRO` and `[LOW_SPEED_FF]` are still the shipped values,
+not read from the install's file (they change the physics' force, not the damper).

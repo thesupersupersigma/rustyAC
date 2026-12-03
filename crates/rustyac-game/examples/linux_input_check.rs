@@ -12,6 +12,8 @@
 //!   same controls from both;
 //! - `ff <f32>`: a force sent as DirectInput's path sends it; prints the magnitude DirectInput
 //!   would get, the script compares it with what reached the kernel;
+//! - `damper <f32>`: the car's damper sent as DirectInput's path sends it (Task F2); prints the
+//!   `DICONDITION` coefficient and whether DirectInput would get an update (1) or none (0);
 //! - `rumble <left> <right>`: prints XInput's two motor words, as `ff`.
 //!
 //! `cargo run -p rustyac-game --features wgpu --example linux_input_check` (Linux only)
@@ -23,7 +25,7 @@ fn main() {
     use rustyac_game::input::bindings::{default_ini, Bindings};
     use rustyac_game::input::dinput::{axis_value, magnitude, DiState};
     use rustyac_game::input::pad::{motor_word, JoypadCarControl, PadState, XInput};
-    use rustyac_game::input::wheel::{DiCarControl, WheelDevice};
+    use rustyac_game::input::wheel::{damper_condition, DamperState, DiCarControl, WheelDevice};
     use rustyac_game::input::Extra;
     use rustyac_physics::car::feed::CarControls;
     use rustyac_physics::car::CarControlsInput;
@@ -73,6 +75,8 @@ fn main() {
     let mut windows_wheel = DiCarControl::from_ini(&bindings.ini);
     let mut controls = [CarControls::default(); 4];
     let (mut same, mut different) = (0, 0);
+    // the device's damper, as DirectInput's path keeps it
+    let mut damper_state = DamperState::default();
     // DirectInput's -10000..10000 of a raw value in min..max (`MulDiv`: half rounds up)
     let muldiv = |v: i64, max: i64| axis_value((((v * 20000) + max / 2) / max - 10000) as i32);
     for (n, line) in std::io::stdin().lock().lines().enumerate() {
@@ -123,6 +127,14 @@ fn main() {
                 let ff: f32 = f[1].parse().expect("force");
                 let _ = wheel.di.send_ff(joy, ff);
                 println!("ff {} magnitude {}", f[1], magnitude(ff));
+                continue;
+            }
+            Some("damper") => {
+                let damper: f32 = f[1].parse().expect("damper");
+                if let Err(message) = wheel.di.send_damper(joy, damper) {
+                    println!("damper error {message}");
+                }
+                println!("damper {} coefficient {} sent {}", f[1], damper_condition(damper)[1], damper_state.update(damper).is_some() as u8);
                 continue;
             }
             Some("rumble") => {
