@@ -7,7 +7,7 @@
 //! it only when it found a wheel (`IsConnected`); the game then calls `update` every frame.
 //!
 //! The SDK is [`FanatecSdk`]: the calls the updater makes, in its order. Which device answers is
-//! the backend's business (the SDK's own HID side, `fanatec_hid.rs`).
+//! the backend's business (Fanatec's SDK itself: docs/platforms.md 22.3, not ported yet).
 
 // `dt + time` is the game's operand order (it decides which NaN wins); cvtt's bounds as written
 #![allow(clippy::assign_op_pattern, clippy::manual_range_contains)]
