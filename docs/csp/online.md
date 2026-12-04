@@ -313,6 +313,11 @@ CSP keeps AC's idea (`docs/atlas/multiplayer.md`: dead reckoning from the last t
 
 ### 1.10 Compatibility
 
+**Known gap (rustyAC `--csp`, 2026-12-03):** AI traffic keeps its skin's colours. rustyAC reads the
+server's colour messages (type 15000) and CSP's `data_paintable.ini` filters as CSP does, but doesn't
+repaint the cars yet: the repaint needs CSP's renderer in an oracle to be proven, so it moved to phase 4
+(`assettoserver.md` §NH-3.7, §NH-3.8).
+
 | Pair | Result | Evidence |
 |---|---|---|
 | CSP client + vanilla `acServer` (no `__FEATURES`, plain welcome) | Handshake is AC's (`0x3d`, 0xCA, no ticket). All feature flags are 0 except `db` which is 1. Online events fall back to `$CSP0:` chat. CSP's wire-affecting tweaks stay off (they need a declared required build); client-only fixes stay on (UTF-32 surrogates, TCP/UDP QoS, remote-car smoothing of the original model, name/skin handling). Experimental physics blocked | `[dll][ini]` |

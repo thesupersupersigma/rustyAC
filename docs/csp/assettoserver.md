@@ -1176,7 +1176,7 @@ because their inputs come from that server.
   fade time, a slow-speed blend near a resting car) is the other half of `CUSTOM_MOTION`. It's off on
   AssettoServer by default; port it when a server sends `SMOOTH`.
 
-## NH-3: `AB 02`, colour changes, collision updates
+## NH-3: `AB 02`, colour changes, collision updates (done; the repaint moved to phase 4)
 
 Scratch `re/scratch/taskNH3/` (git-ignored). `dwrite+0x…` addresses are build 4305's.
 
@@ -1384,18 +1384,81 @@ the extra-rules globals), §1.4 apart from the envelope (the `'H'` fix 0x5709d0,
 **Checks.** Docs only: no build, no proofs (rule 21). `run_all.sh --quick` and the net area weren't run: no code changed since the
 2026-11-30 runs of §NH-3.4, so they would prove nothing new (rule 31).
 
+### NH-3.8 Resume 2 (2026-12-03): CSP's shared string filter
+
+Decision (the lead chat): the CSP-renderer spike opens **phase 4** (every CSP visual task needs CSP's renderer in an oracle),
+and the repaint (§NH-3.7 items 2-3) goes there with it. Until then `--csp` traffic keeps its skin colours (a known gap in
+`online.md` §1.10 and `docs/releases/next.md`). This resume ported the filter the repaint will use.
+
+**What CSP does** (build 4305, `rustyac_physics::csp::filter` and `csp::std_regex`): `data_paintable.ini [CAR_PAINT_FILTERS]`
+(dwrite+0xb22780) gives each of the seven keys to CSP's **general filter** (dwrite+0x35b2b0 → +0x11ee560 → +0x14ae8a0), the code
+every CSP config uses to pick things by name:
+
+* **Items** (the INI's comma list, widened to UTF-16) are OR-ed in order. An item of more than two characters in `{…}` is an
+  **expression** (dwrite+0x14ae770); any other is one pattern, kept as it is.
+* **Expressions** (dwrite+0x14ad940 down to +0x14ae170): `|` or `,` (OR) over `^` (XOR, CSP's `node_nor`) over `&` (AND) over any
+  number of `!` (NOT for an odd count) over `( … )` or a pattern. A pattern ends at an operator, at the end, or at `)` followed by
+  one of those (dwrite+0x14ae0f0); `"`, `'` and `` ` `` quote (an operator in quotes is text; a different quote inside switches
+  the quote). Spaces (space, tab, line feed) around a pattern go, those inside stay; `"…"` and `'…'` lose their quotes, `` `…` ``
+  keeps them. A missing `)` is no error; what can't be read is dropped.
+* **A pattern** (dwrite+0x15cdf10): `` `…` `` is a `std::regex`; `<?…>` in front carries options (`I`: ignore case; a `<?`
+  without `>` is plain text); anything else is a **glob** (dwrite+0x15cf890): `?` is any run of characters (none included),
+  ASCII letters fold when ignoring case, the name's trailing spaces and tabs (not the pattern's) are ignored. The paint walk tests
+  with ignore-case on. `node_match`'s `kind:` prefix and flags are for scene-node tests, not string tests.
+* **The regex** is MSVC's `std::wregex`, ECMAScript, case counting (dwrite+0x15cf630, kept 62 by hash), tested with
+  `regex_match` + `match_any` (dwrite+0x103c080: the whole name). MSVC's matcher, read from CSP's copy (`_Match_pat`
+  dwrite+0x4fd1e0, `_Do_if` +0x4fedc0, `_Do_rep` +0x4ff000, `_Do_rep0` +0x500cc0, the loop walk at the end of +0x4f2050), differs
+  from ECMAScript where it matters: `^` / `$` also hold at a line feed; `.` excludes `\n`, `\r`, U+2028 and U+2029; `\b` uses
+  ASCII word characters but `\w` / `\d` / `\s` use the Unicode tables (`\d` takes ², ³, ¹ and other scripts' digits); a
+  back-reference only to a group already closed (else the constructor throws); entering group *n* forgets groups *n* and up,
+  and a loop alone forgets nothing; a failed negative look-ahead leaves what it captured; after an empty iteration the required
+  ones left count as done, and past the minimum greedy goes on only after an empty *first* iteration; a loop with no alternative
+  and no loop in or around it (look-aheads apart) is MSVC's "simple" loop: its body takes its first way, and an empty iteration
+  ends it. The three class tables are CSP's answers on every code unit, as ranges in `std_regex.rs`.
+* **Ported but unproven** (log lines name them): a pattern `std::regex` refuses (CSP throws `regex_error`; what its caller does
+  then isn't read) and past MSVC's step and depth limits (it throws `error_complexity` / `error_stack` at its own counts; the
+  port's step limit isn't that count).
+
+**Where C6's config code matches filters:** nowhere. INIpp's own `?` pattern (`inipp_lua::Pat`, used by `ac.INIConfig` lookups)
+is a different CSP function (dwrite+0x1487ae0: bytes, case counting, a recursive search); it stays, and its shortcut can now be
+replaced from that decompile (not done: not this filter). So no config changes, and the csp area's configs cases are the check.
+
+**Proof** (`csp_oracle … --filters`, no GPU, a few minutes): CSP builds every filter with its own code (+0x14ae8a0, the items in its
+heap) and tests every name through its own `wstring_test_args`; the port does the same:
+
+| Check | Cases | Result |
+|---|---|---|
+| `\w`, `\d`, `\s`, `.` on every UTF-16 code unit | 4 × 65,536 | IDENTICAL |
+| `data_paintable.ini`: CSP's own seven filters (+0xb22780) on the 5,849 texture names of every installed car's kn5 files | 40,943 | IDENTICAL |
+| one pattern: globs, `<?…>` (closed and not), both flags | 160,000 | IDENTICAL |
+| `{…}` expressions and lists (every operator, `!` runs, brackets, quotes, stray braces) | 80,000 | IDENTICAL |
+| `std::regex` alone and inside expressions (groups, look-aheads, back-references, classes, anchors, every quantifier, lazy) | 120,000 | IDENTICAL |
+| hand-made probes of MSVC's loop and capture rules (`probe*.txt`) | 41 | IDENTICAL |
+
+A second seed (`CSP_ORACLE_FILTERS_SEED=987654321123`): all IDENTICAL. On the way, the stage caught every wrong guess (Unicode `\w`
+for `\b`, ECMAScript's per-iteration capture reset, the empty-iteration rules, line-feed anchors), each fixed from CSP's own code.
+Matches on the installed cars, MAIN to INTERIOR: 4, 38, 2, 4, 5, 0, 58 texture names.
+
+**Rerun:** `csp_oracle.exe re/csp/fakeac <new run folder> re/scratch/taskC1/cfgC --filters`; `CSP_ORACLE_FILTERS_SEED=<n>`
+another sequence, `CSP_ORACLE_FILTERS_DUMP=1` prints CSP's class ranges, `CSP_ORACLE_FILTERS_PROBE=<absolute file>` (lines
+`item<TAB>name`) prints CSP's and the port's answers, `CSP_ORACLE_FILTERS_LAST=1` prints each regex before CSP builds it (a pattern
+`std::regex` refuses aborts the run).
+
+**Checks** (2026-12-04): `run_all.sh --quick`, 14 areas, 1 h 19 min: **274 of 275 IDENTICAL**, 0 errors, 0 skipped, csp's 2
+expected skips. The one DIFFERENT is csp `configs`: `acu_yasmarina` entry `457b0869` ("rustyAC loads no such cached file"). CSP
+cached it in Super's game session of 2026-12-02 (a track config depending only on `conditions.ini`, a kind C6a-2c's track loader
+doesn't make); no csp run had seen that entry since the quick runs of F1/F2 left csp out. Not from this change (no config code
+touched); left open for the config loader's owner. The net area: 20 of 20 IDENTICAL in the same run. CM's `extension/internal/patch.lua`
+and `user.lua` were there (written at the 2026-12-03 capture). `cargo test -p rustyac-physics --lib csp::` 20 of 20; clippy
+`-D warnings --all-targets` clean on `rustyac-physics` (with `lua`) and `csp_oracle`. Wasm clippy not run: no wasm std on this PC.
+
 ## Resume here
 
-**NH-3 is done except the repaint.** Done and proven: `AB 02` (§NH-3.1), the colour message read and kept (§NH-3.2), the event
-key (§NH-3.3), the skin suffix, and Super's capture checked (§NH-3.7). Left, in this order, each its own committed part
-(sizes in §NH-3.7):
-
-1. **CSP's filter code** (dwrite+0x15cdf10 / +0x15cf890 / +0x14ae170 / +0x11ee560) with the `data_paintable.ini` loader, proven
-   in `csp_oracle` without a GPU (0.5 session).
-2. **CSP's renderer in `csp_oracle`** on a headless device, so its own repaint (dwrite+0xb223d0 → +0xb2fcd0) runs in process
-   (2-3 sessions, a spike: Super decides whether it's worth it).
-3. **The repaint's port** (D3D11 and kgl's wgpu backend, `s5` and the three states read from CSP's render start-up), proven against
-   step 2 on the colours of `cap/` (1 session).
+**NH-3 is done**, except the repaint, which moved to **phase 4**: there, the CSP-renderer spike (CSP's renderer on a headless
+device in `csp_oracle`, §NH-3.7 item 3, 2-3 sessions) comes first, then **"NH-3 repaint"** (§NH-3.7 item 2: the walk dwrite+0xb2ff40
+with `csp::filter::paint_filters`, the two paints, `accCarColorize_ps.fxo` from the player's `dwrite.dll`, `s5` and the three states
+from CSP's render start-up, D3D11 and kgl's wgpu backend; about 1 session), proven against CSP's own repaint on `cap/`'s colours.
+The `data_paintable.ini` loader with the user's override folder (dwrite+0x158b000) goes with it.
 
 NH-5 and the parts before it: nothing to resume. For later: `SMOOTH` (§NH-5.5), `brake` / `clutch` of a custom
 format (§NH-5.3), and the non-finite guard (§NH-5.1).
