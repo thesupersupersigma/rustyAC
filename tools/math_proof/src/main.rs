@@ -748,7 +748,14 @@ fn digest(stride: u64, offset: u64) {
     println!(
         "pure maths digest, every {stride}th float from {offset} on and 2,000,000 pairs / doubles:"
     );
-    for (name, f) in PURE_ONE {
+    // CSP's own sinf / cosf / expf / log2f (rustyac_math::csp, Task C5l Resume 13) after the MSVCR120 ones
+    let csp: [(&str, fn(f32) -> f32); 4] = [
+        ("csp_sinf", rustyac_math::csp::sinf),
+        ("csp_cosf", rustyac_math::csp::cosf),
+        ("csp_expf", rustyac_math::csp::expf),
+        ("csp_log2", rustyac_math::csp::log2f),
+    ];
+    for (name, f) in PURE_ONE.into_iter().chain(csp) {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         let mut bits = offset;
         while bits < 1 << 32 {

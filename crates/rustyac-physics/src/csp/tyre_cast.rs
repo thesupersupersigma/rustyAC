@@ -204,15 +204,8 @@ pub fn turn(n: [f32; 3], p: [f32; 3]) -> [f32; 3] {
     [inv * o[0], inv * o[1], inv * o[2]]
 }
 
-// shortcut: CSP's static UCRT sinf/cosf/expf (+0x1dc7c90 / +0x1dc75f0 / +0x1db8350) are Rust std's
-// on Windows (the same UCRT, proven on the oracle's inputs); other systems' libm may differ in the
-// last bit, upgrade by porting the UCRT's three when Linux runs CSP's tyre.
-fn sin(x: f32) -> f32 {
-    x.sin()
-}
-fn cos(x: f32) -> f32 {
-    x.cos()
-}
+// CSP's static UCRT maths (+0x1dc7c90 / +0x1dc75f0 / +0x1db8350 / +0x1dc7810), ported
+use rustyac_math::csp::{cosf as cos, expf as exp, log2f as log2, sinf as sin};
 
 /// +0x69f060: the noise height at `point` (moved down by it), and in `normal` the noise's normal.
 fn sine_noise(i: &CastIn, s: &Surface, point: [f32; 3], normal: &mut [f32; 3]) -> f32 {
@@ -243,7 +236,7 @@ fn sine_noise(i: &CastIn, s: &Surface, point: [f32; 3], normal: &mut [f32; 3]) -
         let (sa, cb) = (sin(a), cos(b));
         out -= (cb * sa + 1.0) * h;
         if i.sine_normal {
-            let g = ((l * l) * f32::from_bits(0xbe69_71a9) * (i.width * i.width)).exp();
+            let g = exp((l * l) * f32::from_bits(0xbe69_71a9) * (i.width * i.width));
             let lh = l * h;
             let nx = -((cos(a) * lh) * (g * cb));
             let nz = (sin(b) * lh) * (g * sa);
@@ -411,7 +404,7 @@ fn simplex2(x: f64, y: f64) -> f32 {
 fn noise_normal(simplex: bool, w: f32, s: &Surface, amp: f32, px: f32, pz: f32) -> [f32; 3] {
     let l = s.sin_length;
     let two_l = 2.0 / l;
-    let k = trunc32((((1.0f32 / 3.0) / w) * two_l).log2() as f64).wrapping_add(1);
+    let k = trunc32(log2(((1.0f32 / 3.0) / w) * two_l) as f64).wrapping_add(1);
     let octaves = if k < 1 { 1 } else { (s.octaves as i32).min(k) };
     let h = (l * 0.01) as f64 * 0.5;
     let p = [px as f64 * 0.5, pz as f64 * 0.5];
@@ -420,7 +413,7 @@ fn noise_normal(simplex: bool, w: f32, s: &Surface, amp: f32, px: f32, pz: f32) 
     let n2 = n([p[0] + h, p[1] + 0.0]);
     let n3 = n([p[0] + 0.0, p[1] + -h]);
     let q = 1.0 / two_l;
-    let g = (((q * q) * -9.0) * (w * w)).exp();
+    let g = exp(((q * q) * -9.0) * (w * w));
     let n4 = n([p[0] + 0.0, p[1] + h]);
     let s = g * amp;
     let a = ((n1 - n2) as f32) * s;

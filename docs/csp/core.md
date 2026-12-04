@@ -2250,8 +2250,8 @@ BDC S14 on `oracle/game/track_spa_grass.ryin` (`LAP=... BRK=6a5c50C bash re/scra
 steps 6085 casts 0 wrong (5289 sine lookups). The rest forced with `CSP_ORACLE_CAST` (600 steps each,
 `re/scratch/taskC5l/r11/force.sh` and `noise.sh`): hysteresis + granularity + sink 2584/0, shifted 2481/0,
 shifted with sink 3118/0 and 2541/0, Perlin (noise=1) 2482/0, simplex (noise=2) 2482/0, kind -1 enabled with
-granularity 2483/0, kind -1 not enabled (the sine) 2482/0. sinf/cosf/expf/log2f are Rust std's (the same UCRT on
-Windows; `shortcut:` in tyre_cast.rs).
+granularity 2483/0, kind -1 not enabled (the sine) 2482/0. sinf/cosf/expf/log2f were Rust std's (the same UCRT on
+Windows only); Resume 13 ported them as `rustyac_math::csp` (below).
 
 Row 6 (survey, Resume 11): not surface lookups. +0x922390 is a lazily made 16-byte singleton getter (+0x2885370)
 used by the scene code; +0x9229f0 is the scene's ready state, already handled in the batch (casts "before CSP's
@@ -2260,3 +2260,12 @@ and +0x1b8) take the tyre model and a load: a LUT (+312, by +0x5ad680 or a callb
 loaded, else a power curve (+0x1db47a0 powf, +572/+568) or the linear `load * 0.0005 * (+96) + (+92)`, divided by
 `1 + 0.2 * clamp(+880 * 0.01, 0, 1)`: the extended model's friction D by load (DX/DY), so they belong with row 8's
 forces, called from the tyre step and from acs's tyre code (+0x8cb850). Next: row 7 (+0x6a7190) with them.
+
+Resume 13 (2026-12-03), CSP's maths: CSP links its own UCRT statically. sinf +0x1dc7c90 and cosf +0x1dc75f0 are
+MSVCR120's FMA3 bodies (= `rustyac_math::pure`); expf +0x1db8350 is too but for -inf (+0, not -inf's MSVCR120
+result) and NaN (quieted, `| 0x400000`, sign kept); log2f +0x1dc7810 dispatches on the FMA flag to +0x1ddbce0 (FMA3,
+ARM optimized-routines' log2f, table +0x21d4e80, polynomial +0x21d4f80) or +0x1dc7830 (SSE2, the same table and
+results). Ported as `rustyac_math::csp::{sinf, cosf, expf, log2f}` (pure Rust), used by `csp::tyre_cast` (no more
+`shortcut:`). Proof: `CSP_ORACLE_MATHS=csp csp_oracle --maths` holds each against CSP's own DLL function and Rust
+std on all 2^32 inputs (`re/scratch/taskC5l/r13/maths.sh`): 0 differ from the port, 0 from the UCRT, MXCSR 0x9fc0.
+`math_proof digest` hashes the four after the MSVCR120 set: the same on Windows and Linux (WSL), stride 4099 (`re/scratch/taskC5l/r13/digest.sh`).

@@ -30,6 +30,7 @@
 
 use std::sync::OnceLock;
 
+pub mod csp;
 pub mod pure;
 mod powf4_table;
 mod pure_tables;

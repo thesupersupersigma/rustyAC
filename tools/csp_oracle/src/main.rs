@@ -2975,6 +2975,10 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()
 unsafe fn maths(dll: usize) {
     type F1 = extern "C" fn(f32) -> f32;
     let csr = mxcsr() & 0xffc0;
+    // Task C5l Resume 13: CSP_ORACLE_MATHS=csp holds rustyac_math::csp against CSP's own, with the UCRT (Rust std) as
+    // the second column
+    let csp_mode = std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("csp");
+    let other = if csp_mode { "the UCRT (Rust std)" } else { "MSVCR120" };
     let one = |name: &str, csp: Box<dyn Fn(f32) -> f32 + Sync>, pure: fn(f32) -> f32, dll_fn: fn(f32) -> f32| {
         let (mut bad_pure, mut bad_dll, mut first) = (0u64, 0u64, Vec::new());
         let parts: Vec<(u64, u64, Vec<String>)> = std::thread::scope(|scope| {
@@ -3010,12 +3014,20 @@ unsafe fn maths(dll: usize) {
             first.extend(list);
         }
         first.truncate(6);
-        println!("maths {name}: 2^32 inputs, {bad_pure} differ from rustyac_math::pure, {bad_dll} from MSVCR120 {first:?}");
+        println!("maths {name}: 2^32 inputs, {bad_pure} differ from the port, {bad_dll} from {other} {first:?}");
     };
     let f = |rva: usize| std::mem::transmute::<usize, F1>(dll + rva);
     let (expf, atanf, logf) = (f(0x1db_8350), f(0x1dc_7150), f(0x1dc_9b50));
     let powf: extern "C" fn(f32, f32) -> f32 = std::mem::transmute(dll + 0x1db_47a0);
     println!("maths: MXCSR {csr:#06x}, expf(1) {} atanf(1) {} logf(2) {} powf(2, 3) {}", expf(1.0), atanf(1.0), logf(2.0), powf(2.0, 3.0));
+    if csp_mode {
+        let (sinf, cosf, log2f) = (f(0x1dc_7c90), f(0x1dc_75f0), f(0x1dc_7810));
+        one("sinf", Box::new(move |x| sinf(x)), rustyac_math::csp::sinf, f32::sin);
+        one("cosf", Box::new(move |x| cosf(x)), rustyac_math::csp::cosf, f32::cos);
+        one("expf", Box::new(move |x| expf(x)), rustyac_math::csp::expf, f32::exp);
+        one("log2f", Box::new(move |x| log2f(x)), rustyac_math::csp::log2f, f32::log2);
+        return;
+    }
     // Task C5l Resume 8: CSP_ORACLE_MATHS=sincosf: only the tyre grid's sincosf (0x1de4670), sin
     // lane against rustyac_math::sinf, cos lane against cosf ("pure" column: tyre_grid::sincosf)
     if std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("sincosf") {
