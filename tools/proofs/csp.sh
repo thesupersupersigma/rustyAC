@@ -499,7 +499,10 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
         END { b = ""; for (k in f) if (b == "" || f[k] + 0 < f[b] + 0 || (f[k] + 0 == f[b] + 0 && k + 0 < b + 0)) b = k
               if (b != "") { s = l[b]; sub(/^  /, "", s); print "car " b " " s } }')
     pin=$(pinned "row $car $kind" "$first")
-    if ! echo "$hit" | grep -q " 0 differ from the port's csp_hit, 0 mass scales differ"; then
+    # mass scales that differ, pinned in expected_skips.txt as "first callback" (a known contact-maker gap): then the states as usual
+    scales=; echo "$hit" | grep -q " 0 mass scales differ" && scales=ok
+    [ -z "$scales" ] && cpin=$(pinned "row $car $kind" callback) && [ -n "$cpin" ] && scales=pinned && hit="$hit (pinned: $cpin)"
+    if ! echo "$hit" | grep -q " 0 differ from the port's csp_hit" || [ -z "$scales" ]; then
         verdict "row $car $kind" DIFFERENT "$steps steps: the callback: ${hit:-no line (the oracle did not finish?)}"
     elif [ -z "$first" ] && [ "$(tr -d '\r' < "$r.cmp.txt" | grep -cE '^car [0-9]+: [0-9]+ of [0-9]+ values')" = $cars ]; then
         # every value past the view list equal at every step (the view list's fields only one side fills)

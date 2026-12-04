@@ -2368,3 +2368,13 @@ ported, and BDC's step-0 load comes from that glue. Wiring the pieces alone give
 Vanilla's and no row could prove it. Estimate: the glue 2-3 sessions, row 8 (+0x6a84a0 0x2738 bytes, +0x68fd60
 0x1210, +0x8eed90 0x8cd with its callees) 2-3, the wiring and the rows 1. Row 8 runs only for cars with the
 extension (tc_thermal, not the 488) and only through acs's addTyreForcesV10 hook (+0x6a8410).
+
+**The tc_thermal row's callback (found by the first `run_all.sh --quick` with it):** CSP's contact maker +0x92c9f0
+passes the car callback (+0x587cc0, from +0x92e1de) a mass scale of `d*d * min(m_other / m_car, 1)` when qword
+0x2803208 byte 2 is set, the track geom's +144 is 1 and its data float +40 (`d`) is below 1; the same branch sets
+that joint's mu `d*d*0.25`, bounce `d*d*0.01`, cfm `1 / (d*d*7000 + d*d*3000)`, erp `d*d*3000 * cfm`. Neither
+`rustyac_ode::csp_collide` nor `on_csp_collision` has it (the port's scale is the mass ratio alone). tc_thermal's
+lap reaches it in 214 of 2305 calls (scales 0.049 to 0.96), the 488 GT3's lap in none. Pinned as `first callback`
+in expected_skips.txt (csp.sh reads that pin for mass-scale differences only; csp_hit differences stay red).
+Next: what the track geom's +144 = 1 and data +40 are (a surface record?), then port the branch with a
+CSP_ORACLE joints check; about half a session.
