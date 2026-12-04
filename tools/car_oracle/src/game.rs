@@ -12,6 +12,7 @@ pub mod ghost;
 pub mod telemetry;
 pub mod camera;
 pub mod clutch;
+pub mod fanatec;
 pub mod ffb;
 pub mod mouse;
 pub mod multi;

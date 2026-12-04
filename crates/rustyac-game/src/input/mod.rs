@@ -30,6 +30,7 @@ pub mod dinput;
 #[cfg(all(target_os = "linux", feature = "wgpu"))]
 #[path = "dinput_sdl.rs"]
 pub mod dinput;
+pub mod fanatec;
 pub mod ini;
 pub mod keyboard;
 // the devices themselves (`GetAsyncKeyState`, XInput, DirectInput) and the source that reads

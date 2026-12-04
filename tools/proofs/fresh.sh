@@ -247,7 +247,8 @@ fi
 # damper (its value from [FF_EXPERIMENTAL] DAMPER_MIN_LEVEL / DAMPER_GAIN, its DICONDITION and flags)
 # and the post-processor (ff_post_process.ini), in three drives: the damper keys 0 0, 0.2 0.5, 0 1.
 # Task F3: each drive's setEngineRPM calls through the game's InputDevice::setG27Leds and its
-# destructor: Logitech's rev-light escapes (ffb_check's "leds:" line)
+# destructor: Logitech's rev-light escapes (ffb_check's "leds:" line); and the game's FanatecUpdater
+# on a stand-in for Fanatec's SDK (car_oracle fanatec-micro, 60 cases), played by fanatec_check
 if part ffb && keep ffb; then
     : > "$out/ffb.txt"
     for k in "0 0" "0.2 0.5" "0 1"; do
@@ -258,6 +259,8 @@ if part ffb && keep ffb; then
         "$CO" ff-micro --root "$(cygpath -am "$d")" >> "$out/ffb.txt" 2>&1
         cargo run --release --locked --quiet -p rustyac-game --example ffb_check -- "$d/ff.tape" >> "$out/ffb.txt" 2>&1
     done
+    "$CO" fanatec-micro --root "$(cygpath -am "$root/ffb/fanatec")" >> "$out/ffb.txt" 2>&1
+    cargo run --release --locked --quiet -p rustyac-game --example fanatec_check -- "$root/ffb/fanatec/fanatec.tape" >> "$out/ffb.txt" 2>&1
     # Task R3: the gyro's and the low-speed force's keys, read by the game's PhysicsEngine constructor
     # from 60 files, and a lap with ENABLE_GYRO=1, SPEED_KMH=400, MIN_VALUE=0.3 step by step
     "$CO" ff-keys-micro --root "$(cygpath -am "$root/ffb/keys")" >> "$out/ffb.txt" 2>&1
@@ -267,10 +270,10 @@ if part ffb && keep ffb; then
     rm -rf "$d"
     grep -q "bit-exact: 100 %" "$out/ffb_gyro.txt" && echo "ffb: IDENTICAL (the gyro lap: $(grep -o '[0-9]*/[0-9]*)' "$out/ffb_gyro.txt" | head -1)" >> "$out/ffb.txt" \
         || echo "ffb: DIFFERENT (the gyro lap: $(grep -m1 'first difference' "$out/ffb_gyro.txt"))" >> "$out/ffb.txt"
-    r=$(grep "^ffb: \|^ff-keys: " "$out/ffb.txt")
-    n=$(grep -c "^ffb: IDENTICAL\|^ff-keys: IDENTICAL\|^leds: IDENTICAL" "$out/ffb.txt")
-    if [ "$n" = 8 ]; then
-        verdict "ffb" IDENTICAL "3 damper settings with the rev lights, the keys, the gyro lap: $(echo "$r" | sed -n 3p)"
+    r=$(grep "^ffb: \|^ff-keys: \|^fanatec: " "$out/ffb.txt")
+    n=$(grep -c "^ffb: IDENTICAL\|^ff-keys: IDENTICAL\|^leds: IDENTICAL\|^fanatec: IDENTICAL" "$out/ffb.txt")
+    if [ "$n" = 9 ]; then
+        verdict "ffb" IDENTICAL "3 damper settings with the rev lights, Fanatec, the keys, the gyro lap: $(echo "$r" | sed -n 3p)"
     else
         msg=$(echo "$r" | grep -v IDENTICAL | head -1)
         verdict "ffb" DIFFERENT "${msg:-$(why "$out/ffb.txt" 'rror|panic')}"

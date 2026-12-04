@@ -352,6 +352,7 @@ fn main() {
         "wheel-micro" => wheel_micro(&args),
         "ff-micro" => ff_micro(&args),
         "ff-keys-micro" => ff_keys_micro(&args),
+        "fanatec-micro" => fanatec_micro(&args),
         "clutch-micro" => clutch_micro(&args),
         "start-camera-micro" => start_camera_micro(&args),
         "steam-micro" => steam_micro(&args),
@@ -611,6 +612,24 @@ fn ff_keys_micro(args: &Args) -> Result<(), String> {
     let tape = unsafe { game::ffb::keys_micro(&acs)? };
     std::fs::write(root.join("ff_keys.tape"), &tape).map_err(|e| e.to_string())?;
     println!("{}", tape.lines().last().unwrap_or_default());
+    Ok(())
+}
+
+/// Task F3: `car_oracle fanatec-micro [--root <dir>] [--seed n] [--steps <frames a case>]` (tape:
+/// `<root>/fanatec.tape`): the game's own `FanatecUpdater` on a stand-in for Fanatec's SDK, 60
+/// cases, for the port's `fanatec_check` example.
+fn fanatec_micro(args: &Args) -> Result<(), String> {
+    let root = std::path::absolute(&args.root).map_err(|e| e.to_string())?;
+    if root.join("acs.exe").is_file() {
+        return Err(format!("{} is a game folder: the oracle writes only into a scratch folder of its own", root.display()));
+    }
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    std::env::set_current_dir(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    let acs = acs::Acs::load(&args.acs)?;
+    acs.silence_game_stdout();
+    let tape = unsafe { game::fanatec::micro(&acs, args.seed as u32, 60, args.steps.unwrap_or(400))? };
+    std::fs::write(root.join("fanatec.tape"), &tape).map_err(|e| e.to_string())?;
+    println!("fanatec-micro seed {}: {} lines of the game into {}", args.seed, tape.lines().count(), root.join("fanatec.tape").display());
     Ok(())
 }
 

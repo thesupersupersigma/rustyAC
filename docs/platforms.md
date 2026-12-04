@@ -53,8 +53,8 @@ and the plan: [platform_differences.md](platform_differences.md).
   escape in `InputDevice::setG27Leds` 0x14023fb80, every 51st call; `FanatecUpdater` 0x140099f70 / 0x14009a610 over
   Fanatec's SDK), their own task.
 - **F3 (branch `web`), section 22:** the rev lights. Logitech done (22.1: the escape on Windows, `hid-lg4ff`'s
-  lights on Linux; one call in 52, not every 51st). **Next: 22.2, Fanatec** (`FanatecUpdater` against the game
-  with a stand-in SDK, then the SDK's HID side).
+  lights on Linux; one call in 52, not every 51st). Fanatec's `FanatecUpdater` ported and proven against the game on a
+  stand-in SDK (22.2). **Resume at 22.3:** the SDK's own side, then Linux, then the game making the updater.
 
 ## 1. Plain-English summary
 
@@ -2420,3 +2420,62 @@ answer. `~InputDevice` 0x14023f4a0 sets the counter to 100 and sends `(0, 10, 20
 No Logitech wheel or `hid-lg4ff` here (WSL's kernel has no `LOGIWHEELS_FF`): the lights themselves are not seen.
 In `fresh`, part `ffb` (each of its three drives). **Rerun:** `bash re/scratch/taskF3/leds/lap.sh` (`STEPS=42001` for
 the long drive); `MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/.../re/scratch/taskF3/leds/lb.sh` for Linux.
+
+### 22.2 Fanatec: `FanatecUpdater`
+
+`Sim`'s constructor makes a `FanatecUpdater` 0x140099f70 for the player's car and keeps it only when it found a wheel
+(`IsConnected`); the game then calls its `update` 0x14009a610 every frame, and its destructor 0x14009a520 at the end.
+Ported in `input/fanatec.rs`, the SDK behind a trait (`FanatecSdk`: `enumerate`, `caps`, `query`, `led_count`, and the
+calls that answer nothing, `Cmd`):
+
+- **Constructor:** `system/cfg/fanatec.ini [SETTINGS]` (AC ships `ENABLED=1`, `BLINK_MAX_TIME=0.1`,
+  `MESSAGE_MAX_TIME=1.0`, `GEAR_MAX_TIME=1.0`, `SHOW_NEXT_GEAR=0`): `ENABLED` 0 stops there; no file keeps the
+  defaults (0.1, 1, 1, off) and goes on. Then `FSDeviceEnumerator::EnumerateInstance(0, 1, ...)` until a device's
+  `GetDeviceInfo` name is `FSDeviceWheelPorsche`, `...CSR`, `...CSW` or `...CSL` (each other one is released). Caps bit
+  0x10: the rim's rev lights (`QueryInterface` 5), else the base's (6); bit 4: the display (4); always the wheel (8),
+  whose autocentre is switched off.
+- **update(dt):** the bounds `limiter x 0.75` / `x 0.95` (made again while either is 0 or NaN). A gear change starts the
+  gear timer; revs over the limiter start the "message": the lights then blink all together every `BLINK_MAX_TIME`,
+  else light one by one from `min + 10` rpm in `(max - min) / (count - 1)` steps, `count + 1` calls from index
+  `count` down to 0 (one past the last light, as the game does). The display shows the speed (km/h, or mph with
+  `Speed::useMPH`, truncated as `cvttss2si`) from 5 km/h once the gear has shown for `GEAR_MAX_TIME`, else "r", "n" or
+  the gear's number in the middle digit (the next gear while blinking with `SHOW_NEXT_GEAR`), with the game's fixed
+  segments on the outer two digits. Without rev lights the gear timer never starts, as in the game.
+- **Destructor:** lights off, display 0 and off, the interfaces destroyed, the device released.
+
+| Proof | Result |
+|---|---|
+| **The game's own `FanatecUpdater`** (`car_oracle fanatec-micro`): `EnumerateInstance` patched to hand out stand-in devices whose `IFSDevice`, `IFSCmdLedRevs`, `IFSCmdLedSevenSegmentDisplayThreeDigits` and `IFSCmdWheel` log every call; 60 cases (each of 9 `fanatec.ini` files: AC's, `SHOW_NEXT_GEAR=1`, `ENABLED=0`, none, odd times, keys missing, `ENABLED=` empty, another section, negative values; then random device lists with other names, caps 0 / 4 / 0x10 / 0x14 / 0xff, interfaces refused, 16 / 10 / 6 / 4 / 2 / 1 / 0 lights, mph), 400 frames each of a made-up car (limiters 0 / 7250 / 8000 / 18000, revs over the limiter, gear changes, slow speeds, NaN revs and speeds, dt 0 to 0.4 s), then the destructor; `fanatec_check` plays it through the port | **IDENTICAL: 60 cases (33 with a wheel), 13,200 frames, 69,295 SDK calls** and the updater's fields after every frame (2,712 frames blinking, 1,457 showing the speed; "r" 58, "n" 299, a gear number 3,379 times). Faults: `--fault display` (a segment flipped), `--fault blink` (the blink timer): DIFFERENT at the first frame |
+| clippy `-D warnings --all-targets` (rustyac-game, car_oracle) | clean |
+
+In `fresh`, part `ffb`. **Rerun:** `car_oracle fanatec-micro --root <dir>`, then `cargo run --release -p rustyac-game
+--example fanatec_check -- <dir>/fanatec.tape`.
+
+**Not done yet (22.3):** what is behind the SDK. The updater is ported and proven, but the game does not make one yet:
+nothing answers `FanatecSdk` until Fanatec's SDK itself is ported (below), and no Fanatec wheel is here to show it.
+
+### 22.3 Resume here: Fanatec's SDK, Linux, the game
+
+Sized after reading the SDK's entry points: about 49 KB of acs's code (0x1401dde00 to 0x1401ea000). **1 to 1.5
+sessions for (a) and (b), 0.5 for (c) and (d).**
+
+- **(a) The SDK's Windows side**, as acs links it, behind `FanatecSdk`: `FWDeviceEnumeratorImpl::_GetInstance`
+  0x1401de180 (SetupAPI through `DSWinSetupApiDeviceInfoSet` 0x1401dea00 to 0x1401ded50; `_isFanatecDevice`
+  0x1401de350: vendor 0x0EB7, wheels PID 0x0197, 0x0011, 0x038E, 0x0001, 0x0004 col01, 0x0E03, 0x0005 / 0x0006 /
+  0x0007 col01; add-ons 0x1839, 0x183B, 0x6204, 0x1A95, 0x1A92, 0x1A93), `FWDeviceWheel` 0x1401df440 /
+  `FWDeviceAddOn` 0x1401df860 (their `GetDeviceInfo`, `GetDeviceCaps`, `QueryInterface`, `Release`),
+  `FSCmdLedRevsWheelRim` 0x1401e1870 / `...WheelBase` 0x1401e1940 over `FSCmdLedRevsBase` 0x1401e8b40 to 0x1401e9990
+  (`ItemSetOn/Off`, `SubmitToDevice`, `InternalSendCmdLeds`, `...RevsWithChanges`, `...LedColorChange`,
+  `InternalRp1LedCmdTranslate`, `SyncRevLedsCmdSend`), the display's class (from `FWDeviceWheel`'s `QueryInterface`
+  kind 4), `FSCmnCmdWheel::SetAutocenter` 0x1401e3440, `FSWinCmdUsbHid` 0x1401e3610 to 0x1401e3ab0 (`Open`, `Write`,
+  `HidSendCommand`), `FSWinCmdWheelConfig` 0x1401e3ac0 (the rim type from the registry), `FWThreadOutputHandler::Start`
+  0x1401e9cc0 (the output thread).
+- **(b) The proof:** the HID reports can be proven after all, in process: car_oracle stands in for the device at the
+  Windows calls the SDK makes (SetupAPI's lists, `CreateFileW`, `WriteFile` / `HidD_SetOutputReport`, the registry
+  key), runs `FanatecUpdater` over the real SDK, and logs every report; the port's reports must match byte for byte.
+  Only what Windows' HID stack and the wheel do with them stays unproven (no Fanatec wheel here).
+- **(c) Linux:** which of `hid-fanatecff`'s files (LED-class rev lights, the display) exist, driven from the same
+  `Cmd`s; else listed in `platform_differences.md`. Needs the driver's source or README (not on this PC).
+- **(d) The game:** make the updater at the session's start for the player's car (`IsConnected` decides whether it
+  stays), `update(frame dt)` every frame from `CarPhysicsState` (`engine_rpm`, `gear`, `speed`, `limiter_rpm`) and the
+  car's `max_gear`, the destructor at the end; the first use of each unproven piece writes its one log line.
