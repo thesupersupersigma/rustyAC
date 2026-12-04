@@ -52,6 +52,9 @@ and the plan: [platform_differences.md](platform_differences.md).
   the release (CI's file proved on a new `rustyac-2204`, kept). Done. **Next for wheels:** the rev LEDs (Logitech's
   escape in `InputDevice::setG27Leds` 0x14023fb80, every 51st call; `FanatecUpdater` 0x140099f70 / 0x14009a610 over
   Fanatec's SDK), their own task.
+- **F3 (branch `web`), section 22:** the rev lights. Logitech done (22.1: the escape on Windows, `hid-lg4ff`'s
+  lights on Linux; one call in 52, not every 51st). **Next: 22.2, Fanatec** (`FanatecUpdater` against the game
+  with a stand-in SDK, then the SDK's HID side).
 
 ## 1. Plain-English summary
 
@@ -2379,3 +2382,41 @@ for later Linux releases** (Super, 2026-12-04).
 re/scratch/taskR3/ci`; `wsl -d rustyac-2204 -u root bash .../re/scratch/taskR3/ci_pack.sh`; `MSYS_NO_PATHCONV=1 wsl
 -d rustyac-2204 -u root env FILE=<the r4 file> bash .../re/scratch/taskP3d/g22_e2e_home.sh <run name>` (results in
 `re/scratch/taskP3/r5/run/<run name>`).
+
+## 22. The rev lights (Task F3)
+
+AC drives a wheel's rev lights in two ways; Task F3 ports both.
+
+### 22.1 Logitech: `setG27Leds`
+
+`Car::pollControls` 0x140274e70 hands the driver's device `setEngineRPM(rpm, limiter x 0.75, limiter x 0.95)` every
+physics step (`(0, 1000, limiter)` while the controls are locked); `DICarControl::setEngineRPM` 0x140081000 passes it
+to the steering device's `InputDevice::setG27Leds` 0x14023fb80. That one sends only when the device is open and its
+`lightCounter` (+0xd8, 0 from the constructor) is above 50; the send sets the counter to 0 without counting itself, so
+it is **one call in 52** (the 52nd, 104th ...), not every 51st as R3's note said. What it sends is
+`IDirectInputDevice8::Escape` (vtable slot 24) with a `DIEFFESCAPE` of size 40, command 0, 20 bytes in, nothing out: the
+`LogitechSteeringWheel::WheelData` size 20, version 1, the rpm, the first light's rpm, the red line. The game ignores the
+answer. `~InputDevice` 0x14023f4a0 sets the counter to 100 and sends `(0, 10, 20)`: every open device's lights go out.
+
+- **Windows** (`input/dinput.rs`): the same escape on the steering device (`DirectInput::set_g27_leds`), the off
+  escape on every open device in `Drop`. A driver that refuses it (every wheel but Logitech's) is said once:
+  "rev lights: ... does not take Logitech's escape".
+- **Linux** (`input/dinput_sdl.rs`): there is no evdev escape. Linux's `hid-lg4ff` gives a G27 / G29 five LED-class
+  lights, found from the wheel's evdev node: `/sys/class/input/eventN/device/device/leds/<hid name>::RPM1..5`. At
+  the same calls, `lg4ff_leds` lights them from the same three values: the first at the first light's rpm, one more
+  each quarter of the way, all five at the red line. **unproven:** Logitech's Windows driver turns the escape into
+  lights in its own code, which is not ours to read; the first use writes one line saying so. Only a change is
+  written. The files belong to root: a refusal is said once with the udev rule that opens them
+  (`ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*::RPM[1-5]", RUN+="/bin/chmod a+w /sys%p/brightness"`).
+- The shared part is in `input/wheel.rs`: `g27_wheel_data`, `G27Leds` (the counter), `lg4ff_leds`.
+
+| Proof | Result |
+|---|---|
+| **The game's own chain**: the drive (`CAR_ORACLE_FF`, F2004 at Spa, `spa_lap --steps 42001`, 126 s along the AI line) now records every `setEngineRPM` the game's `Car::pollControls` makes (`rpm` lines); `car_oracle ff-micro` hands them to the game's `DICarControl::setEngineRPM` on its stand-in wheel, whose `Escape` logs the `DIEFFESCAPE` and its bytes, then calls the game's `~InputDevice`; `ffb_check` holds `G27Leds` and `g27_wheel_data` to it | **IDENTICAL: 42,001 calls, 807 escapes and the destructor's**, byte for byte. Fault (`--fault leds`, the counter one call ahead): DIFFERENT at the first escape |
+| The same with the default 20,001 steps (as `fresh` runs it) | IDENTICAL: 384 escapes and the destructor's |
+| **Linux's lights for the lap's escapes** (`ffb_check`, `lg4ff_leds` on each) | 0 lit 378, 1 lit 44, 2 lit 58, 3 lit 88, 4 lit 143, 5 lit 96 |
+| Unit tests: `rev_lights_as_set_g27_leds` (the bytes, the 52nd / 104th / 156th call, a closed device only counts, the destructor's send, the mapping's edges, NaN, a red line at or below the first light), `rev_lights_are_found_from_the_evdev_node` (Linux: a fake `/sys/class/input`, the order RPM1..5, another node, a wheel with four lights) | pass (Windows; Linux in WSL) |
+
+No Logitech wheel or `hid-lg4ff` here (WSL's kernel has no `LOGIWHEELS_FF`): the lights themselves are not seen.
+In `fresh`, part `ffb` (each of its three drives). **Rerun:** `bash re/scratch/taskF3/leds/lap.sh` (`STEPS=42001` for
+the long drive); `MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/.../re/scratch/taskF3/leds/lb.sh` for Linux.

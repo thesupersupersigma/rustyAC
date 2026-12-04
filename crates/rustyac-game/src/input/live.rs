@@ -365,6 +365,12 @@ impl DriverSource for LiveSource {
         }
     }
 
+    fn set_engine_rpm(&mut self, rpm: f32, first: f32, red_line: f32) {
+        if let Some(wheel) = &mut self.wheel {
+            wheel.set_engine_rpm(rpm, first, red_line);
+        }
+    }
+
     fn set_ff_upgrade(&mut self, which: usize, value: f32) {
         if let Some(wheel) = &mut self.wheel {
             wheel.control.set_ff_upgrade(which, value);

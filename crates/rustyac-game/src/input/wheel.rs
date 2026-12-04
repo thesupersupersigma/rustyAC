@@ -324,6 +324,50 @@ impl DamperState {
     }
 }
 
+/// `LogitechSteeringWheel::WheelData` as `InputDevice::setG27Leds` 0x14023fb80 hands it to
+/// `IDirectInputDevice8::Escape` (`DIEFFESCAPE` size 40, command 0, these 20 bytes in, nothing
+/// out): size 20, version 1, the rpm, the rpm of the first light, the red line.
+pub fn g27_wheel_data(rpm: f32, first: f32, red_line: f32) -> [u8; 20] {
+    let mut data = [0u8; 20];
+    for (k, word) in [20u32, 1, rpm.to_bits(), first.to_bits(), red_line.to_bits()].into_iter().enumerate() {
+        data[4 * k..4 * k + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    data
+}
+
+/// `InputDevice::lightCounter` (+0xd8, 0 from the constructor): `setG27Leds` sends only when
+/// the device is open and more than 50 calls went by since the last send (the send itself sets it to 0 uncounted: one call in 52).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct G27Leds {
+    pub counter: i32,
+}
+
+impl G27Leds {
+    /// One `setG27Leds`: does this call send?
+    pub fn due(&mut self, open: bool) -> bool {
+        if open && self.counter > 50 {
+            self.counter = 0;
+            true
+        } else {
+            self.counter = self.counter.wrapping_add(1);
+            false
+        }
+    }
+
+    /// `~InputDevice` 0x14023f4a0 sets the counter to 100 and sends `setG27Leds(0, 10, 20)`:
+    /// the lights go out on every open device.
+    pub const OFF: (f32, f32, f32) = (0.0, 10.0, 20.0);
+}
+
+/// Linux: the five `RPM1..5` lights `hid-lg4ff` gives a G27 / G29 (bit k = `RPM<k+1>`) from
+/// `setG27Leds`' values. unproven: Logitech's Windows driver turns the escape into lights in
+/// its own code; this is what the SDK's names say (the first light at `first`, all five at the
+/// red line, evenly between).
+pub fn lg4ff_leds(rpm: f32, first: f32, red_line: f32) -> u8 {
+    let step = (red_line - first) / 4.0;
+    (0..5).filter(|k| rpm >= first + *k as f32 * step).fold(0, |mask, k| mask | 1 << k)
+}
+
 /// `PhysicsEngine`'s constructor 0x140262430: `system/cfg/assetto_corsa.ini [FF_EXPERIMENTAL]
 /// DAMPER_MIN_LEVEL, DAMPER_GAIN` (`damperMinValue`, `damperGain`), read whether the section is
 /// there or not (a missing key: 0). `Err`: a value the game throws on.
@@ -703,6 +747,7 @@ struct FfStats {
 
 const FF_SAID_IDLE: u8 = 1;
 const FF_SAID_GAIN: u8 = 2;
+const LEDS_SAID: u8 = 4;
 
 /// The DirectInput devices with AC's wheel class on top.
 pub struct WheelDevice {
@@ -903,6 +948,16 @@ impl WheelDevice {
                 self.count_ff(Err(message));
             }
             self.force_on = active;
+        }
+    }
+
+    /// `DICarControl::setEngineRPM` 0x140081000: the steering device's rev lights (Logitech's
+    /// escape on Windows, `hid-lg4ff`'s lights on Linux). The game ignores what the device says;
+    /// rustyAC says the first refusal once.
+    pub fn set_engine_rpm(&mut self, rpm: f32, first: f32, red_line: f32) {
+        let Some(joy) = self.steer_joy() else { return };
+        if let Err(message) = self.di.set_g27_leds(joy, rpm, first, red_line) {
+            self.say_once(LEDS_SAID, format!("rev lights: {message}"));
         }
     }
 
@@ -1206,5 +1261,32 @@ mod tests {
         assert_eq!((lut.kind, lut.processed(-0.5), lut.processed(3.0)), (1, -0.25, 0.5));
         // a type it does not know: the force as it was
         assert_eq!(post("[HEADER]\nENABLED=1\nTYPE=NONE\n").processed(0.3), 0.3);
+    }
+
+    #[test]
+    fn rev_lights_as_set_g27_leds() {
+        // the escape's 20 bytes: size, version, rpm, first light, red line (little-endian)
+        let data = g27_wheel_data(7000.0, 13500.0 * 0.75, 13500.0 * 0.95);
+        assert_eq!(&data[..8], &[20, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(f32::from_le_bytes(data[8..12].try_into().unwrap()), 7000.0);
+        assert_eq!(f32::from_le_bytes(data[16..20].try_into().unwrap()), 12825.0);
+        // the 52nd call sends (counter 51 > 50), then every 52nd; no device: only counts
+        let mut leds = G27Leds::default();
+        let sends: Vec<usize> = (1..=200).filter(|_| leds.due(true)).collect();
+        assert_eq!(sends, [52, 104, 156]);
+        let mut closed = G27Leds::default();
+        assert!(!(0..100).any(|_| closed.due(false)));
+        assert!(closed.due(true));
+        // the destructor's call always sends, and puts every light out
+        let mut end = G27Leds { counter: 100 };
+        assert!(end.due(true));
+        assert_eq!(lg4ff_leds(G27Leds::OFF.0, G27Leds::OFF.1, G27Leds::OFF.2), 0);
+        // Linux: the first light at `first`, one more each quarter of the way, all five at the red line
+        let (first, red) = (6000.0, 8000.0);
+        let lit = |rpm: f32| lg4ff_leds(rpm, first, red);
+        assert_eq!([lit(5999.0), lit(6000.0), lit(6499.0), lit(6500.0), lit(7000.0), lit(7500.0), lit(7999.0), lit(8000.0), lit(9000.0)], [0, 1, 1, 3, 7, 15, 15, 31, 31]);
+        assert_eq!(lit(f32::NAN), 0);
+        // a red line at or below the first light: all five from the first
+        assert_eq!((lg4ff_leds(5000.0, 6000.0, 6000.0), lg4ff_leds(6000.0, 6000.0, 6000.0), lg4ff_leds(6000.0, 6000.0, 1000.0)), (0, 31, 31));
     }
 }

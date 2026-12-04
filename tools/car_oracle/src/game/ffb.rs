@@ -13,6 +13,10 @@
 //! `FFPostProcessor`), and the tape starts with the drive's damper keys
 //! (`CAR_ORACLE_DAMPER="<min> <gain>"`, `system/cfg/assetto_corsa.ini [FF_EXPERIMENTAL]`). The
 //! port lives in `rustyac-game`, which this crate does not build; its example `ffb_check` plays the tape.
+//! Task F3: the drive also records every `setEngineRPM(rpm, first light, red line)` the car makes
+//! (`rpm` lines); `ff-micro` then hands them to the last settings' `DICarControl::setEngineRPM`
+//! 0x140081000 (`InputDevice::setG27Leds` 0x14023fb80) and calls `~InputDevice` 0x14023f4a0: what
+//! reaches the device's `Escape` (slot 24) goes on the tape.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -26,6 +30,8 @@ const VA_ACQUIRE_CONTROLS: usize = 0x1_4007_fe70; // acquireControls(CarControls
 const VA_SET_VIBRATIONS: usize = 0x1_4008_1010; // setVibrations(VibrationDef*)
 const VA_SEND_FF: usize = 0x1_4008_0e40; // sendFF(float ff, float damper, float userGain)
 const VA_DIRECT_INPUT_SINGLETON: usize = 0x1_4155_a5f8; // DirectInput::m_singleton
+const VA_SET_ENGINE_RPM: usize = 0x1_4008_1000; // setEngineRPM(float rpm, float first, float redLine)
+const VA_INPUT_DEVICE_DTOR: usize = 0x1_4023_f4a0; // ~InputDevice()
 
 // DICarControl
 const D_SIZE: usize = 0xb50;
@@ -43,6 +49,7 @@ const DEVICE_CONSTANT_FORCE: usize = 0xb0; // lpFFConstantForce
 const DEVICE_DAMPER: usize = 0xc0; // lpFFDamp
 const DEVICE_FF_STARTED: usize = 0xc8; // isFFStarted, isDamperStarted +0xc9
 const DEVICE_LAST_DAMP_GAIN: usize = 0xd0;
+const DEVICE_LIGHT_COUNTER: usize = 0xd8;
 const DEVICE_NAME: usize = 0xe0; // std::wstring
 
 const C_SIZE: usize = 0x34;
@@ -182,6 +189,25 @@ pub fn record(force: f32, damper: f32, gain: f32) {
     }
 }
 
+/// Task F3: one `setEngineRPM` of the car: `rpm <rpm> <first light> <red line>`.
+pub fn record_rpm(rpm: f32, first: f32, red_line: f32) {
+    if let Some((file, _, _)) = RECORD.lock().unwrap().as_mut() {
+        writeln!(file, "rpm {:08x} {:08x} {:08x}", rpm.to_bits(), first.to_bits(), red_line.to_bits()).expect("the force recording");
+    }
+}
+
+/// `IDirectInputDevice8::Escape(DIEFFESCAPE*)`: `esc <dwSize> <dwCommand> <cbInBuffer>
+/// <lpvOutBuffer> <cbOutBuffer> <the in-buffer's bytes>`.
+extern "system" fn escape(_this: *mut u8, e: *const u8) -> i32 {
+    let line = unsafe {
+        let (input, n) = (rd::<*const u8>(e, 8), rd::<u32>(e, 0x10));
+        let bytes: String = (0..n as usize).map(|k| format!("{:02x}", *input.add(k))).collect();
+        format!("esc {} {} {n} {} {} {bytes}", rd::<u32>(e, 0), rd::<u32>(e, 4), rd::<usize>(e, 0x18), rd::<u32>(e, 0x20))
+    };
+    SENT.lock().unwrap().push(line);
+    0
+}
+
 /// `IDirectInputEffect::SetParameters(DIEFFECT*, flags)`: the constant force's magnitude
 /// (`DICONSTANTFORCE` behind `lpvTypeSpecificParams`, +0x40), or the damper's `DICONDITION` and
 /// `dwGain` (+0x10). The rest of the damper's `DIEFFECT` must be what `dinput.rs` sends.
@@ -276,7 +302,8 @@ fn group(rng: &mut Rng, index: usize) -> (String, String, bool, bool, f32, &'sta
 /// `car_oracle ff-micro`: the tape. A `drive <min> <gain>` line (the drive's damper keys), one
 /// `group` line per settings (what the constructor made of them: `ffInterval`, `useSoftLock`, the
 /// post-processor's `enabled`, `gamma`, `type`, the curve's points), one `ff` line per `sendFF`
-/// (`-`: nothing reached the effects; else what `SENT` lists); floats as hex bits.
+/// (`-`: nothing reached the effects; else what `SENT` lists); floats as hex bits. Task F3: one
+/// `led` line per `setEngineRPM` of the drive (`-`, or the escape), and `off` for the destructor's.
 pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group: usize) -> Result<String, String> {
     let calls: Vec<Vec<f32>> = forces
         .lines()
@@ -296,7 +323,9 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
     let set_vibrations: extern "C" fn(*mut u8, *const u8) = std::mem::transmute(acs.va(VA_SET_VIBRATIONS));
     let send_ff: extern "C" fn(*mut u8, f32, f32, f32) = std::mem::transmute(acs.va(VA_SEND_FF));
     // one wheel, listed by the DirectInput singleton (its vector at +0x28)
-    let di_vtable = Box::leak(vec![refuse as *const () as usize; 40].into_boxed_slice()).as_ptr() as usize;
+    let mut di_vtable = vec![refuse as *const () as usize; 40];
+    di_vtable[24] = escape as *const () as usize;
+    let di_vtable = Box::leak(di_vtable.into_boxed_slice()).as_ptr() as usize;
     let device = acs.alloc(DEVICE_SIZE);
     let com = acs.alloc(8);
     wr(com, 0, di_vtable);
@@ -327,6 +356,7 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
     KEYS.store(0, std::sync::atomic::Ordering::Relaxed);
     let mut tape = format!("drive {keys} -> -\n");
     let mut at = 0usize;
+    let mut last_wheel = std::ptr::null_mut();
     for index in 0..groups {
         let (c, system, named, enabled, gain, post) = group(&mut rng, index);
         std::fs::write(cfg.join("controls.ini"), c.replace('|', "\r\n")).map_err(|e| e.to_string())?;
@@ -350,6 +380,7 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
         device.write_bytes(0, DEVICE_DI - 8);
         let wheel = acs.alloc(D_SIZE);
         ctor(wheel);
+        last_wheel = wheel;
         if rd::<*mut u8>(wheel, D_STEER_DEVICE) != device {
             return Err(format!("group {index}: the steering is not bound to the wheel"));
         }
@@ -421,5 +452,31 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
             writeln!(tape, " -> {}", if sent.is_empty() { "-".to_string() } else { sent.join(" ") }).unwrap();
         }
     }
+    // Task F3: the rev lights (the settings do not touch them), from a new device's counter
+    let rpms: Vec<Vec<f32>> = forces
+        .lines()
+        .filter_map(|l| l.strip_prefix("rpm "))
+        .map(|l| l.split(' ').map(|h| f32::from_bits(u32::from_str_radix(h, 16).expect("hex"))).collect())
+        .collect();
+    if rpms.is_empty() {
+        return Err("the force recording has no rpm lines (made before Task F3)".to_string());
+    }
+    let set_engine_rpm: extern "C" fn(*mut u8, f32, f32, f32) = std::mem::transmute(acs.va(VA_SET_ENGINE_RPM));
+    let dtor: extern "C" fn(*mut u8) = std::mem::transmute(acs.va(VA_INPUT_DEVICE_DTOR));
+    wr(device, DEVICE_LIGHT_COUNTER, 0i32);
+    let lit = |tape: &mut String, given: String, call: &dyn Fn()| {
+        SENT.lock().unwrap().clear();
+        call();
+        let sent = std::mem::take(&mut *SENT.lock().unwrap());
+        writeln!(tape, "{given} -> {}", if sent.is_empty() { "-".to_string() } else { sent.join(" ") }).unwrap();
+    };
+    for r in &rpms {
+        let given = format!("led {:08x} {:08x} {:08x}", r[0].to_bits(), r[1].to_bits(), r[2].to_bits());
+        lit(&mut tape, given, &|| set_engine_rpm(last_wheel, r[0], r[1], r[2]));
+    }
+    // the destructor frees the name: an empty one (the effects' Stop and Release are refused)
+    device.add(DEVICE_NAME).write_bytes(0, 0x20);
+    wr(device, DEVICE_NAME + 0x18, 7usize);
+    lit(&mut tape, "off".to_string(), &|| dtor(device));
     Ok(tape)
 }
