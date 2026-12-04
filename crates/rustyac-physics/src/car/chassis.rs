@@ -387,6 +387,23 @@ pub fn device_damper(speed: f32, min: f32, gain: f32) -> f32 {
     ((1.0 - min) * fade + min) * gain
 }
 
+/// `system/cfg/assetto_corsa.ini`'s keys for the steering force, as `PhysicsEngine`'s constructor
+/// 0x140262430 and `initLowSpeedFF` 0x140263c90 read them: `[FF_EXPERIMENTAL] ENABLE_GYRO` (only with
+/// the section; not 0: gain 0.004, else 0) and, only with the section, `[LOW_SPEED_FF] SPEED_KMH,
+/// MIN_VALUE` (a missing key: 0). A file that did not read: 0, and the constructor's 3 and 0.5.
+/// Returns (`gyroWheelGain`, `speedKMH`, `minValue`); `Err`: a value the game throws on.
+pub fn ff_physics_keys(system: &crate::data::ini::IniReader) -> Result<(f32, f32, f32), String> {
+    let (mut gyro, mut speed_kmh, mut min_value) = (0.0, 3.0, 0.5);
+    if system.ready && system.has_section("FF_EXPERIMENTAL") && system.get_int("FF_EXPERIMENTAL", "ENABLE_GYRO")? != 0 {
+        gyro = 0.004;
+    }
+    if system.ready && system.has_section("LOW_SPEED_FF") {
+        speed_kmh = system.get_float("LOW_SPEED_FF", "SPEED_KMH")?;
+        min_value = system.get_float("LOW_SPEED_FF", "MIN_VALUE")?;
+    }
+    Ok((gyro, speed_kmh, min_value))
+}
+
 /// The three-way clamp of the machine code to 0..1: above 1: 1; at least 0: itself; else 0.
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn clamp01(x: f32) -> f32 {

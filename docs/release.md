@@ -42,7 +42,7 @@
    `re/gold/<area>/` (recordings and other game-derived files; ignored, never committed, with a
    README on how it was made). `docs/port/proofs.md` says what each area compares.
 
-   **For now a tag publishes no Linux tar.gz**: the `linux` job runs with **Linux only** alone until the first Linux build's tester results are in (`git revert 7eb69e20` brings it back).
+   **A tag publishes the Linux tar.gz too** (since v1.1.7): the `linux` job (Ubuntu 22.04, glibc 2.35) runs first and the Windows job waits for it, so a failed Linux build stops the whole release; its `rustyAC-vX.Y.Z-linux-x64.tar.gz` and `.sha256` go up with the Windows and browser zips.
 
 3b. **The Linux tar.gz's inputs** (once, and again when FMOD or the install's DLC lists change):
    the release workflow's `linux` job reads `linux-inputs.tar.gz` from this repo's pre-release

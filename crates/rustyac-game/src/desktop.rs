@@ -1507,9 +1507,21 @@ fn run_window(options: &Options) -> Result<(), String> {
     if replay.is_none() {
         // PhysicsEngine's damper keys (they feed the wheel's damper only)
         let system = rustyac_content::install::ac_root().and_then(|root| rustyac_physics::data::ini::IniReader::load(&root.join("system/cfg/assetto_corsa.ini")).ok());
-        match system.filter(|ini| ini.ready).map(|ini| rustyac_game::input::wheel::damper_keys(&ini)) {
+        match system.as_ref().filter(|ini| ini.ready).map(rustyac_game::input::wheel::damper_keys) {
             Some(Ok((min, gain))) => (setup.env.damper_min_value, setup.env.damper_gain) = (min, gain),
             Some(Err(message)) => println!("system/cfg/assetto_corsa.ini: {message}; the damper keeps 0 and 1 (Assetto Corsa stops at this file)"),
+            None => {}
+        }
+        // and the steering force's: the gyro and the low-speed reduction (a replay keeps its own)
+        match system.as_ref().map(rustyac_physics::car::chassis::ff_physics_keys) {
+            Some(Ok((gyro, speed_kmh, min_value))) => {
+                (setup.env.gyro_wheel_gain, setup.env.mz_low_speed_reduction_speed_kmh, setup.env.mz_low_speed_reduction_min_value) = (gyro, speed_kmh, min_value);
+                if system.as_ref().is_some_and(|ini| ini.ready && ini.has_section("LOW_SPEED_FF")) {
+                    // initLowSpeedFF's own line
+                    println!("USING FF LOW SPEED VALUES: {speed_kmh:.6} kmh MIN_VALUE:{min_value:.6}");
+                }
+            }
+            Some(Err(message)) => println!("system/cfg/assetto_corsa.ini: {message}; the gyro and the low-speed force keep 0, 3 and 0.01 (Assetto Corsa stops at this file)"),
             None => {}
         }
     }

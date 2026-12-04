@@ -47,6 +47,11 @@ and the plan: [platform_differences.md](platform_differences.md).
   opt in), the soft lock and the system file's settings ported, the chain held against the game's
   own `SetParameters` over a strong drive (Windows and Linux, the kernel's uploads up to full strength); K1's question answered (the AI
   driver of `INPUT_METHOD=AI` loses its aid with AUTO_CLUTCH=0, fixed). Done; the damper effect is next.
+- **F2 (branch `web`), section 19:** the damper and the post-processor. Done.
+- **R3 (branch `web`, v1.1.7), sections 20 and 21:** ENABLE_GYRO and `[LOW_SPEED_FF]` read from the file; Linux on
+  the release (CI's file proved on a new `rustyac-2204`, kept). Done. **Next for wheels:** the rev LEDs (Logitech's
+  escape in `InputDevice::setG27Leds` 0x14023fb80, every 51st call; `FanatecUpdater` 0x140099f70 / 0x14009a610 over
+  Fanatec's SDK), their own task.
 
 ## 1. Plain-English summary
 
@@ -2322,5 +2327,55 @@ spa_lap --car ks_ferrari_f2004 --out <dir> --root <root>`, `car_oracle ff-micro 
 `ffb_check <scratch>/ff.tape [--fault [post|damper]]`; or `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`. Linux:
 `re/scratch/taskF2/lb.sh` (WSL user), `re/scratch/taskF2/linux.sh` (`wsl -u root`).
 
-**Not done:** the rev LEDs; `[FF_EXPERIMENTAL] ENABLE_GYRO` and `[LOW_SPEED_FF]` are still the shipped values,
-not read from the install's file (they change the physics' force, not the damper).
+**Not done:** the rev LEDs; `[FF_EXPERIMENTAL] ENABLE_GYRO` and `[LOW_SPEED_FF]` (read from the file since Task R3, section 20),
+were then the shipped values (they change the physics' force, not the damper).
+
+## 20. The gyro and the low-speed force read from the file (Task R3, part 0)
+
+**Ported** (`chassis::ff_physics_keys`, applied in `desktop.rs` next to F2's damper keys): `system/cfg/assetto_corsa.ini`
+as `PhysicsEngine`'s constructor 0x140262430 and `initLowSpeedFF` 0x140263c90 read it, before this always the
+shipped values. `[FF_EXPERIMENTAL] ENABLE_GYRO` only where the section is there (`getInt != 0`: `gyroWheelGain`
+0.004, else 0); `[LOW_SPEED_FF] SPEED_KMH, MIN_VALUE` only where that section is there (a missing key 0, and
+`initLowSpeedFF`'s own line "USING FF LOW SPEED VALUES: ..."). Without the section, or without a file, the
+constructor's **3 km/h and 0.5** (not the shipped 0.01). A value the game throws on is said in the log and the
+three keep 0, 3 and 0.01. A replay keeps the values it was recorded with. Section names are case-sensitive and a
+repeated key keeps its first value, as in AC. The browser reads no system file: it keeps 0, 3 and 0.01.
+
+| Proof | Result |
+|---|---|
+| **The keys** (`car_oracle ff-keys-micro`): 60 files (the shipped one, ENABLE_GYRO 0 / 1 / 2 / -1 / 0.9 / 1.7 / empty, no key, a near-miss and a lower-case section, partial and empty `[LOW_SPEED_FF]`, 0 / negative / `1e2` / comment values, a repeated key, no sections, an empty file, no file, 40 random) through the game's own `PhysicsEngine` constructor; its `gyroWheelGain` (+0x148) and `mzLowSpeedReduction` (+0x13c, +0x140) against `ff_physics_keys` on the same file | **60 IDENTICAL**, 21 with the gyro on |
+| **A lap** (`CAR_ORACLE_FF_KEYS="1 400 0.3"`: the gyro on, the reduction over the whole lap): F2004 at Spa, `spa_lap`, chassis_compare with the port reading the drive's keys (`ff_keys` in the recording) | **20,001 of 20,001 steps bit-exact** (`car.lastFF`, the page's final FF). The gyro's term had only ever run at gain 0. Fault (the shipped keys given to the port): DIFFERENT at step 0, `page.finalFF` |
+| clippy `-D warnings --all-targets` (rustyac-physics, rustyac-game, car_oracle, chassis_compare) | clean |
+
+Both run in `fresh`, part `ffb` (in `--quick`). **Rerun:** `car_oracle ff-keys-micro --root <scratch>`;
+`CAR_ORACLE_FF_KEYS="1 400 0.3" car_oracle run --track spa --scenario spa_lap --car ks_ferrari_f2004 --out <dir>
+--root <root>`, then `chassis_compare run --dir <dir>`; or `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`.
+
+## 21. Linux on the release (Task R3, v1.1.7)
+
+**release.yml:** a tag builds the Linux tar.gz again (R2's 7eb69e20 reversed, the runner kept at ubuntu-22.04), and
+the Windows job `needs: linux`: no release unless both build. The Windows job downloads the `linux-x64` artifact and
+publishes `rustyAC-vX.Y.Z-linux-x64.tar.gz` and its `.sha256` with the zips. The asset is programs only (the two
+programs, FMOD's two libraries, the required-file lists, the licences, `HOW_TO_RUN.txt`): no Kunos file.
+
+**On the way:** CI's first Linux-only run (47345363580) failed in its Test step: `rustyac-math`'s
+`log2f_exact_powers` made 2^-149 with `powi`, which is 0 on Linux (1 / 2^149, and 2^149 overflows), so `log2f` rightly
+said -inf. The test now builds each power from its bits (fc76aa9b); the port was right.
+
+**The 22.04 distro again:** `rustyac-2204` was gone, so it was made anew from Canonical's own WSL image
+(`ubuntu-jammy-wsl-amd64-ubuntu22.04lts.rootfs.tar.gz`, sha256 checked), its disk in `re/scratch/taskR3/ubuntu2204`,
+set up as a tester's desktop by `re/scratch/taskR3/setup22.sh` (HOW_TO_RUN's packages, the X and sound libraries SDL
+loads, Xvfb, xdotool, de_DE, the uid 1000 user, systemd). No build tools: it runs CI's programs. **Kept registered
+for later Linux releases** (Super, 2026-12-04).
+
+| Proof | Result |
+|---|---|
+| CI's file: release.yml's Linux-only run on `web` at fc76aa9b (run 47351656453), `rustyAC-v1.1.7-linux-x64.tar.gz`, 11.5 MB | built, the job's tests pass, packed; sha256 OK after download |
+| The GLIBC_ table of CI's files (`re/scratch/taskR3/ci_pack.sh`, on 22.04) | `rustyac` **GLIBC_2.35**, `rustyac-launcher` GLIBC_2.34, `libfmod.so.14` / `libfmodstudio.so.14` GLIBC_2.2.5 (GLIBCXX_3.4, the same files as the inputs); `ldd`: 0 libraries missing for either program on glibc 2.35 |
+| The test file from CI's programs with the test pack added here (never on CI): `re/scratch/taskR3/dist/rustyAC-test-linux-x64-r4.tar.gz` (581 MB, a proof file, not sent) | every program, `linux_check.sh` and `HOW_TO_RUN.txt` in it byte for byte as CI made them |
+| Round 2's flow on **Ubuntu 22.04** (P3d's `g22_e2e_home.sh` with `FILE=` the r4 file: the folder `r2 Test`, de_DE, the X keyboard German, the fake G29, `./linux_check.sh wheel` with the answers piped) | `linux_check exit 0`; the force test's three forces at the kernel, "3 updates sent, largest 20 %, errors: none"; the drive **16,395 physics steps in 49.2 s = 333.33 Hz**, 952 frames; the archive made. The 317 GL shader messages (`vec4` to `uvec4`) are the same count as P3d's 22.04 runs |
+
+**Rerun:** `gh workflow run release.yml --ref web -f linux_only=true`, `gh run download <id> --name linux-x64 --dir
+re/scratch/taskR3/ci`; `wsl -d rustyac-2204 -u root bash .../re/scratch/taskR3/ci_pack.sh`; `MSYS_NO_PATHCONV=1 wsl
+-d rustyac-2204 -u root env FILE=<the r4 file> bash .../re/scratch/taskP3d/g22_e2e_home.sh <run name>` (results in
+`re/scratch/taskP3/r5/run/<run name>`).

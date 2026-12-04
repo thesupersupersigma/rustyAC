@@ -256,10 +256,19 @@ if part ffb && keep ffb; then
         "$CO" ff-micro --root "$(cygpath -am "$d")" >> "$out/ffb.txt" 2>&1
         cargo run --release --locked --quiet -p rustyac-game --example ffb_check -- "$d/ff.tape" >> "$out/ffb.txt" 2>&1
     done
-    r=$(grep "^ffb: " "$out/ffb.txt")
-    n=$(grep -c "^ffb: IDENTICAL" "$out/ffb.txt")
-    if [ "$n" = 3 ]; then
-        verdict "ffb" IDENTICAL "3 damper settings: $(echo "$r" | tail -1)"
+    # Task R3: the gyro's and the low-speed force's keys, read by the game's PhysicsEngine constructor
+    # from 60 files, and a lap with ENABLE_GYRO=1, SPEED_KMH=400, MIN_VALUE=0.3 step by step
+    "$CO" ff-keys-micro --root "$(cygpath -am "$root/ffb/keys")" >> "$out/ffb.txt" 2>&1
+    d=$root/ffb/gyro
+    CAR_ORACLE_FF_KEYS="1 400 0.3" "$CO" run --track spa --scenario spa_lap --car ks_ferrari_f2004 --out "$d" --root "$root" >> "$out/ffb.txt" 2>&1
+    "$CC" run --dir "$d" > "$out/ffb_gyro.txt" 2>&1
+    rm -rf "$d"
+    grep -q "bit-exact: 100 %" "$out/ffb_gyro.txt" && echo "ffb: IDENTICAL (the gyro lap: $(grep -o '[0-9]*/[0-9]*)' "$out/ffb_gyro.txt" | head -1)" >> "$out/ffb.txt" \
+        || echo "ffb: DIFFERENT (the gyro lap: $(grep -m1 'first difference' "$out/ffb_gyro.txt"))" >> "$out/ffb.txt"
+    r=$(grep "^ffb: \|^ff-keys: " "$out/ffb.txt")
+    n=$(grep -c "^ffb: IDENTICAL\|^ff-keys: IDENTICAL" "$out/ffb.txt")
+    if [ "$n" = 5 ]; then
+        verdict "ffb" IDENTICAL "3 damper settings, the keys, the gyro lap: $(echo "$r" | sed -n 3p)"
     else
         msg=$(echo "$r" | grep -v IDENTICAL | head -1)
         verdict "ffb" DIFFERENT "${msg:-$(why "$out/ffb.txt" 'rror|panic')}"

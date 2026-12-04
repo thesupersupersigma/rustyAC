@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-content"
-version = "1.1.6"
+version = "1.1.7"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
@@ -57,21 +57,21 @@ dependencies = [
 
 [[package]]
 name = "rustyac-math"
-version = "1.1.6"
+version = "1.1.7"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "rustyac-ode"
-version = "1.1.6"
+version = "1.1.7"
 dependencies = [
  "rustyac-math",
 ]
 
 [[package]]
 name = "rustyac-physics"
-version = "1.1.6"
+version = "1.1.7"
 dependencies = [
  "rustyac-content",
  "rustyac-math",

@@ -277,8 +277,10 @@ mod tests {
 
     #[test]
     fn log2f_exact_powers() {
-        for e in -149..128 {
-            assert_eq!(super::log2f(2f32.powi(e)), e as f32);
+        // 2^e from its bits: powi is not exact (on Linux 2f32.powi(-149) is 1 / inf = 0)
+        for e in -149i32..128 {
+            let x = f32::from_bits(if e >= -126 { ((e + 127) as u32) << 23 } else { 1 << (e + 149) });
+            assert_eq!(super::log2f(x), e as f32);
         }
         assert_eq!(super::log2f(0.0), f32::NEG_INFINITY);
         assert!(super::log2f(-1.0).is_nan());
