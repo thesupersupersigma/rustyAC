@@ -2378,3 +2378,7 @@ lap reaches it in 214 of 2305 calls (scales 0.049 to 0.96), the 488 GT3's lap in
 in expected_skips.txt (csp.sh reads that pin for mass-scale differences only; csp_hit differences stay red).
 Next: what the track geom's +144 = 1 and data +40 are (a surface record?), then port the branch with a
 CSP_ORACLE joints check; about half a session.
+
+`run_all.sh --quick` at the end of Resume 14 (1h52m): every area identical; csp 76 cases, 75 identical, 1 different
+(the tc_thermal row's callback, pinned since in 150eaacf; alone it is now EXPECTED), 2 expected (RSS 3, BDC S14).
+The f2004 / RSS 3 / BDC rows ran this time (no Spa load crash).
