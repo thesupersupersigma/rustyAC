@@ -47,11 +47,8 @@ pub fn d(i: &DIn) -> f32 {
                     Curve::from_pairs(&pairs).get_cubic_spline_value(x)
                 }
             }
-        } else if i.references.is_empty() {
-            0.0
         } else {
-            let v = Curve::from_pairs(&pairs).get_value(i.load);
-            i.tagged.map_or(v, |s| v * s)
+            linear(&i.references, &i.values, i.tagged, i.load)
         }
     } else if i.ls_exp == 0.0 || i.ls_exp.is_nan() {
         (i.load * 0.0005) * i.d1 + i.d0
@@ -61,6 +58,57 @@ pub fn d(i: &DIn) -> f32 {
         (powf(i.load, i.ls_exp) * i.ls_mult) / i.load
     };
     d / (share * 0.2 + 1.0)
+}
+
+/// +0x1805ad680: acs `Curve::getValue` (slot +0x27f8cb0), 0 without references, times the
+/// thread-local scale when tagged
+fn linear(references: &[f32], values: &[f32], tagged: Option<f32>, x: f32) -> f32 {
+    if references.is_empty() {
+        return 0.0;
+    }
+    let pairs: Vec<(f32, f32)> = references.iter().copied().zip(values.iter().copied()).collect();
+    let v = Curve::from_pairs(&pairs).get_value(x);
+    tagged.map_or(v, |s| v * s)
+}
+
+/// getCorrectedD's inputs (the hook +0x69ee20 on acs Tyre::getCorrectedD, its thermal half
+/// +0x6ad250 on the ThermalModel at Tyre+0x420), for a car with CSP's extension; without one both
+/// hand over to acs's originals (slots +0x27f9788 / +0x27f9830). Both look the car up by index
+/// (Tyre+0x654, ThermalModel+0xdc); unproven: one found and not the other (acs's thermal half under
+/// CSP's wear), no car does it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CorrectedIn {
+    pub d: f32,
+    /// ThermalModel+0xc0: CSP's grip on; without it `d` comes back as it is
+    pub thermal: bool,
+    /// the extension's +0x210 object has its +0x238 count above 0 and its entry for the
+    /// ThermalModel's +0xc1 index has +0x320 set or byte +0xac: the grip is 1
+    pub extended: bool,
+    /// ThermalModel+0xc4: the grip otherwise
+    pub grip: f32,
+    /// the wear curve at Tyre+0xb0, read at the virtual km (Tyre+0x350, a double) when the caller
+    /// asks for the wear factor (its pointer, r8, set)
+    pub references: Vec<f32>,
+    pub values: Vec<f32>,
+    pub tagged: Option<f32>,
+    pub virtual_km: f64,
+    pub store: bool,
+}
+
+/// +0x69ee20: the corrected D and the wear factor it stores (no pressure term, unlike acs's)
+pub fn corrected_d(i: &CorrectedIn) -> (f32, Option<f32>) {
+    let d = if !i.thermal {
+        i.d
+    } else if i.extended {
+        1.0
+    } else {
+        i.d * i.grip
+    };
+    if i.values.is_empty() || !i.store {
+        return (d * 1.0, None);
+    }
+    let wear = linear(&i.references, &i.values, i.tagged, i.virtual_km as f32);
+    (d * wear, Some(wear))
 }
 
 #[cfg(test)]
@@ -91,5 +139,14 @@ mod tests {
         let spline = DIn { spline: true, load: 9000.0, ..i.clone() };
         assert_eq!(d(&spline), Curve::from_pairs(&[(1000.0, 1.4), (5000.0, 1.2)]).get_cubic_spline_value(5000.0));
         assert_eq!(d(&DIn { references: vec![], ..i }), 0.0);
+    }
+
+    #[test]
+    fn corrected() {
+        let i = CorrectedIn { d: 1.5, thermal: true, extended: false, grip: 0.9, references: vec![0.0, 100.0], values: vec![1.0, 0.8], tagged: None, virtual_km: 50.0, store: true };
+        assert_eq!(corrected_d(&i), (1.5f32 * 0.9 * 0.9, Some(0.9)));
+        assert_eq!(corrected_d(&CorrectedIn { store: false, ..i.clone() }), (1.5f32 * 0.9, None));
+        assert_eq!(corrected_d(&CorrectedIn { extended: true, ..i.clone() }), (0.9, Some(0.9)));
+        assert_eq!(corrected_d(&CorrectedIn { thermal: false, values: vec![], ..i }), (1.5, None));
     }
 }
