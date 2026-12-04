@@ -85,6 +85,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 13. CSP maths, row 7 ported | `rustyac_math::csp` (CSP's static sinf/cosf/expf/log2f on all 2^32 inputs, pow and powf on 2^32 random pairs, 0 differ; Windows = Linux digest); `csp::tyre_contact` (+0x6a7190 with load curve, RK4 damper): VRC alpha 2026 8000 wheel steps and RSS 3 2400, 0 differ, forcing `CSP_ORACLE_CONTACT` for the rest, cosmic route unproven; BDC S14 row unchanged (its tyres are below VERSION 10) |
 | C5l Resume 11. clock guard, configs, row 5 done | csp_oracle refuses a future-dated cache; `configs` 6/6 (cache-hit-only entries counted); `csp::tyre_cast` (+0x6a5c50 with hysteresis, shifted casts, sink, sine, granularity, Perlin and simplex noise) 0 wrong on BDC S14, unreached branches forced; row 6 is not surface lookups (D by load goes with row 8) |
 | C5l Resume 10. Spa crash, row 5 batch ported | the csp Spa crash was the oracle's own future-dated AI payload cache (`CSP_ORACLE_FILES=1` read log); `Scene::tyre_rays` = +0x91aac0 with its batch +0x922c00: 420094 rays 0 wrong on BDC S14, AVX2 (8-wide) and SSE2 (4-wide) |
 | C5l Resume 8. record default, rows 3-4 ported | csp_oracle keeps the car's record (`CSP_ORACLE_RECORD=0` off), an armed C5l compare that never ran fails (exit 3); `csp::tyre_frame` (row 3) and `csp::tyre_grid` with CSP's sincosf (row 4) equal every step on BDC S14 and VRC alpha 2026 600 steps, unreached branches forced |
@@ -99,7 +100,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load. Next: row 7 (+0x6a7190) with +0x6aabf0/+0x6aad30. About 4-7 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Next: +0x6aabf0/+0x6aad30 and +0x8cae80, then row 8. About 3-6 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -1853,7 +1854,7 @@ The record path in call order (step 1, counts for 4 wheels; "new" = not run with
 | 4 | ray grid | +0x6ab050, +0x6aca80, +0x6abef0 | 0x8f, 0x168, 0x1ce | (2·n+1)·(2·m+1) rays per wheel, rotated by a step angle (vec3×mat3 800×, mat3×mat3 796×); **done in Resume 8** (`csp::tyre_grid`, kind `Y`) | every wheel (new) | 1 |
 | 5 | raycasts ("Car #1/Tyre/Raycasts", "Post RC") | +0x6a5c50 → +0x91aac0 → +0x922c00 → +0x18d41e0 | 0x96b, 0x26, 0x2106, 0x74 | batched ray query on CSP's scene; +0x18d41e0 per ray (88×), sibling of C5h's +0x18d4260 | 7 batches per step (new) | 2 (**ported in Resumes 10-11**: `Scene::tyre_rays`, `csp::tyre_cast`, kinds `B`/`C`) |
 | 6 | surface / ray processing | +0x6aabf0, +0x6aad30, +0x922390, +0x9229f0 | | surface lookup per hit (twice as many calls as without the record); **Resume 11**: +0x6aabf0/+0x6aad30 are the friction D by load (with row 8), +0x922390/+0x9229f0 scene plumbing (done with 5) | every wheel | (with 5) |
-| 7 | addGroundContact, CSP's own body | +0x6a7190 (+0x8cdb60, +0x8cd9f0, +0x8cae80) | 0x11f0 | contact point/normal from the ray grid | every wheel (new; without the record +0x6a70c0 forwards to acs) | 1-2 |
+| 7 | addGroundContact, CSP's own body | +0x6a7190 (+0x8cdb60, +0x8cd9f0, +0x8cae80) | 0x11f0 | contact point/normal from the ray grid; **done in Resume 13** (`csp::tyre_contact`; +0x8cae80 is not its callee) | every wheel (new; without the record +0x6a70c0 forwards to acs) | 1-2 |
 | 8 | addTyreForcesV10, CSP's own body | +0x6a84a0 (+0x68fd60) | 0x2738 (0x20e) | tyre forces | every wheel (new) | 2-3 |
 | 9 | forces on the body | +0x118a580 (+0x118b250 → +0x494720) | | add force at local position ×4, torque | every wheel | (ported: C5g) |
 | 10 | tail | +0x8c9760 → +0x8c97a0 → +0x83f5a0, +0x6adcc0 (from acs+0x284ef5), +0xb102a0, +0xf32f00 | 0x31, 0x10c, 0x91, 0x11e, 0x166, 0x81 | post-step state, called back from acs's tyre code | every wheel (new) | 1 |
@@ -2170,8 +2171,10 @@ Scene::tyre_rays` = +0x91aac0 → +0x922c00 → +0x18d41e0, Resume 10). Next: th
 (a lambda: per-wheel hysteresis that lengthens the rays by `*a1[0]` while a ray hit last step, `a1+32`/`a1+40`
 surface paths +0x6ab100/+0x6ab370, mode 2 at `*a1[64]` with +0x69f060 per hit; which branches the cars reach is not
 surveyed yet). Resume 11 did the clock guard, the `configs` difference and ported +0x6a5c50 (`csp::tyre_cast`,
-below); row 6 turned out to be the friction D by load (+0x6aabf0/+0x6aad30). Next: row 7 (+0x6a7190) with them.
-Sessions left: about 4-7.
+below); row 6 turned out to be the friction D by load (+0x6aabf0/+0x6aad30). Resume 13 ported CSP's own maths
+(`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190, equal in process on VRC alpha 2026 and RSS 3 and
+every forced branch but the cosmic route). Next: the friction D by load (+0x6aabf0/+0x6aad30) and +0x8cae80, then
+row 8 (+0x6a84a0), then wiring rows 1-8 into the game's step for the BDC S14 row. Sessions left: about 3-6.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2277,3 +2280,29 @@ table +0x21d36f8, exp table +0x21d26b0, both generated into `crates/rustyac-math
 proof is `CSP_ORACLE_MATHS=pow csp_oracle --maths` (`r13/pow.sh`): 1764 edge pairs and 2^32 random pairs in four
 kinds (raw bits, f32 widened, half-integer exponents, exponents within 2^±64): 0 differ from the port, 2 and 1302
 from the UCRT (Rust std): the system pow is not CSP's.
+
+CSP's powf (+0x1db47a0) is the UCRT's (0 differ from Rust std's `f32::powf` on 2^32 random pairs) and MSVCR120's
+but for NaNs: two NaNs give x quieted, an invalid result (x < 0 with a fraction) 0xffc00000. `rustyac_math::csp::
+powf` = `pure::powf` with those two rules, 0 differ (`CSP_ORACLE_MATHS=pow`, "maths powf" line); atanf +0x1dc7150
+is MSVCR120's (C4a), re-exported as `csp::atanf`.
+
+Row 7 (Resume 13): +0x6a7190 ported as `csp::tyre_contact::contact`, with the load curve +0x8cdb60/+0x8cd9f0
+(`LoadCurve`: `scale * x^exponent / x`, or acs's `Curve::getCubicSplineValue` 0x1402068f0 through CSP's slot
++0x27f8cc8, not `getValue`: the slot is a CSP trampoline, the oracle prints its target) and the vertical damper's RK4
++0x7f71e0/+0x7f7130. Only tyres of VERSION 10 or more (Tyre+0x58) run it; below, acs's original runs through the
+slot +0x27f9758 (BDC S14: all 1200 calls are below 10). Inputs taken, not ported here: the hub's frame (vtable+8)
+and point velocity (vtable+16), getCorrectedD +0x69ee20 (row 8's area), the grip scale *(+0x2814e40)+0x198+0x128.
++0x8cae80 is not called from +0x6a7190: it is the grip-by-load side (row 6 / 8). Out: the Tyre's +0x50 +0x2e8
++0x2ec +0x318 +0x338 +0x33c +0x340 +0x5a4, the extension's per-wheel +0x158 +0x290 +0x2a0 +0x2b0 +0x5b0 +0x5c0
++0x660 +0x690 +0x6b0 +0x200c and load history +0x80c, the force with its hub call (cosmic vtable+0x110 / hub
++0xc0 with the torque off the axle / hub +0x18).
+Proof: csp_oracle break kinds `A` (+0x6a7190 entry: inputs, arms `W` at the return), `H` (+0x6a7280 frame,
++0x6a7750 getCorrectedD, +0x6a7c15 velocity, +0x6a8006/+0x6a8123/+0x6a814a the force call), `W` (port on the
+same inputs, bits compared); needs `CSP_ORACLE_EXT=<absolute path>` (the loaders' port) and `CSP_ORACLE_RECORD=1`
+for VRC: `EXT=<abs> REC=1 BRK=6a7190A,6a7280H,6a7750H,6a7c15H,6a8006H,6a8123H,6a814aH bash re/scratch/taskC5l/
+survey.sh <car> <steps> <tag>`. VRC alpha 2026: 8000 wheel steps over a 2000-step lap, 1200 on grass, 0 differ
+(contact, cleared, curve table, torque route); RSS 3: 2400, 0 differ. `CSP_ORACLE_CONTACT=slip,roll,power,damper,
+external,object,plain` (VRC, 600 steps): 2400, 0 differ, every forced branch reached; `noext,power`: 2400, 0
+differ. Unproven: the cosmic route (no installed car has a cphys_suspension_cosmic with its +0x78 flag; one-time
+log line). Not in the game's step yet, like rows 1-6, so the BDC S14 row is unchanged (car 0 step 0
+world_matrix[3]); BDC never reaches CSP's body anyway.
