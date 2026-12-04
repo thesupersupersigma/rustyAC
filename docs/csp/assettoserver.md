@@ -1311,19 +1311,91 @@ std on this PC.
 * **NH-4 / NH-8:** nothing new. `AB 01` is still only logged; the ticket field untouched.
 * **Other CSP modes of the same paint:** type 15007 (more channels), the chat app's own colour picker.
 
+### NH-3.7 Resume 1 (2026-12-03): Super's capture, and the size of the repaint
+
+**The capture.** Super joined from Content Manager on 2026-12-03 (BMW 1M, Spa, "rustyAC NH-3 local (colours)", CSP 4305,
+Pure off), about 15 minutes. The relay wrote `re/scratch/taskNH3/cap/`; CSP's and AC's logs were copied to
+`cap1203/` before anything started AC again. `python -I cmp.py cap` lists the frames (`cap1203/frames.txt`). CSP logs
+none of the three messages when it handles them (its handlers have no log line except the size error), so "what CSP
+logged" is checked through what is there and what isn't:
+
+| Message | The relay (server to CSP) | CSP's log | Agrees? |
+|---|---|---|---|
+| `AB 02` | 5 frames at the join (relay 204.197 s): slot 0 (Super's) shown, slots 2-5 (the four Miatas) hidden | no line, as decoded; the session's features (`SLOT_INDEX`, `CLIENT_MESSAGES`, `CUSTOM_UPDATE`…) as NH-2 | yes, as far as a log can say |
+| type 15000 | 231 frames from 204.364 s to 1096.353 s: slot 2 61, slot 3 45, slot 4 52, slot 5 73; all 4 bytes, alpha 255, none `0 0 0 0` (no "back to the skin") | no "Size for type 15000 does not match": all 231 have the size CSP reads | yes |
+| `AS_CollisionUpdate` (type 60000, key bytes `dd e4 86 63` = `0x6386E4DD`) | 3 frames, slot 0: off at 398.585 s, on at 408.527 s, off at 516.458 s, each 2-130 ms after Super's chat line `/noclip true`, `/noclip false`, `/noclip true` (relay 398.456, 408.506, 516.456) | `SCRIPT_10-assettoserver.lua` loaded, the script that applies the event (§NH-3.3); no Lua error | yes |
+
+Two chat lines gave **no frame**, as AssettoServer's code says they should: the first `/noclip true` (339.9 s) came before
+`/admin` worked (the first `/admin` sent the literal placeholder and was refused), and `/noclip enabled` (510.3 s) isn't a
+boolean. The key computed by `csp::event_key` from the layout is the one on the wire.
+
+**What the capture can't show.** CSP saved four screenshots (21:32:45-57, Documents `screens/`, after the `AB 02` frames), but
+CSP's screenshot renders without the apps (log: "Making a shot: 24 samples"), so no name tag, map dot or leaderboard row is in
+them, hidden or not. There are none of the Miatas' colours (step 4 of the capture wasn't done). So the `AB 02` effect on screen
+and the colours on the cars are checked only by the in-process proof of §NH-3.4, not by this capture.
+
+**The repaint, decoded further** (build 4305):
+
+* **The filters** are loaded once (dwrite+0xb22780) from `data_paintable.ini [CAR_PAINT_FILTERS]`, in the order MAIN, SECONDARY,
+  ROOF, RIMS, CALIPERS, ROLL_CAGE, INTERIOR; a missing key leaves an empty slot that matches nothing. The value becomes a matcher
+  through **CSP's general filter code** (dwrite+0x35b2b0 → +0x11ee560, one item per comma-separated part), the same code every
+  CSP config uses to pick nodes and materials, not something of the paint's own.
+* **One item** (dwrite+0x15cdf10, called with case-insensitive on): `` `…` `` (at least two characters, a backtick at both ends) is a
+  `std::regex`, cached by its hash; `<?…>` at the start carries options (an `I` turns case-insensitive on, already on here) and the
+  rest is the pattern; anything else is a **glob** (dwrite+0x15cf890): `?` is any run of characters (none included), every other
+  character must match, ASCII letters case-folded, trailing spaces and tabs of the **name** ignored (not of the pattern). So
+  `rim_colo?r.dds` takes `rim_color.dds` and `rim_colour.dds`. The list and `{…}` expression code (dwrite+0x14ae170 and its
+  neighbours +0x14adc90, +0x14adf20) is not read yet.
+* **The walk** (dwrite+0xb2ff40): children first for node types below 5, meshes are type 15; a material seen again (two meshes
+  sharing it) keeps the channel and original texture it got first; a channel's paint (dwrite+0xb22070) is made at its first
+  material.
+* **The draw** (dwrite+0xb2fcd0, inside a state save/restore, dwrite+0x123b3e0): the paint's render target is bound
+  (dwrite+0xbc4d60), CSP's cached blend state (with a blend factor only when a global asks for it), rasterizer state and
+  depth-stencil state are set (all three made at CSP's render start-up, not here), `t0` = the original texture (dwrite+0x11e6910),
+  CSP's full-screen vertex shader, `accCarColorize_ps.fxo`, `cb10` = the three tone values, the full-screen draw
+  (dwrite+0x1238aa0), then `GenerateMips` on the paint's view. **Sampler `s5` isn't bound here**: the shader samples with whatever
+  sampler CSP's frame set-up left in slot 5. Which one that is, and the three states' descriptions, are in CSP's render start-up.
+
+**Why the repaint isn't ported in this resume.** It is much bigger than the 0.7 session written in "Resume here" (rule 32):
+
+1. **CSP's filter code, all of it** (glob, options, `std::regex` with MSVC's ECMAScript rules, lists, `{…}` expressions) with a
+   proof in process: `csp_oracle` can run CSP's own matcher on every installed car's `txDetail` names and on made-up ones without a
+   GPU. About **0.5 session**. It is shared code, so C6's configs gain from it too.
+2. **The draw on rustyAC's side**: the three states and `s5` from CSP's render start-up, the shader from the player's own
+   `dwrite.dll` (D3D11; kgl's wgpu backend through `rustyac-dxbc`), the 1x1 paint, `GenerateMips`, `CarLooks` through `CarView` to the
+   car's materials, the console line removed. About **1 session**.
+3. **The proof the amendment asks for** (CSP's own repaint against the port's, in process): **no oracle has CSP's renderer.**
+   `csp_oracle` stops on purpose at `D3D11CreateDevice` (Task C1: CSP is loaded for its physics and Lua, with no device), and
+   `render_oracle` runs `acs.exe`'s renderer without CSP. CSP's repaint reads a dozen globals that only its render start-up fills
+   (the device and context, the state cache, the shader pack loader, the constant-buffer setter at dwrite+0x2805060, the full-screen
+   vertex shader); setting them by hand would copy into the oracle the very values the proof should test. The honest path is to let
+   CSP start its renderer on a real (headless) device inside `csp_oracle`: a spike of its own, about **2-3 sessions**. It isn't
+   impossible, only big; without it the only other proof is screenshots, which the amendment rules out.
+
+Total: about **3.5-4.5 sessions**. Nothing more is needed from Super for any of it.
+
+**online.md's addresses.** The rows NH-3 touches now give build 4305's: the two message hooks (UDP dwrite+0x564a20, TCP
++0x565b40, with the car swap inline in the TCP one), the two 256-entry tables (UDP `0x1827fafb8`, TCP `0x1827fc7b8`, registered by
++0x5648a0 / +0x564920), the size check (+0x567230) and the client-message dispatcher (+0x5640c0). Every other address in
+online.md is still the older build's: for NH-4, §1.1-1.3 (the feature flags `0x1826950d0…`, the welcome reader 0x566030 / 0x566ac0,
+the extra-rules globals), §1.4 apart from the envelope (the `'H'` fix 0x5709d0, `$CSP0:` 0x574460, the arrival stamp
+`0x18268ff28`), §1.5 and the hook table (§2) apart from the two message hooks, the function list (§3) and the decompile requests.
+
+**Checks.** Docs only: no build, no proofs (rule 21). `run_all.sh --quick` and the net area weren't run: no code changed since the
+2026-11-30 runs of §NH-3.4, so they would prove nothing new (rule 31).
+
 ## Resume here
 
-**NH-3 is done except the paint and Super's capture.** Done and proven: `AB 02` (§NH-3.1), the colour message
-read and kept (§NH-3.2), the event key (§NH-3.3), the skin suffix. Left, in this order:
+**NH-3 is done except the repaint.** Done and proven: `AB 02` (§NH-3.1), the colour message read and kept (§NH-3.2), the event
+key (§NH-3.3), the skin suffix, and Super's capture checked (§NH-3.7). Left, in this order, each its own committed part
+(sizes in §NH-3.7):
 
-1. **Super's capture** (steps in the NH-3 reply; `re/scratch/taskNH3/srv.sh` fills `cap/`): real CSP with the
-   colour frames (screenshots beside them), no tags / dots for the traffic, and one `AS_CollisionUpdate`
-   from `/noclip`.
-2. **The paint pass** (§NH-3.2 "What CSP paints", about 0.7 session): `CarLooks::paint` through `CarView` to the car's
-   materials; the two paints (1x1, and the shader read from the player's own `dwrite.dll` at run time, as YEBIS is
-   from `acs.exe`); `data_paintable.ini` and CSP's filter words (dwrite+0x14abcd0: exact, `?` anything, `` ` ``
-   / `<` patterns, `{…}` expressions: the matcher not read yet); sampler `s5`; D3D11 and kgl's wgpu backend. Proof: the
-   pass against CSP's in process with a real device if its state block can be set up, else the screenshots.
+1. **CSP's filter code** (dwrite+0x15cdf10 / +0x15cf890 / +0x14ae170 / +0x11ee560) with the `data_paintable.ini` loader, proven
+   in `csp_oracle` without a GPU (0.5 session).
+2. **CSP's renderer in `csp_oracle`** on a headless device, so its own repaint (dwrite+0xb223d0 → +0xb2fcd0) runs in process
+   (2-3 sessions, a spike: Super decides whether it's worth it).
+3. **The repaint's port** (D3D11 and kgl's wgpu backend, `s5` and the three states read from CSP's render start-up), proven against
+   step 2 on the colours of `cap/` (1 session).
 
 NH-5 and the parts before it: nothing to resume. For later: `SMOOTH` (§NH-5.5), `brake` / `clutch` of a custom
 format (§NH-5.3), and the non-finite guard (§NH-5.1).
