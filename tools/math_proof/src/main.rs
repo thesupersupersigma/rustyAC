@@ -767,6 +767,7 @@ fn digest(stride: u64, offset: u64) {
     for (name, f, pow) in [
         ("atan2f", pure::atan2f as fn(f32, f32) -> f32, false),
         ("powf", pure::powf as fn(f32, f32) -> f32, true),
+        ("csp_powf", rustyac_math::csp::powf, true),
     ] {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         let list = specials();
@@ -793,6 +794,14 @@ fn digest(stride: u64, offset: u64) {
         fnv(&mut hash, pure::sin(x).to_bits());
     }
     println!("{:8} {hash:016x}", "sin");
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    let mut rng = Rng(79);
+    for i in 0..2_000_000u64 {
+        let x = if i % 2 == 0 { f64::from_bits(rng.next()) } else { rng.range(0.0, 1.0e3) };
+        let y = if i % 3 == 0 { f64::from_bits(rng.next()) } else { rng.range(-8.0, 8.0) };
+        fnv(&mut hash, rustyac_math::csp::pow(x, y).to_bits());
+    }
+    println!("{:8} {hash:016x}", "csp_pow");
 }
 
 /// `parse`: every number-like token of every text file under the folders, through
