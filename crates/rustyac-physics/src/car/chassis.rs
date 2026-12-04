@@ -380,6 +380,13 @@ impl PenaltyManager {
     }
 }
 
+/// `Car::onTyresStepCompleted`'s damper for the device: `DAMPER_MIN_LEVEL` and up to all of it
+/// at a standstill, fading to the minimum by 10 km/h, times `DAMPER_GAIN`.
+pub fn device_damper(speed: f32, min: f32, gain: f32) -> f32 {
+    let fade = clamp01(1.0 - (speed * 3.6) * 0.1);
+    ((1.0 - min) * fade + min) * gain
+}
+
 /// The three-way clamp of the machine code to 0..1: above 1: 1; at least 0: itself; else 0.
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn clamp01(x: f32) -> f32 {
@@ -2161,9 +2168,7 @@ impl RollingChassis {
         }
         self.on_tyres_step_completed();
         if !self.is_controls_locked && !self.black_flagged {
-            // the damper of the device fades out by 10 km/h
-            let fade = clamp01(1.0 - (self.speed * 3.6) * 0.1);
-            let damper = ((1.0 - self.env.damper_min_value) * fade + self.env.damper_min_value) * self.env.damper_gain;
+            let damper = device_damper(self.speed, self.env.damper_min_value, self.env.damper_gain);
             feed.send_ff(self.last_ff, damper, self.user_ff_gain);
         }
         // 5: heave springs

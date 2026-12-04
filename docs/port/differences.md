@@ -133,6 +133,11 @@ does something else on purpose, each with its reason and the report that has the
   `.y` from stack it never writes, so the game's value changes from run to run; the shader never
   reads it. rustyAC uploads 0, and the oracle's game side clears the stack before that call so
   the logs match. (yebis.md, Task Y5c)
+- `FFPostProcessor`'s constructor (in `DICarControl`, a heap object) sets its type only for
+  `[HEADER] TYPE=GAMMA` or `LUT`; with the post-processor on and another type the game reads a
+  heap value (0 gamma, 1 LUT, else the force as it is). `car_oracle ff-micro`'s wheel is zeroed
+  memory, and rustyAC takes 0: gamma, its gamma 1, the force as it was (-0 and 0 both 0).
+  (platforms.md 19, Task F2)
 - A track `SurfaceDef` holds stack bytes no code sets (the wav name after its NUL, the padding
   after its two bools and its last float), and `Car::getPhysicsState` copies them into the state.
   csp_oracle zeroes them after `getSurfaceDescFromMeshName` (`BuildPlan::clean_surfaces`), so its

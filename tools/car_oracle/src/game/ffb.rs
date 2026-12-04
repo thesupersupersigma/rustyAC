@@ -7,9 +7,12 @@
 //! own `DICarControl` (constructor 0x14007ddd0 on made-up `cfg/controls.ini` and
 //! `system/cfg/assetto_corsa.ini` files, `acquireControls` 0x14007fe70, `setVibrations`
 //! 0x140081010, `sendFF` 0x140080e40 -> `InputDevice::sendFF` 0x14023f9b0) on a made-up
-//! DirectInput wheel whose constant-force effect is a stand-in: what reaches its
-//! `SetParameters` (the magnitude and the flags) goes on the tape. The port lives in
-//! `rustyac-game`, which this crate does not build; its example `ffb_check` plays the tape.
+//! DirectInput wheel whose constant-force and damper effects are stand-ins: what reaches their
+//! `SetParameters` (the magnitude, the damper's `DICONDITION` and gain, the flags) goes on the
+//! tape. Task F2: each settings also gets a `cfg/ff_post_process.ini` (the constructor's
+//! `FFPostProcessor`), and the tape starts with the drive's damper keys
+//! (`CAR_ORACLE_DAMPER="<min> <gain>"`, `system/cfg/assetto_corsa.ini [FF_EXPERIMENTAL]`). The
+//! port lives in `rustyac-game`, which this crate does not build; its example `ffb_check` plays the tape.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -31,11 +34,15 @@ const D_USE_SOFT_LOCK: usize = 0xa84;
 const D_VALIDATED: usize = 0xb18;
 const D_FF_INTERVAL: usize = 0xb24;
 const D_STEER_DEVICE: usize = 0x48; // steer.device
+const D_POST_PROCESSOR: usize = 0xa88; // ffPostProcessor: enabled, gamma +0x4, type +0x8, lut +0x10
 
 // InputDevice
 const DEVICE_SIZE: usize = 0x100;
 const DEVICE_DI: usize = 0xb8;
-const DEVICE_CONSTANT_FORCE: usize = 0xb0; // lpFFConstantForce (lpFFDamp +0xc0 stays null)
+const DEVICE_CONSTANT_FORCE: usize = 0xb0; // lpFFConstantForce
+const DEVICE_DAMPER: usize = 0xc0; // lpFFDamp
+const DEVICE_FF_STARTED: usize = 0xc8; // isFFStarted, isDamperStarted +0xc9
+const DEVICE_LAST_DAMP_GAIN: usize = 0xd0;
 const DEVICE_NAME: usize = 0xe0; // std::wstring
 
 const C_SIZE: usize = 0x34;
@@ -43,13 +50,29 @@ const SIDEWINDER: &str = "SideWinder Force Feedback Wheel (USB)";
 
 /// The drive's recording: the file, and the device's last input and vibrations.
 static RECORD: Mutex<Option<(std::fs::File, [f32; 3], [f32; 5])>> = Mutex::new(None);
-/// What the stand-in effect was given: (magnitude, flags).
-static SENT: Mutex<Vec<(i32, u32)>> = Mutex::new(Vec::new());
+/// What the stand-in effects were given, in order: `<magnitude>:<flags>` for the constant force,
+/// `d<DICONDITION's six>,<gain>:<flags>` for the damper.
+static SENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The damper's stand-in (the constant force's is any other `this`).
+static DAMPER: Mutex<usize> = Mutex::new(0);
+
+/// `CAR_ORACLE_DAMPER="<min> <gain>"`: `DAMPER_MIN_LEVEL` and `DAMPER_GAIN` as written to the
+/// drive's `system/cfg/assetto_corsa.ini` (default: the game's own, 0 and 1).
+pub fn damper_keys() -> (String, String) {
+    let v = std::env::var("CAR_ORACLE_DAMPER").unwrap_or_default();
+    let mut f = v.split_whitespace();
+    match (f.next(), f.next()) {
+        (Some(min), Some(gain)) => (min.to_string(), gain.to_string()),
+        _ => ("0".to_string(), "1".to_string()),
+    }
+}
 
 /// `CAR_ORACLE_FF=<file>`: the drive's force calls go there.
 pub fn start_recording() -> Result<(), String> {
     if let Ok(path) = std::env::var("CAR_ORACLE_FF") {
-        let file = std::fs::File::create(&path).map_err(|e| format!("{path}: {e}"))?;
+        let mut file = std::fs::File::create(&path).map_err(|e| format!("{path}: {e}"))?;
+        let (min, gain) = damper_keys();
+        writeln!(file, "system {min} {gain}").map_err(|e| format!("{path}: {e}"))?;
         *RECORD.lock().unwrap() = Some((file, [0.0; 3], [0.0; 5]));
     }
     Ok(())
@@ -82,10 +105,23 @@ pub fn record(force: f32, damper: f32, gain: f32) {
 }
 
 /// `IDirectInputEffect::SetParameters(DIEFFECT*, flags)`: the constant force's magnitude
-/// (`DICONSTANTFORCE` behind `lpvTypeSpecificParams`, +0x40).
-extern "system" fn set_parameters(_this: *mut u8, effect: *const u8, flags: u32) -> i32 {
-    let magnitude = unsafe { *rd::<*const i32>(effect, 0x40) };
-    SENT.lock().unwrap().push((magnitude, flags));
+/// (`DICONSTANTFORCE` behind `lpvTypeSpecificParams`, +0x40), or the damper's `DICONDITION` and
+/// `dwGain` (+0x10). The rest of the damper's `DIEFFECT` must be what `dinput.rs` sends.
+extern "system" fn set_parameters(this: *mut u8, effect: *const u8, flags: u32) -> i32 {
+    let line = unsafe {
+        if this as usize == *DAMPER.lock().unwrap() {
+            // dwSize, dwFlags (DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS), cAxes, rglDirection, lpEnvelope, cbTypeSpecificParams
+            let direction = rd::<*const [i32; 2]>(effect, 0x28);
+            let shape = (rd::<u32>(effect, 0), rd::<u32>(effect, 4), rd::<u32>(effect, 0x1c), *direction, rd::<usize>(effect, 0x30), rd::<u32>(effect, 0x38));
+            assert_eq!(shape, (0x50, 0x12, 1, [1, 1], 0, 24), "the damper's DIEFFECT");
+            let c = rd::<*const [i32; 6]>(effect, 0x40);
+            let c: Vec<String> = (*c).iter().map(|x| x.to_string()).collect();
+            format!("d{},{}:{flags:x}", c.join(","), rd::<u32>(effect, 0x10))
+        } else {
+            format!("{}:{flags:x}", *rd::<*const i32>(effect, 0x40))
+        }
+    };
+    SENT.lock().unwrap().push(line);
     0
 }
 
@@ -93,14 +129,35 @@ extern "system" fn refuse() -> i32 {
     0x8000_4001_u32 as i32
 }
 
+/// `cfg/ff_post_process.ini` of a group (`-`: none), `~` for a line break: every branch of
+/// `FFPostProcessor`'s constructor and `getProcessedFF`.
+const POST: [&str; 10] = [
+    "[HEADER]~ENABLED=0~TYPE=GAMMA~[GAMMA]~VALUE=2~",
+    "[HEADER]~ENABLED=1~TYPE=GAMMA~[GAMMA]~VALUE=0.5~",
+    "[HEADER]~ENABLED=1~TYPE=GAMMA~[GAMMA]~VALUE=1.7~",
+    "[HEADER]~ENABLED=1~TYPE=LUT~[LUT]~CURVE=(|0=0|0.1=0.3|0.5=0.7|1=1|2=1.2|)~",
+    "[HEADER]~ENABLED=1~TYPE=LUT~[LUT]~CURVE=(|0=0.2|1=0.9|)~",
+    // a curve file that is not there: an empty curve, every force 0
+    "[HEADER]~ENABLED=1~TYPE=LUT~[LUT]~CURVE=no_such_file.lut~",
+    // no value: gamma 0, every force full strength (or 0)
+    "[HEADER]~ENABLED=1~TYPE=GAMMA~",
+    // a type it does not know (or in lower case): the type is whatever memory held, zero here
+    "[HEADER]~ENABLED=1~TYPE=NONE~",
+    "[HEADER]~ENABLED=1~TYPE=gamma~[GAMMA]~VALUE=3~",
+    "-",
+];
+
 /// A group's settings: `cfg/controls.ini` and `system/cfg/assetto_corsa.ini` (`-`: none), `|`
-/// for a line break.
-fn group(rng: &mut Rng, index: usize) -> (String, String, bool, bool, f32) {
+/// for a line break, and `cfg/ff_post_process.ini` (`POST`).
+fn group(rng: &mut Rng, index: usize) -> (String, String, bool, bool, f32, &'static str) {
     if index == 0 {
-        // the drive as Assetto Corsa's controls window leaves a wheel, the install's own system file
+        // the drive as Assetto Corsa's controls window leaves a wheel, the install's own system
+        // file and post-processor file (off)
         let controls = "[STEER]|JOY=0|AXLE=0|LOCK=900|FF_GAIN=1|FILTER_FF=0|[FF_TWEAKS]|MIN_FF=0.05|CENTER_BOOST_GAIN=0|CENTER_BOOST_RANGE=0.1|";
-        return (controls.to_string(), "[FORCE_FEEDBACK]|FF_SKIP_STEPS=0|[SOFT_LOCK]|ENABLED=0|".to_string(), false, true, -1.0);
+        return (controls.to_string(), "[FORCE_FEEDBACK]|FF_SKIP_STEPS=0|[SOFT_LOCK]|ENABLED=0|".to_string(), false, true, -1.0, "[HEADER]~ENABLED=0~");
     }
+    // the first ten settings after the drive take each file once
+    let post = if index <= POST.len() { POST[index - 1] } else { *rng.pick(&POST) };
     let mut c = format!(
         "[STEER]|JOY=0|AXLE=0|LOCK={}|FF_GAIN={}|FILTER_FF={}|",
         rng.pick(&["900", "540", "360", "180"]),
@@ -135,12 +192,13 @@ fn group(rng: &mut Rng, index: usize) -> (String, String, bool, bool, f32) {
         s
     };
     let gain = *rng.pick(&[-1.0, -1.0, 0.5, 1.3, 0.0]);
-    (c, system, index % 8 == 5, index % 10 != 7, gain)
+    (c, system, index % 8 == 5, index % 10 != 7, gain, post)
 }
 
-/// `car_oracle ff-micro`: the tape. One `group` line per settings (what the constructor made of
-/// them: `ffInterval`, `useSoftLock`), one `ff` line per `sendFF` (`-`: nothing reached the
-/// effect; else `<magnitude>:<flags>`); floats as hex bits.
+/// `car_oracle ff-micro`: the tape. A `drive <min> <gain>` line (the drive's damper keys), one
+/// `group` line per settings (what the constructor made of them: `ffInterval`, `useSoftLock`, the
+/// post-processor's `enabled`, `gamma`, `type`, the curve's points), one `ff` line per `sendFF`
+/// (`-`: nothing reached the effects; else what `SENT` lists); floats as hex bits.
 pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group: usize) -> Result<String, String> {
     let calls: Vec<Vec<f32>> = forces
         .lines()
@@ -150,6 +208,7 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
     if calls.is_empty() {
         return Err("the force recording has no car lines".to_string());
     }
+    let keys = forces.lines().find_map(|l| l.strip_prefix("system ")).ok_or("the force recording has no system line (made before Task F2)")?;
     let cfg = std::path::Path::new("oracle_no_documents/Assetto Corsa/cfg");
     std::fs::create_dir_all(cfg).map_err(|e| e.to_string())?;
     std::fs::create_dir_all("system/cfg").map_err(|e| e.to_string())?;
@@ -177,6 +236,9 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
     let effect_vtable = Box::leak(effect_vtable.into_boxed_slice()).as_ptr() as usize;
     let effect = acs.alloc(8);
     wr(effect, 0, effect_vtable);
+    let damper = acs.alloc(8);
+    wr(damper, 0, effect_vtable);
+    *DAMPER.lock().unwrap() = damper as usize;
     let sidewinder: Vec<u16> = SIDEWINDER.encode_utf16().chain([0]).collect();
     let sidewinder_text = acs.alloc(2 * sidewinder.len());
     sidewinder_text.copy_from_nonoverlapping(sidewinder.as_ptr().cast(), 2 * sidewinder.len());
@@ -185,11 +247,15 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
     let input = acs.alloc(8);
     let vibrations = acs.alloc(0x14);
     KEYS.store(0, std::sync::atomic::Ordering::Relaxed);
-    let mut tape = String::new();
+    let mut tape = format!("drive {keys} -> -\n");
     let mut at = 0usize;
     for index in 0..groups {
-        let (c, system, named, enabled, gain) = group(&mut rng, index);
+        let (c, system, named, enabled, gain, post) = group(&mut rng, index);
         std::fs::write(cfg.join("controls.ini"), c.replace('|', "\r\n")).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(cfg.join("ff_post_process.ini"));
+        if post != "-" {
+            std::fs::write(cfg.join("ff_post_process.ini"), post.replace('~', "\r\n")).map_err(|e| e.to_string())?;
+        }
         let _ = std::fs::remove_file("system/cfg/assetto_corsa.ini");
         if system != "-" {
             std::fs::write("system/cfg/assetto_corsa.ini", system.replace('|', "\r\n")).map_err(|e| e.to_string())?;
@@ -213,14 +279,28 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
         wr(wheel, D_VALIDATED, 1u8);
         wr(wheel, D_FF_ENABLED, enabled as u8);
         wr(device, DEVICE_CONSTANT_FORCE, effect as usize);
-        wr(device, 0xc8, 0u8); // isFFStarted
+        wr(device, DEVICE_DAMPER, damper as usize);
+        // as a new device: neither started, the last damper 0
+        wr(device, DEVICE_FF_STARTED, 0u16);
+        wr(device, DEVICE_LAST_DAMP_GAIN, 0f32);
+        // FFPostProcessor: enabled, gamma, type, the curve (its points: two std::vector<float> at +0x8, +0x20)
+        let p = wheel.add(D_POST_PROCESSOR);
+        let floats = |at: usize| {
+            let (first, last) = (rd::<*const f32>(p, at), rd::<*const f32>(p, at + 8));
+            (0..(last as usize - first as usize) / 4).map(|k| format!("{:08x}", (*first.add(k)).to_bits())).collect::<Vec<_>>().join(",")
+        };
         writeln!(
             tape,
-            "group {c} # {system} # {} # {} -> {} {}",
+            "group {c} # {system} # {} # {} # {post} -> {} {} {} {:08x} {} {} {}",
             if named { SIDEWINDER } else { "-" },
             enabled as u8,
             rd::<i32>(wheel, D_FF_INTERVAL),
-            rd::<u8>(wheel, D_USE_SOFT_LOCK)
+            rd::<u8>(wheel, D_USE_SOFT_LOCK),
+            rd::<u8>(p, 0),
+            rd::<f32>(p, 4).to_bits(),
+            rd::<i32>(p, 8),
+            floats(0x10 + 0x8),
+            floats(0x10 + 0x20)
         )
         .unwrap();
         let n = if index == 0 { calls.len() } else { per_group };
@@ -260,8 +340,7 @@ pub unsafe fn micro(acs: &Acs, seed: u32, forces: &str, groups: usize, per_group
             for x in [force, damper, user_gain, lock, speed, steer].iter().chain(v.iter()) {
                 write!(tape, " {:08x}", x.to_bits()).unwrap();
             }
-            let out: Vec<String> = sent.iter().map(|(m, f)| format!("{m}:{f:x}")).collect();
-            writeln!(tape, " -> {}", if out.is_empty() { "-".to_string() } else { out.join(",") }).unwrap();
+            writeln!(tape, " -> {}", if sent.is_empty() { "-".to_string() } else { sent.join(" ") }).unwrap();
         }
     }
     Ok(tape)

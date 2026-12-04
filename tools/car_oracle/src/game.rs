@@ -1292,11 +1292,15 @@ pub fn prepare_root(repo: &Path, root: &Path, car: &str) -> Result<u64, String> 
     let io = |e: std::io::Error| e.to_string();
     std::fs::create_dir_all(root.join("system/cfg")).map_err(io)?;
     // THREADS=0: no thread pool, the whole step runs on the calling thread. The other keys
-    // only feed the force-feedback numbers and have the values of the game's own file.
+    // only feed the force-feedback numbers and have the values of the game's own file (Task F2:
+    // `CAR_ORACLE_DAMPER="<min> <gain>"` sets the damper's two).
+    let (min, gain) = ffb::damper_keys();
     std::fs::write(
         root.join("system/cfg/assetto_corsa.ini"),
-        "[PHYSICS_THREADING]\nTHREADS=0\n[FF_EXPERIMENTAL]\nENABLE_GYRO=0\nDAMPER_MIN_LEVEL=0\nDAMPER_GAIN=1\n\
-         [LOW_SPEED_FF]\nSPEED_KMH=3\nMIN_VALUE=0.01\n",
+        format!(
+            "[PHYSICS_THREADING]\nTHREADS=0\n[FF_EXPERIMENTAL]\nENABLE_GYRO=0\nDAMPER_MIN_LEVEL={min}\nDAMPER_GAIN={gain}\n\
+             [LOW_SPEED_FF]\nSPEED_KMH=3\nMIN_VALUE=0.01\n"
+        ),
     )
     .map_err(io)?;
     // the track "flat" has no files at all: no AI line, no surfaces, no DRS zones

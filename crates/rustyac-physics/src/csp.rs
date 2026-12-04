@@ -15,9 +15,11 @@ pub mod core_track;
 pub mod car_script;
 #[cfg(feature = "lua")]
 pub mod config;
+pub mod filter;
 pub mod inipp;
 pub mod lut;
 pub mod lut2d;
+pub mod std_regex;
 pub mod tyre_compound;
 pub mod tyre_contact;
 pub mod tyre_ext;

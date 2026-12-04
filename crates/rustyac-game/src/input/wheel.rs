@@ -5,11 +5,13 @@
 //! axis and button bindings, ported from the disassembly
 //! (`re/scratch/task11/spec_wheel_ffb.md` sections 3 and 4), on top of [`super::dinput`].
 //!
-//! Not ported: the damper effect, the force post-processor, the rev LEDs. The force's arithmetic
-//! (`sendFF` down to DirectInput's magnitude) is held against acs.exe's by `car_oracle ff-micro`.
+//! Not ported: the rev LEDs. The force's arithmetic (`sendFF` down to DirectInput's magnitude and
+//! the damper's coefficients, with the post-processor) is held against acs.exe's by `car_oracle ff-micro`.
 
 use rustyac_math::powf;
 use rustyac_physics::car::{CarControls, CarControlsInput, VibrationDef};
+use rustyac_physics::curve::Curve;
+use rustyac_physics::data::ini::IniReader;
 
 use super::bindings::Bindings;
 use super::dinput::{DiState, DirectInput};
@@ -205,6 +207,130 @@ fn sat(x: f32) -> f32 {
     }
 }
 
+/// The sign `getProcessedFF` multiplies by (`comiss` with 0): above 0: 1, 0: 0, below or not a number: -1.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+fn post_sign(v: f32) -> f32 {
+    if v > 0.0 {
+        1.0
+    } else if !(v < 0.0) && !v.is_nan() {
+        0.0
+    } else {
+        -1.0
+    }
+}
+
+/// `FFPostProcessor` (`DICarControl` +0xa88): Documents' `cfg/ff_post_process.ini`, read by its
+/// constructor 0x140279560 (it ships `[HEADER] ENABLED=0`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FfPostProcessor {
+    pub enabled: bool,
+    /// `[GAMMA] VALUE`
+    pub gamma: f32,
+    /// `FFPostProcessType`: 0 gamma, 1 LUT, set by `[HEADER] TYPE`. The constructor never sets it
+    /// for another `TYPE`: the game reads whatever memory held, zero here (gamma 1, the force
+    /// as it was, but -0 and 0 both give 0).
+    pub kind: i32,
+    /// `[LUT] CURVE`
+    pub lut: Curve,
+}
+
+impl Default for FfPostProcessor {
+    fn default() -> FfPostProcessor {
+        FfPostProcessor { enabled: false, gamma: 1.0, kind: 0, lut: Curve::new() }
+    }
+}
+
+impl FfPostProcessor {
+    /// The constructor's reading (`None` or a file that does not read: off). `Err`: a value the
+    /// game's `INIReader` throws on.
+    pub fn from_ini(ini: Option<&IniReader>) -> Result<FfPostProcessor, String> {
+        let mut p = FfPostProcessor::default();
+        let Some(ini) = ini.filter(|ini| ini.ready) else { return Ok(p) };
+        p.enabled = ini.get_int("HEADER", "ENABLED")? != 0;
+        if p.enabled {
+            let kind = ini.get_string("HEADER", "TYPE");
+            if kind == "GAMMA" {
+                p.gamma = ini.get_float("GAMMA", "VALUE")?;
+                p.kind = 0;
+            }
+            if kind == "LUT" {
+                p.lut = ini.get_curve("LUT", "CURVE")?;
+                p.kind = 1;
+            }
+        }
+        Ok(p)
+    }
+
+    /// `FFPostProcessor::getProcessedFF` @ 0x140279a80.
+    pub fn processed(&self, v: f32) -> f32 {
+        if !self.enabled {
+            return v;
+        }
+        match self.kind {
+            0 => post_sign(v) * powf(v.abs(), self.gamma),
+            1 => self.lut.get_value(v.abs()) * post_sign(v),
+            _ => v,
+        }
+    }
+}
+
+/// DirectInput's damper coefficient (`InputDevice::sendFF` 0x14023fac6, `cvttss2si`, no clamp:
+/// beyond an i32 or not a number it is `i32::MIN`).
+pub fn damper_coefficient(damper: f32) -> i32 {
+    let x = damper * 10000.0;
+    if (-2147483648.0..2147483648.0).contains(&x) {
+        x as i32
+    } else {
+        i32::MIN
+    }
+}
+
+/// The `DICONDITION` the damper's `SetParameters` gets: offset, both coefficients, both
+/// saturations (full), dead band.
+pub fn damper_condition(damper: f32) -> [i32; 6] {
+    let c = damper_coefficient(damper);
+    [0, c, c, 10000, 10000, 0]
+}
+
+/// `DIEP_START | DIEP_DIRECTION | DIEP_TYPESPECIFICPARAMS | DIEP_GAIN`: the damper's first update
+/// (its `DIEFFECT` gain 10000).
+pub const DAMPER_START: u32 = 0x2000_0144;
+/// `DIEP_TYPESPECIFICPARAMS`: every later one.
+pub const DAMPER_UPDATE: u32 = 0x100;
+
+/// A device's damper effect (`InputDevice::isDamperStarted` +0xc9, `lastDampGain` +0xd0).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DamperState {
+    pub started: bool,
+    pub last: f32,
+}
+
+impl DamperState {
+    /// `InputDevice::sendFF`'s damper half: the `SetParameters` flags when it is called (the
+    /// first time; then only when the value changed, a value that is not a number never), and
+    /// the value kept either way.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    pub fn update(&mut self, damper: f32) -> Option<u32> {
+        let flags = if !self.started {
+            self.started = true;
+            Some(DAMPER_START)
+        } else if damper < self.last || damper > self.last {
+            Some(DAMPER_UPDATE)
+        } else {
+            None
+        };
+        self.last = damper;
+        flags
+    }
+}
+
+/// `PhysicsEngine`'s constructor 0x140262430: `system/cfg/assetto_corsa.ini [FF_EXPERIMENTAL]
+/// DAMPER_MIN_LEVEL, DAMPER_GAIN` (`damperMinValue`, `damperGain`), read whether the section is
+/// there or not (a missing key: 0). `Err`: a value the game throws on.
+pub fn damper_keys(system: &IniReader) -> Result<(f32, f32), String> {
+    Ok((system.get_float("FF_EXPERIMENTAL", "DAMPER_MIN_LEVEL")?, system.get_float("FF_EXPERIMENTAL", "DAMPER_GAIN")?))
+}
+
 /// AC's `DICarControl`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiCarControl {
@@ -266,6 +392,8 @@ pub struct DiCarControl {
     /// The steering before its clamp to -1..1.
     pub current_lock: f32,
     pub last_speed: f32,
+    /// `ffPostProcessor` (+0xa88)
+    pub post_processor: FfPostProcessor,
 }
 
 impl DiCarControl {
@@ -333,6 +461,7 @@ impl DiCarControl {
             current_vibration: 0.0,
             current_lock: 0.0,
             last_speed: 0.0,
+            post_processor: FfPostProcessor::default(),
         }
     }
 
@@ -459,10 +588,11 @@ impl DiCarControl {
     }
 
     /// `DICarControl::sendFF` @ 0x140080e40 up to the device: centre boost, minimum force,
-    /// skipped steps, gains. `raw_steer` is the steering axis as the device reports it.
-    /// Returns the force for the device when one is due (-1..1 before the device's clamp).
+    /// skipped steps, gains, the post-processor. `raw_steer` is the steering axis as the device
+    /// reports it. Returns the force (-1..1 before the device's clamp) and the damper for the
+    /// device when they are due.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
-    pub fn send_ff(&mut self, mut ff: f32, raw_steer: f32, user_gain: f32) -> Option<f32> {
+    pub fn send_ff(&mut self, mut ff: f32, damper: f32, raw_steer: f32, user_gain: f32) -> Option<(f32, f32)> {
         let a = raw_steer.abs();
         if self.center_boost_gain < 0.0 || self.center_boost_gain > 0.0 {
             let r = self.center_boost_range;
@@ -492,9 +622,9 @@ impl DiCarControl {
         }
         // (0x140080f54) past the lock: full force towards the centre, the damper at 1
         if self.use_soft_lock && self.current_lock.abs() > 1.0 {
-            return Some(if self.current_lock > 0.0 { 1.0 } else { -1.0 });
+            return Some((if self.current_lock > 0.0 { 1.0 } else { -1.0 }, 1.0));
         }
-        Some(((ff + self.current_vibration) * self.ff_gain) * user_gain)
+        Some((self.post_processor.processed(((ff + self.current_vibration) * self.ff_gain) * user_gain), damper))
     }
 
     /// The constructor's `system/cfg/assetto_corsa.ini` part (`None`: the file cannot be read):
@@ -675,6 +805,20 @@ impl WheelDevice {
         if let Some(steer) = usize::try_from(control.steer.joy).ok().and_then(|k| di.devices.get(k)).filter(|_| control.steer.index >= 0) {
             control.check_device(&steer.name);
         }
+        let post = rustyac_content::install::documents().and_then(|folder| IniReader::load(&folder.join("cfg/ff_post_process.ini")).ok());
+        match FfPostProcessor::from_ini(post.as_ref()) {
+            Ok(p) => {
+                if p.enabled {
+                    let how = match p.kind {
+                        0 => format!("gamma {}", p.gamma),
+                        _ => format!("a curve of {} points", p.lut.get_count()),
+                    };
+                    notes.push(format!("the force post-processor is on (cfg/ff_post_process.ini): {how}"));
+                }
+                control.post_processor = p;
+            }
+            Err(message) => notes.push(format!("cfg/ff_post_process.ini: {message}; the post-processor stays off (Assetto Corsa stops at this file)")),
+        }
         let mut device = WheelDevice { di, control, ffb: false, ff_cap: bindings.ffb_cap, notes, last_axes: [0.0; 3], moved: false, force_on: false, ff_stats: FfStats::default() };
         if ffb {
             match device.steer_joy() {
@@ -740,10 +884,10 @@ impl WheelDevice {
 
     /// The steering force of this step. Only a wheel that is driving gets any.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
-    pub fn send_ff(&mut self, ff: f32, _damper: f32, user_gain: f32, active: bool) {
+    pub fn send_ff(&mut self, ff: f32, damper: f32, user_gain: f32, active: bool) {
         let Some(joy) = self.steer_joy() else { return };
         let raw = self.di.state(joy).map(|s| s.axes[self.control.steer.index.clamp(0, 7) as usize]).unwrap_or(0.0);
-        let Some(out) = self.control.send_ff(ff, raw, user_gain) else { return };
+        let Some((out, damper)) = self.control.send_ff(ff, damper, raw, user_gain) else { return };
         if self.ffb {
             if !active {
                 self.say_once(FF_SAID_IDLE, "force feedback: none while the keyboard or a pad drives; the wheel gets its force once it drives (turning it or pressing its pedals takes over)".to_string());
@@ -754,6 +898,10 @@ impl WheelDevice {
             // (the cap, if any, is a share of the wheel's strength: the force is held there first)
             let sent = self.di.send_ff(joy, if active { if self.ff_cap < 1.0 { out.clamp(-1.0, 1.0) * self.ff_cap } else { out } } else { 0.0 });
             self.count_ff(sent);
+            // (the damper is no force: the cap leaves it alone; a wheel that is not driving has none)
+            if let Err(message) = self.di.send_damper(joy, if active { damper } else { 0.0 }) {
+                self.count_ff(Err(message));
+            }
             self.force_on = active;
         }
     }
@@ -764,6 +912,9 @@ impl WheelDevice {
             if let Some(joy) = self.steer_joy() {
                 let sent = self.di.send_ff(joy, 0.0);
                 self.count_ff(sent);
+                if let Err(message) = self.di.send_damper(joy, 0.0) {
+                    self.count_ff(Err(message));
+                }
             }
             self.force_on = false;
         }
@@ -829,6 +980,11 @@ impl Drop for WheelDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The force of `send_ff` (no damper).
+    fn sf(w: &mut DiCarControl, ff: f32, raw_steer: f32, user_gain: f32) -> Option<f32> {
+        w.send_ff(ff, 0.0, raw_steer, user_gain).map(|(force, _)| force)
+    }
 
     fn bits(x: f32) -> u32 {
         x.to_bits()
@@ -990,39 +1146,65 @@ mod tests {
         assert_eq!(bits(w.current_vibration), 0x3e9eb852);
         // H.27
         w.last_speed = 30.0;
-        assert_eq!(bits(w.send_ff(0.3, 0.0, 1.0).unwrap()), 0x3f1c28f6);
+        assert_eq!(bits(sf(&mut w, 0.3, 0.0, 1.0).unwrap()), 0x3f1c28f6);
         // H.28: the minimum force
         w.current_vibration = 0.0;
         w.last_speed = 2.0;
-        assert_eq!(bits(w.send_ff(0.01, 0.0, 1.0).unwrap()), 0x3d4ccccd);
-        assert_eq!(w.send_ff(-0.001, 0.0, 1.0).unwrap(), -0.05);
-        assert_eq!(w.send_ff(0.0, 0.0, 1.0).unwrap(), 0.0);
+        assert_eq!(bits(sf(&mut w, 0.01, 0.0, 1.0).unwrap()), 0x3d4ccccd);
+        assert_eq!(sf(&mut w, -0.001, 0.0, 1.0).unwrap(), -0.05);
+        assert_eq!(sf(&mut w, 0.0, 0.0, 1.0).unwrap(), 0.0);
         w.last_speed = 0.2;
-        assert_eq!(w.send_ff(0.01, 0.0, 1.0).unwrap(), 0.01);
+        assert_eq!(sf(&mut w, 0.01, 0.0, 1.0).unwrap(), 0.01);
         // H.29: the centre boost replaces the force inside its range
         w.min_ff = 0.0;
         w.center_boost_gain = 2.0;
-        assert_eq!(w.send_ff(0.4, 0.0, 1.0).unwrap(), 0.8);
-        assert_eq!(w.send_ff(0.4, 0.05, 1.0).unwrap(), 0.4);
-        assert_eq!(w.send_ff(0.4, 0.1, 1.0).unwrap(), 0.4);
+        assert_eq!(sf(&mut w, 0.4, 0.0, 1.0).unwrap(), 0.8);
+        assert_eq!(sf(&mut w, 0.4, 0.05, 1.0).unwrap(), 0.4);
+        assert_eq!(sf(&mut w, 0.4, 0.1, 1.0).unwrap(), 0.4);
         // H.30: the gains
         w.center_boost_gain = 0.0;
         w.ff_gain = 0.7;
-        assert_eq!(bits(w.send_ff(0.8, 0.0, 1.5).unwrap()), 0x3f570a3e);
+        assert_eq!(bits(sf(&mut w, 0.8, 0.0, 1.5).unwrap()), 0x3f570a3e);
         // H.31: skipped steps
         w.ff_interval = 1;
-        let sent: Vec<usize> = (1..=6).filter(|_| w.send_ff(0.1, 0.0, 1.0).is_some()).collect();
+        let sent: Vec<usize> = (1..=6).filter(|_| sf(&mut w, 0.1, 0.0, 1.0).is_some()).collect();
         assert_eq!(sent.len(), 3);
         // the force off: only the vibrations; the soft lock past the car's lock: full force back
         w.ff_interval = 0;
         w.ff_gain = 1.0;
         w.current_vibration = 0.25;
         w.ff_enabled = false;
-        assert_eq!(w.send_ff(0.8, 0.0, 1.0), Some(0.25));
+        assert_eq!(sf(&mut w, 0.8, 0.0, 1.0), Some(0.25));
         w.use_soft_lock = true;
         w.current_lock = -1.5;
-        assert_eq!(w.send_ff(0.8, 0.0, 1.0), Some(-1.0));
+        assert_eq!(sf(&mut w, 0.8, 0.0, 1.0), Some(-1.0));
         w.current_lock = 0.9;
-        assert_eq!(w.send_ff(0.8, 0.0, 1.0), Some(0.25));
+        assert_eq!(sf(&mut w, 0.8, 0.0, 1.0), Some(0.25));
+        // the damper: the car's, but 1 past the lock
+        assert_eq!(w.send_ff(0.8, 0.3, 0.0, 1.0), Some((0.25, 0.3)));
+        w.current_lock = 1.5;
+        assert_eq!(w.send_ff(0.8, 0.3, 0.0, 1.0), Some((1.0, 1.0)));
+    }
+
+    #[test]
+    fn the_damper_and_the_post_processor() {
+        // InputDevice::sendFF: started once, then only a change; never a value that is not a number
+        let mut d = DamperState::default();
+        let sent: Vec<Option<u32>> = [0.5, 0.5, 0.4, f32::NAN, 0.4, 0.4].iter().map(|v| d.update(*v)).collect();
+        assert_eq!(sent, [Some(DAMPER_START), None, Some(DAMPER_UPDATE), None, None, None]);
+        assert_eq!(damper_condition(0.97125), [0, 9712, 9712, 10000, 10000, 0]);
+        assert_eq!((damper_coefficient(-0.5), damper_coefficient(1e6), damper_coefficient(f32::NAN)), (-5000, i32::MIN, i32::MIN));
+        // [FF_EXPERIMENTAL]: a missing key is 0
+        let system = IniReader::from_text(std::path::Path::new("x.ini"), "[FF_EXPERIMENTAL]\nDAMPER_GAIN=0.5\n");
+        assert_eq!(damper_keys(&system), Ok((0.0, 0.5)));
+        // ff_post_process.ini
+        let post = |text: &str| FfPostProcessor::from_ini(Some(&IniReader::from_text(std::path::Path::new("x.ini"), text))).unwrap();
+        assert!(!post("[HEADER]\nENABLED=0\nTYPE=GAMMA\n[GAMMA]\nVALUE=2\n").enabled);
+        let gamma = post("[HEADER]\nENABLED=1\nTYPE=GAMMA\n[GAMMA]\nVALUE=2\n");
+        assert_eq!((gamma.processed(0.5), gamma.processed(-0.5), gamma.processed(-0.0).to_bits()), (0.25, -0.25, 0));
+        let lut = post("[HEADER]\nENABLED=1\nTYPE=LUT\n[LUT]\nCURVE=(|0=0|1=0.5|)\n");
+        assert_eq!((lut.kind, lut.processed(-0.5), lut.processed(3.0)), (1, -0.25, 0.5));
+        // a type it does not know: the force as it was
+        assert_eq!(post("[HEADER]\nENABLED=1\nTYPE=NONE\n").processed(0.3), 0.3);
     }
 }

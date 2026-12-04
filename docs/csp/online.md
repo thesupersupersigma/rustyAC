@@ -30,7 +30,7 @@ disabled: available in online race only" and "App is not available: ...\Mumble")
 |---|---|---|---|---|
 | 1 | **Welcome text** (TCP `0x51`, type 0) carrying a `$CSP0:` payload | server to client | the server's **extended config** (INI sections `[EXTRA_RULES]`, `[EXTRA_TWEAKS]`, `[CHAT]`, `[PHYSICS_EXPERIMENTS]`, `[CUSTOM_PHYSICS]`, `[MUMBLE_INTEGRATION]` ...), server Lua script entries, required CSP build | `$CSP0:` UTF-16 literal at RVA 0x2214ae8; base64 alphabet in the parser 0x566030 (RVA 0x22ad940); hook 0x56ace0 `[dll]` |
 | 2 | **Feature list** `[REMOTE] __FEATURES` of `race.ini` (written by the launcher), or HTTP `GET /api/details` on the server's HTTP port when missing | server/launcher to client | which optional wire features the server speaks: `STEAM_TICKET`, `CUSTOM_UPDATE`, `WEATHERFX_V1/V2/V3`, `CLIENT_MESSAGES`, `CLIENT_UDP_MESSAGES`, `BATCH_FIX_V2`, `SPECTATING_AWARE`, `EXPLICIT_ADMIN_STATE`, `EMOJI`, `FREQUENT_TRACK_CHANGES` | strings 0x2215510, 0x2225640..0x2225830, 0x22a9f80; reader inside 0x1387350 (decomp_req1); fetcher 0x6d36d0 `[dll]` |
-| 3 | **CSP envelope**: first byte `0xAB`, second byte = CSP message type (0..255), rest = payload; same envelope on TCP and UDP | both | online events of scripts, extra car data, car swap (type 7), anything a server plugin defines | `ACClient::onMessage` hook 0x571db0 and `onMessageTCP` hook 0x572e80: two 256-entry dispatch tables of 24-byte entries at `0x18268cf30` (UDP) and `0x18268e728` (TCP) `[dll]` |
+| 3 | **CSP envelope**: first byte `0xAB`, second byte = CSP message type (0..255), rest = payload; same envelope on TCP and UDP | both | online events of scripts, extra car data, car swap (type 7), anything a server plugin defines | `ACClient::onMessage` hook 0x571db0 and `onMessageTCP` hook 0x572e80: two 256-entry dispatch tables of 24-byte entries at `0x18268cf30` (UDP) and `0x18268e728` (TCP) `[dll]`. **Build 4305 (NH-3):** hooks 0x564a20 (UDP) and 0x565b40 (TCP, the car swap inline), tables `0x1827fafb8` and `0x1827fc7b8` (registered by 0x5648a0 / 0x564920), client messages (type 60000 and up) through 0x5640c0 |
 | 4 | **Chat messages** with a `$CSP0:` prefix | both, through a vanilla server | the same script events, packed as text, for servers that do not speak channel 3 (SDK: under 175 bytes, at least 200 ms apart) | hooks `ACChat::onChatMessage` 0x564030, `FormChat::onChatMessage` 0x5dbc80 (consume), decoder 0x574460 (96 B) + size table 0x5744c0 `[dll]`; limits `[sdk]` |
 | 5 | **Unused bits of `statusBytes`** in AC's own `0x46` car update (UDP, 62 bytes, `u32` at offset 0x33) | both | headlights / brake lights / horn / ERS / DRS / slipping wheels / turn lights / wipers / "extra CSP switches" | `UDPPacket::send` hook 0x112e7e0 (acts only when the packet size is 0x3e and writes at +0x33) `[dll]`; list of flags `[sdk]` `altonline.getCarStatusBytes` |
 | 6 | **Handshake request `0x3d`**, protocol 0xCA | client to server | a Steam auth ticket when the server lists `STEAM_TICKET` | `UDPPacket::send` hook 0x112f030 (first byte `=` and `u16` 0xCA) calls 0x112e830; strings "Ticket is attached, size: " 0x228c188, "Failed to get ticket" 0x22b9e90, "Steam is not available" `[dll]` |
@@ -161,7 +161,7 @@ script download and execution; per project rule 2 they were not decoded. What a 
   "Failed to read car swap packet: ". Handler 0x572600 (1,478 B). Used by `altonline.driverConnected(carID, ...)` and by servers that rotate
   cars `[dll]`. Every other type is dispatched to whatever handler a CSP module (or a Lua `ac.OnlineEvent`) registered; types with no handler are
   dropped silently on UDP. Fixed payload sizes are checked ("Size for type N does not match (expected X bytes, got Y bytes)", function
-  0x5744c0).
+  0x5744c0; build 4305: 0x567230).
 * **`$CSP0:` in chat.** The decoder is 0x574460 (called first by both chat hooks; if it returns true the original is not called, so the
   text never reaches the chat list). Prefix is UTF-16 `$CSP0:` (RVA 0x2214ae8). A 62-character alphabet function (0x56cae0, RVA 0x22150c8)
   is called at the end of `handshakeTCP` with `ACClient + 0x100`; its role (a random token, e.g. for the "server seed") is not read `[interp]`.
@@ -313,6 +313,11 @@ CSP keeps AC's idea (`docs/atlas/multiplayer.md`: dead reckoning from the last t
 
 ### 1.10 Compatibility
 
+**Known gap (rustyAC `--csp`, 2026-12-03):** AI traffic keeps its skin's colours. rustyAC reads the
+server's colour messages (type 15000) and CSP's `data_paintable.ini` filters as CSP does, but doesn't
+repaint the cars yet: the repaint needs CSP's renderer in an oracle to be proven, so it moved to phase 4
+(`assettoserver.md` §NH-3.7, §NH-3.8).
+
 | Pair | Result | Evidence |
 |---|---|---|
 | CSP client + vanilla `acServer` (no `__FEATURES`, plain welcome) | Handshake is AC's (`0x3d`, 0xCA, no ticket). All feature flags are 0 except `db` which is 1. Online events fall back to `$CSP0:` chat. CSP's wire-affecting tweaks stay off (they need a declared required build); client-only fixes stay on (UTF-32 surrogates, TCP/UDP QoS, remote-car smoothing of the original model, name/skin handling). Experimental physics blocked | `[dll][ini]` |
@@ -342,8 +347,8 @@ changes inputs or outputs, C = replaces (original not called, or only conditiona
 | `ACClient::sendVote` | 0x140052ba0 | 0x56f2f0 (0x26a2c80) | B | records vote bit and "no vote running" (0x100) in `0x1826c8bf8`, tail-calls original |
 | `ACClientVotingManager::update` | 0x140055600 | 0x56f320 (0x26a2c88) | B/C | skipped when no vote runs; feeds the `__CM_ONLINE_POLL_YES/NO` keys |
 | `ACClient::onPhysicsStep` | 0x14004f1d0 | 0x5706e0 (0x26a3498) | B | stationary send-rate (500 ms), collision-queue throttle (`MIN_TIME_BETWEEN_COLLISIONS`), custom update sender (0x570440) |
-| `ACClient::onMessage` (UDP) | 0x14004b9d0 | 0x571db0 (0x26a34a0) | B/C | stamps arrival time (`0x18268ff28`); `0xAB` goes to the UDP table; `'H'` with `BATCH_FIX_V2` goes to 0x5709d0; else original |
-| `ACClient::onMessageTCP` | 0x14004c840 | 0x572e80 (0x26a36b0) | B/C | `0xAB` goes to the TCP table (type 7 = car swap); other messages go to the original, then the checksum-kick analysis |
+| `ACClient::onMessage` (UDP) | 0x14004b9d0 | 0x571db0 (0x26a34a0); 4305: 0x564a20 | B/C | stamps arrival time (`0x18268ff28`); `0xAB` goes to the UDP table; `'H'` with `BATCH_FIX_V2` goes to 0x5709d0; else original |
+| `ACClient::onMessageTCP` | 0x14004c840 | 0x572e80 (0x26a36b0); 4305: 0x565b40 | B/C | `0xAB` goes to the TCP table (type 7 = car swap); other messages go to the original, then the checksum-kick analysis |
 | `ACClient::onNewSession` | 0x14004e4a0 | 0x573750 (0x26a36c0) | A/B | see 1.4 |
 | `NetCarStateProvider::update` | 0x14011d950 | 0x6257a0 (0x26a4fd0) | B | `SHOW_DISCONNECTED` |
 | `NetCarStateProvider::NetCarStateProvider` | 0x140116c70 | 0x625920 (0x26a4fd8) | B | state vector to 2,048 entries |

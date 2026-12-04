@@ -2,7 +2,7 @@
 
 //! `dinput.rs` on Linux: the game controllers SDL3 lists (wheels, pedals, other pads), in the
 //! shape Windows' DirectInput gives them to AC's wheel class ([`super::wheel`]), and one
-//! constant force through SDL's haptic API for force feedback.
+//! constant force and a damper through SDL's haptic API for force feedback.
 //!
 //! What maps how (docs/platforms.md, section 12):
 //! - **`JOY`:** DirectInput's enumeration order is not SDL's, so `JOY=n` is the device whose
@@ -16,7 +16,8 @@
 //! - **Values:** the raw value in the device's range, found again from SDL's -32768..32767,
 //!   to DirectInput's -10000..10000 as `MulDiv` rounds.
 //! - **Force:** DirectInput's magnitude (`dinput.rs`) as SDL's level, the
-//!   smallest that SDL's own DirectInput backend turns back into that magnitude.
+//!   smallest that SDL's own DirectInput backend turns back into that magnitude; the damper's
+//!   `DICONDITION` the same way (`SDL_HAPTIC_DAMPER`, the kernel's `FF_DAMPER`).
 //!
 //! As on Windows: an Xbox-layout pad is listed but read through [`super::pad`]'s `XInput`.
 //! Not as on Windows: no exclusive access (evdev has none for force feedback), and a device
@@ -31,7 +32,7 @@ use sdl3::sys::joystick::*;
 use sdl3::sys::stdinc::SDL_free;
 
 use super::ini::ControlsIni;
-use super::wheel::WheelDevice;
+use super::wheel::{damper_condition, DamperState, WheelDevice};
 
 /// `InputDeviceState`, as in `dinput.rs`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,6 +98,32 @@ pub fn di_range(value: i16, min: i32, max: i32, span: i64) -> i32 {
 pub fn haptic_level(magnitude: i32) -> i16 {
     let m = magnitude.clamp(-10000, 10000);
     ((m.abs() * 32767 + 9999) / 10000 * m.signum()) as i16
+}
+
+/// SDL's saturation (or dead band) of a DirectInput one (0..10000): the smallest that SDL's
+/// DirectInput backend (`CCONVERT(sat / 2)`) turns back into it.
+pub fn haptic_saturation(dw: i32) -> u16 {
+    (2 * ((dw.clamp(0, 10000) * 32767 + 9999) / 10000)) as u16
+}
+
+/// The damper of a `DICONDITION` (`wheel::damper_condition`) on the steering axis, endless.
+pub fn damper_effect(c: [i32; 6]) -> SDL_HapticEffect {
+    // SAFETY: a plain C union of integers, all zero is valid
+    let mut effect: SDL_HapticEffect = unsafe { std::mem::zeroed() };
+    effect.condition = SDL_HapticCondition {
+        r#type: SDL_HAPTIC_DAMPER,
+        direction: SDL_HapticDirection { r#type: SDL_HAPTIC_STEERING_AXIS, dir: [0; 3] },
+        length: SDL_HAPTIC_INFINITY,
+        right_sat: [haptic_saturation(c[3]), 0, 0],
+        left_sat: [haptic_saturation(c[4]), 0, 0],
+        right_coeff: [haptic_level(c[1]), 0, 0],
+        left_coeff: [haptic_level(c[2]), 0, 0],
+        deadband: [haptic_saturation(c[5]), 0, 0],
+        center: [haptic_level(c[0]), 0, 0],
+        // SAFETY: as above
+        ..unsafe { std::mem::zeroed() }
+    };
+    effect
 }
 
 /// DirectInput's POV of an SDL hat: hundredths of a degree clockwise from up, or centred.
@@ -175,6 +202,9 @@ pub struct DiDevice {
     effect: SDL_HapticEffectID,
     ff_started: bool,
     last_magnitude: i32,
+    /// The damper (-1: none).
+    damper: SDL_HapticEffectID,
+    damper_state: DamperState,
 }
 
 pub struct DirectInput {
@@ -234,6 +264,8 @@ impl DirectInput {
                     effect: SDL_HapticEffectID(-1),
                     ff_started: false,
                     last_magnitude: 0,
+                    damper: SDL_HapticEffectID(-1),
+                    damper_state: DamperState::default(),
                 };
                 if !entry.is_xinput {
                     let joystick = SDL_OpenJoystick(id);
@@ -430,9 +462,22 @@ impl DirectInput {
             entry.haptic = haptic;
             entry.effect = effect;
             entry.ff_started = false;
+            // AC's damper: full coefficients and saturations, not run until the first force
+            entry.damper_state = DamperState::default();
+            entry.damper = SDL_HapticEffectID(-1);
+            let no_damper = if features & SDL_HAPTIC_DAMPER.0 as u32 == 0 {
+                ", no damper (the wheel's driver has none)".to_string()
+            } else {
+                entry.damper = SDL_CreateHapticEffect(haptic, &damper_effect([0, 10000, 10000, 10000, 10000, 0]));
+                if entry.damper.0 < 0 {
+                    format!(", no damper (the wheel's driver cannot make one: {})", sdl3::get_error())
+                } else {
+                    String::new()
+                }
+            };
             let path = SDL_GetJoystickPath(entry.joystick);
             let path = if path.is_null() { "?".into() } else { CStr::from_ptr(path).to_string_lossy() };
-            Ok(format!(" (the constant force made on {path}, opened read-write)"))
+            Ok(format!(" (the constant force{} made on {path}, opened read-write){no_damper}", if entry.damper.0 < 0 { "" } else { " and the damper" }))
         }
     }
 
@@ -460,6 +505,27 @@ impl DirectInput {
         entry.last_magnitude = magnitude;
         Ok(Some(magnitude))
     }
+
+    /// `InputDevice::sendFF`'s damper, as `dinput.rs`: sent the first time (run then) and when
+    /// the value changed.
+    pub fn send_damper(&mut self, joy: i32, damper: f32) -> Result<(), String> {
+        let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return Ok(()) };
+        if entry.haptic.is_null() || entry.damper.0 < 0 {
+            return Ok(());
+        }
+        let Some(flags) = entry.damper_state.update(damper) else { return Ok(()) };
+        // SAFETY: the haptic and its effect are alive
+        unsafe {
+            if !SDL_UpdateHapticEffect(entry.haptic, entry.damper, &damper_effect(damper_condition(damper))) {
+                return Err(format!("the damper's SDL_UpdateHapticEffect: {}", sdl3::get_error()));
+            }
+            // (DIEP_START)
+            if flags & 0x2000_0000 != 0 && !SDL_RunHapticEffect(entry.haptic, entry.damper, 1) {
+                return Err(format!("the damper's SDL_RunHapticEffect: {}", sdl3::get_error()));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A `JOY` number with no device behind it.
@@ -479,6 +545,8 @@ fn placeholder(pguid: String) -> DiDevice {
         effect: SDL_HapticEffectID(-1),
         ff_started: false,
         last_magnitude: 0,
+        damper: SDL_HapticEffectID(-1),
+        damper_state: DamperState::default(),
     }
 }
 

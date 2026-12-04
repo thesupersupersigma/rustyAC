@@ -2,7 +2,7 @@
 
 //! DirectInput 8: the game controllers Windows lists (wheels, pedals, other pads), read the
 //! way AC's `DirectInput` / `InputDevice` read them (`re/scratch/task11/spec_wheel_ffb.md`
-//! sections 1 and 2), and one constant-force effect for force feedback.
+//! sections 1 and 2), and AC's two effects for force feedback: a constant force and a damper.
 //!
 //! Differences from AC, on purpose: devices are opened non-exclusive (AC takes every
 //! controller exclusively), an Xbox pad's DirectInput twin is listed but not opened (the pad
@@ -17,7 +17,7 @@ use windows::Win32::Foundation::{HINSTANCE, HWND};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
 
-use super::wheel::WheelDevice;
+use super::wheel::{damper_condition, DamperState, WheelDevice};
 
 /// `InputDeviceState`: the 8 axes as -1..1, the POV hats, the buttons.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +55,8 @@ pub struct DiDevice {
     effect: Option<IDirectInputEffect>,
     ff_started: bool,
     last_magnitude: i32,
+    damper: Option<IDirectInputEffect>,
+    damper_state: DamperState,
 }
 
 pub struct DirectInput {
@@ -164,6 +166,8 @@ impl DirectInput {
                     effect: None,
                     ff_started: false,
                     last_magnitude: 0,
+                    damper: None,
+                    damper_state: DamperState::default(),
                 };
                 let mut device = None;
                 if di.CreateDevice(&entry.found.instance, &mut device, None).is_ok() {
@@ -287,8 +291,9 @@ impl DirectInput {
     }
 
     /// Prepares force feedback on a device: exclusive access (DirectInput insists), the
-    /// wheel's own centring spring off, one constant force as AC makes it. Returns why not,
-    /// if it cannot be done (nothing more to say when it can).
+    /// wheel's own centring spring off, the constant force and the damper as AC's
+    /// `InputDevice::initFF` 0x14023f580 makes them. Returns why not, if it cannot be done; else
+    /// what is missing (a wheel whose driver has no damper: AC goes on without one too).
     pub fn enable_ff(&mut self, joy: i32) -> Result<String, String> {
         let window = self.window;
         let entry = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)).ok_or("no such device")?;
@@ -327,6 +332,26 @@ impl DirectInput {
             device.CreateEffect(&GUID_ConstantForce, &mut effect_desc, &mut effect, None).map_err(|e| format!("the force effect: {e}"))?;
             entry.effect = effect;
             entry.ff_started = false;
+            // the damper: full coefficients and saturations, not started until the first force
+            let mut condition = DICONDITION {
+                lOffset: 0,
+                lPositiveCoefficient: 10000,
+                lNegativeCoefficient: 10000,
+                dwPositiveSaturation: 10000,
+                dwNegativeSaturation: 10000,
+                lDeadBand: 0,
+            };
+            effect_desc.cbTypeSpecificParams = std::mem::size_of::<DICONDITION>() as u32;
+            effect_desc.lpvTypeSpecificParams = &mut condition as *mut _ as *mut c_void;
+            let mut damper = None;
+            entry.damper_state = DamperState::default();
+            match device.CreateEffect(&GUID_Damper, &mut effect_desc, &mut damper, None) {
+                Ok(()) => entry.damper = damper,
+                Err(e) => {
+                    entry.damper = None;
+                    return Ok(format!(", no damper (the wheel's driver cannot make one: {e})"));
+                }
+            }
         }
         Ok(String::new())
     }
@@ -365,6 +390,37 @@ impl DirectInput {
         entry.last_magnitude = magnitude;
         Ok(Some(magnitude))
     }
+
+    /// `InputDevice::sendFF`'s damper (0x14023fa90): its coefficients the damper x 10000, sent
+    /// the first time (starting it) and then when the value changed. A device without one: nothing.
+    pub fn send_damper(&mut self, joy: i32, damper: f32) -> Result<(), String> {
+        let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return Ok(()) };
+        let Some(effect) = &entry.damper else { return Ok(()) };
+        let Some(flags) = entry.damper_state.update(damper) else { return Ok(()) };
+        let c = damper_condition(damper);
+        let mut condition = DICONDITION {
+            lOffset: c[0],
+            lPositiveCoefficient: c[1],
+            lNegativeCoefficient: c[2],
+            dwPositiveSaturation: c[3] as u32,
+            dwNegativeSaturation: c[4] as u32,
+            lDeadBand: c[5],
+        };
+        let mut direction = [1i32, 1];
+        // as the game's: the rest of the DIEFFECT zero (its flags do not read them)
+        let mut effect_desc = DIEFFECT {
+            dwSize: std::mem::size_of::<DIEFFECT>() as u32,
+            dwFlags: DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS,
+            dwGain: 10000,
+            cAxes: 1,
+            rglDirection: direction.as_mut_ptr(),
+            cbTypeSpecificParams: std::mem::size_of::<DICONDITION>() as u32,
+            lpvTypeSpecificParams: &mut condition as *mut _ as *mut c_void,
+            ..Default::default()
+        };
+        // SAFETY: the effect is alive; the locals outlive the call.
+        unsafe { effect.SetParameters(&mut effect_desc, flags) }.map_err(|e| format!("the damper's SetParameters: {e}"))
+    }
 }
 
 /// `InputDevice::sendFF`'s magnitude: the force in ten-thousandths, within +-10000; not a
@@ -384,6 +440,9 @@ impl Drop for DirectInput {
             // SAFETY: COM calls on objects this struct owns.
             unsafe {
                 if let Some(effect) = entry.effect.take() {
+                    let _ = effect.Stop();
+                }
+                if let Some(effect) = entry.damper.take() {
                     let _ = effect.Stop();
                 }
                 if let Some(device) = entry.device.take() {
