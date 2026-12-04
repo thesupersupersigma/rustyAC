@@ -749,8 +749,8 @@ fn digest(stride: u64, offset: u64) {
         "pure maths digest, every {stride}th float from {offset} on and 2,000,000 pairs / doubles:"
     );
     // CSP's own sinf / cosf / expf / log2f (rustyac_math::csp, Task C5l Resume 13) after the MSVCR120 ones
-    let csp: [(&str, fn(f32) -> f32); 4] = [
-        ("csp_sinf", rustyac_math::csp::sinf),
+    let csp = [
+        ("csp_sinf", rustyac_math::csp::sinf as fn(f32) -> f32),
         ("csp_cosf", rustyac_math::csp::cosf),
         ("csp_expf", rustyac_math::csp::expf),
         ("csp_log2", rustyac_math::csp::log2f),
