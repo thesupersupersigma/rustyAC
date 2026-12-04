@@ -86,8 +86,181 @@ pub fn log2f(x: f32) -> f32 {
     pure::fma(r2, p, y0) as f32
 }
 
+/// x + y where one is a NaN, as x86's addsd answers on every system: the first NaN, quietened.
+fn nan_sum(x: f64, y: f64) -> f64 {
+    f64::from_bits(if x.is_nan() { x.to_bits() } else { y.to_bits() } | 0x8_0000_0000_0000)
+}
+
+/// pow's __math_oflow / __math_uflow / __math_divzero (+0x1dd8e90 / +0x1dd8ee0 / +0x1dd8df0).
+fn signed(sign: u64, v: f64) -> f64 {
+    if sign != 0 {
+        -v
+    } else {
+        v
+    }
+}
+
+/// 0 when `iy` is not an integer, 1 odd, 2 even (pow's checkint).
+fn checkint(iy: u64) -> u32 {
+    let e = (iy >> 52 & 0x7ff) as i32;
+    if e < 0x3ff {
+        return 0;
+    }
+    if e > 0x3ff + 52 {
+        return 2;
+    }
+    let bit = 1u64 << (0x3ff + 52 - e);
+    if iy & (bit - 1) != 0 {
+        0
+    } else if iy & bit != 0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// CSP's double `pow`, its FMA3 body (+0x1dd8630, through +0x1dc3b70): ARM optimized-routines'
+/// pow, a 128-entry log in double-double then a 256-entry exp (tables in `csp_pow_table`).
+pub fn pow(x: f64, y: f64) -> f64 {
+    use crate::csp_pow_table::{EXP, LOG};
+    let (d, fma) = (f64::from_bits, pure::fma);
+    let (mut ix, iy) = (x.to_bits(), y.to_bits());
+    let (mut topx, topy) = (ix >> 52, iy >> 52);
+    let mut sign = 0u64; // 0x80000: the result is negative (x < 0, y odd)
+    let zeroinfnan = |i: u64| (i << 1).wrapping_sub(1) >= 0xffdf_ffff_ffff_ffff;
+    if topx.wrapping_sub(1) >= 0x7fe || (topy & 0x7ff).wrapping_sub(0x3be) >= 0x80 {
+        if zeroinfnan(iy) {
+            if iy << 1 == 0 {
+                return if (ix ^ 0x8_0000_0000_0000) << 1 > 0xfff0_0000_0000_0000 { nan_sum(x, y) } else { 1.0 };
+            }
+            if ix == 0x3ff0_0000_0000_0000 {
+                return if (iy ^ 0x8_0000_0000_0000) << 1 > 0xfff0_0000_0000_0000 { nan_sum(x, y) } else { 1.0 };
+            }
+            if ix << 1 > 0xffe0_0000_0000_0000 || iy << 1 > 0xffe0_0000_0000_0000 {
+                return nan_sum(x, y);
+            }
+            if ix << 1 == 0x7fe0_0000_0000_0000 {
+                return 1.0;
+            }
+            return if (ix << 1 < 0x7fe0_0000_0000_0000) == (iy >> 63 == 0) { 0.0 } else { y * y };
+        }
+        if zeroinfnan(ix) {
+            let mut x2 = if x.is_nan() { nan_sum(x, x) } else { x * x };
+            if ix >> 63 != 0 && checkint(iy) == 1 {
+                x2 = -x2;
+                sign = 1;
+            }
+            if iy >> 63 == 0 {
+                return x2;
+            }
+            return if ix << 1 == 0 { signed(sign, f64::INFINITY) } else { 1.0 / x2 };
+        }
+        if ix >> 63 != 0 {
+            match checkint(iy) {
+                // +0x1dd8e50: (x - x) / (x - x), x86's default NaN (spelled out: ARM's differs)
+                0 => return f64::from_bits(0xfff8_0000_0000_0000),
+                1 => sign = 0x80000,
+                _ => {}
+            }
+            ix &= 0x7fff_ffff_ffff_ffff;
+            topx &= 0x7ff;
+        }
+        if (topy & 0x7ff).wrapping_sub(0x3be) >= 0x80 {
+            if ix == 0x3ff0_0000_0000_0000 {
+                return 1.0;
+            }
+            if topy & 0x7ff < 0x3be {
+                return if ix > 0x3ff0_0000_0000_0000 { y + 1.0 } else { 1.0 - y };
+            }
+            return if (ix > 0x3ff0_0000_0000_0000) == (topy < 0x800) { f64::INFINITY } else { 0.0 };
+        }
+        if topx == 0 {
+            ix = ((x * d(0x4330_0000_0000_0000)).to_bits() & 0x7fff_ffff_ffff_ffff).wrapping_sub(52 << 52);
+        }
+    }
+    // log(x) as hi + lo
+    let tmp = ix.wrapping_sub(0x3fe6_9555_0000_0000);
+    let i = (tmp >> 45 & 0x7f) as usize * 4;
+    let kd = ((tmp as i64) >> 52) as i32 as f64;
+    let z = d(ix.wrapping_sub(tmp & 0xfff0_0000_0000_0000));
+    let r = fma(d(LOG[i]), z, -1.0);
+    let t1 = fma(kd, d(0x3fe6_2e42_fefa_3800), d(LOG[i + 2]));
+    let ar = r * d(0xbfe0_0000_0000_0000);
+    let ar2 = ar * r;
+    let t2 = t1 + r;
+    let hi = ar2 + t2;
+    let ar3 = ar2 * r;
+    let p1 = fma(r, d(0x3fe0_0000_0000_0006), d(0xbfe5_5555_5555_5560));
+    let p3 = fma(r, d(0xbfe5_5555_5529_a47a), d(0x3fe9_9999_9959_554e));
+    let p5 = fma(r, d(0x3ff0_002b_8b26_3fc3), d(0xbff2_495b_9b48_45e9));
+    let p = fma(ar2, fma(ar2, p5, p3), p1);
+    let lo3 = fma(ar, r, -ar2);
+    let lo1 = fma(kd, d(0x3d2e_f357_93c7_6730), d(LOG[i + 3]));
+    let lo2 = (t1 - t2) + r;
+    let lo4 = (t2 - hi) + ar2;
+    let lo = fma(ar3, p, (lo3 + (lo1 + lo2)) + lo4);
+    let lhi = lo + hi;
+    let ltail = (hi - lhi) + lo;
+    // exp(y * log(x))
+    let ehi = lhi * y;
+    let elo = fma(y, ltail, fma(y, lhi, -ehi));
+    let mut abstop = (ehi.to_bits() >> 52 & 0x7ff) as u32;
+    if abstop.wrapping_sub(0x3c9) >= 0x3f {
+        if abstop.wrapping_sub(0x3c9) >= 0x8000_0000 {
+            let one = ehi + 1.0;
+            return if sign != 0 { -one } else { one };
+        }
+        if abstop >= 0x409 {
+            return signed(sign, if ehi.to_bits() >> 63 != 0 { 0.0 } else { f64::INFINITY });
+        }
+        abstop = 0;
+    }
+    let ki = fma(ehi, d(0x4077_1547_652b_82fe), d(0x4238_0000_0000_8000)).to_bits() >> 16;
+    let kd = ki as i32 as f64;
+    let r = fma(kd, d(0x3d2c_610c_a86c_3899), fma(kd, d(0xbf66_2e42_fefc_0000), ehi)) + elo;
+    let r2 = r * r;
+    let idx = (ki & 0xff) as usize * 2;
+    let sbits = (sign + ki).wrapping_shl(44).wrapping_add(EXP[idx + 1]);
+    let c2 = fma(r, d(0x3fc5_5555_5555_543c), d(0x3fdf_ffff_ffff_fdbd));
+    let c4 = fma(r, d(0x3f81_1111_67a4_b553), d(0x3fa5_5555_cf16_e1ed));
+    let tmp = fma(r2 * r2, c4, fma(r2, c2, r + d(EXP[idx])));
+    if abstop != 0 {
+        let scale = d(sbits);
+        return fma(scale, tmp, scale);
+    }
+    if ki & 0x8000_0000 == 0 {
+        // k > 0: the scale's exponent may have overflowed
+        let scale = d(sbits.wrapping_add(0xc0f0_0000_0000_0000));
+        return fma(scale, tmp, scale) * d(0x7f00_0000_0000_0000);
+    }
+    // k < 0: the subnormal range
+    let sb = sbits.wrapping_add(0x3fe0_0000_0000_0000);
+    let scale = d(sb);
+    let st = scale * tmp;
+    let mut y = scale + st;
+    if 1.0 > y.abs() {
+        let one = if y < 0.0 { -1.0 } else { 1.0 };
+        let h = one + y;
+        let l = (scale - y) + st;
+        let y2 = (l + ((one - h) + y)) + h;
+        y = y2 - one;
+        if y == 0.0 {
+            y = d(sb & 0x8000_0000_0000_0000);
+        }
+    }
+    y * d(0x0010_0000_0000_0000)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pow_exact() {
+        use super::pow;
+        assert_eq!((pow(2.0, 10.0), pow(9.0, 0.5), pow(-2.0, 3.0), pow(0.0, -1.0), pow(1.5, 0.0)), (1024.0, 3.0, -8.0, f64::INFINITY, 1.0));
+        assert_eq!((pow(10.0, -400.0), pow(10.0, 400.0), pow(2.0, -1074.0)), (0.0, f64::INFINITY, f64::from_bits(1)));
+        assert!(pow(-2.0, 0.5).is_nan());
+    }
+
     #[test]
     fn log2f_exact_powers() {
         for e in -149..128 {

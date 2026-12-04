@@ -3020,6 +3020,77 @@ unsafe fn maths(dll: usize) {
     let (expf, atanf, logf) = (f(0x1db_8350), f(0x1dc_7150), f(0x1dc_9b50));
     let powf: extern "C" fn(f32, f32) -> f32 = std::mem::transmute(dll + 0x1db_47a0);
     println!("maths: MXCSR {csr:#06x}, expf(1) {} atanf(1) {} logf(2) {} powf(2, 3) {}", expf(1.0), atanf(1.0), logf(2.0), powf(2.0, 3.0));
+    // CSP_ORACLE_MATHS=pow: CSP's double pow (+0x1dc3b70, row 7's sidewall law) against rustyac_math::csp::pow
+    // and the UCRT (Rust std) on every pair of 40 edge values and 2^32 random pairs (four kinds of random)
+    if std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("pow") {
+        let pow: extern "C" fn(f64, f64) -> f64 = std::mem::transmute(dll + 0x1dc_3b70);
+        let mut edge: Vec<f64> = [0.0, 1.0, 2.0, 3.0, 0.5, 1.5, 10.0, 1e300, 1e-300, 5e-324, 2.2250738585072014e-308, f64::MAX, f64::INFINITY, 1.0 - 1e-16, 1.0 + 2.2e-16, 1e-20, 1e19, 1075.0, -1075.0, 9007199254740993.0]
+            .iter()
+            .flat_map(|&v| [v, -v])
+            .collect();
+        edge.extend([f64::from_bits(0x7ff8_0000_0000_0001), f64::from_bits(0xfff0_0000_0000_0001)]);
+        let check = |x: f64, y: f64, a: &mut u64, b: &mut u64, list: &mut Vec<String>| {
+            let want = pow(x, y).to_bits();
+            if rustyac_math::csp::pow(x, y).to_bits() != want {
+                *a += 1;
+                if list.len() < 3 {
+                    list.push(format!("pow({:#x}, {:#x}): csp {want:#x} port {:#x}", x.to_bits(), y.to_bits(), rustyac_math::csp::pow(x, y).to_bits()));
+                }
+            }
+            if x.powf(y).to_bits() != want {
+                *b += 1;
+            }
+        };
+        let (mut a, mut b, mut list) = (0u64, 0u64, Vec::new());
+        for &x in &edge {
+            for &y in &edge {
+                check(x, y, &mut a, &mut b, &mut list);
+            }
+        }
+        println!("maths pow: {} edge pairs, {a} differ from the port, {b} from the UCRT (Rust std) {list:?}", edge.len() * edge.len());
+        let parts: Vec<(u64, u64, Vec<String>)> = std::thread::scope(|scope| {
+            let chunks: Vec<_> = (0..16u64)
+                .map(|part| {
+                    let check = &check;
+                    scope.spawn(move || {
+                        std::arch::asm!("ldmxcsr [{}]", in(reg) &csr, options(nostack, preserves_flags, readonly));
+                        let (mut a, mut b, mut list) = (0u64, 0u64, Vec::new());
+                        let mut s = 0x9e37_79b9_7f4a_7c15u64 ^ (part + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                        let mut next = || {
+                            s ^= s << 13;
+                            s ^= s >> 7;
+                            s ^= s << 17;
+                            s
+                        };
+                        for i in 0..1u64 << 28 {
+                            let (r1, r2) = (next(), next());
+                            let (x, y) = match i & 3 {
+                                0 => (f64::from_bits(r1), f64::from_bits(r2)),
+                                // what the tyre code passes: f32 values widened
+                                1 => (f32::from_bits(r1 as u32 & 0x7fff_ffff) as f64, f32::from_bits(r2 as u32) as f64),
+                                // integer and half-integer exponents, negative x
+                                2 => (f64::from_bits(r1), ((r2 % 400) as f64 - 200.0) * 0.5),
+                                // the main path: exponents within 2^+-64
+                                _ => (f64::from_bits((r1 & 0x800f_ffff_ffff_ffff) | ((0x3bf + (r1 >> 52 & 0x7f)) << 52)), f64::from_bits((r2 & 0x800f_ffff_ffff_ffff) | ((0x3bf + (r2 >> 52 & 0x7f)) << 52))),
+                            };
+                            check(x, y, &mut a, &mut b, &mut list);
+                        }
+                        (a, b, list)
+                    })
+                })
+                .collect();
+            chunks.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        let (mut a, mut b, mut list) = (0u64, 0u64, Vec::new());
+        for (x, y, l) in parts {
+            a += x;
+            b += y;
+            list.extend(l);
+        }
+        list.truncate(6);
+        println!("maths pow: 2^32 random pairs, {a} differ from the port, {b} from the UCRT (Rust std) {list:?}");
+        return;
+    }
     if csp_mode {
         let (sinf, cosf, log2f) = (f(0x1dc_7c90), f(0x1dc_75f0), f(0x1dc_7810));
         one("sinf", Box::new(move |x| sinf(x)), rustyac_math::csp::sinf, f32::sin);

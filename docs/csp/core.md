@@ -2268,4 +2268,12 @@ ARM optimized-routines' log2f, table +0x21d4e80, polynomial +0x21d4f80) or +0x1d
 results). Ported as `rustyac_math::csp::{sinf, cosf, expf, log2f}` (pure Rust), used by `csp::tyre_cast` (no more
 `shortcut:`). Proof: `CSP_ORACLE_MATHS=csp csp_oracle --maths` holds each against CSP's own DLL function and Rust
 std on all 2^32 inputs (`re/scratch/taskC5l/r13/maths.sh`): 0 differ from the port, 0 from the UCRT, MXCSR 0x9fc0.
-`math_proof digest` hashes the four after the MSVCR120 set: the same on Windows and Linux (WSL), stride 4099 (`re/scratch/taskC5l/r13/digest.sh`).
+`math_proof digest` hashes the four after the MSVCR120 set: the same on Windows and Linux (WSL), stride 4099 and all
+inputs (`re/scratch/taskC5l/r13/digest.sh`).
+
+Row 7's sidewall law calls CSP's double `pow` (+0x1dc3b70, FMA3 body +0x1dd8630: ARM optimized-routines' pow, log
+table +0x21d36f8, exp table +0x21d26b0, both generated into `crates/rustyac-math/src/csp_pow_table.rs` by
+`re/scratch/taskC5l/r13/pow_table.sh`). Ported as `rustyac_math::csp::pow`. A double pair has 2^128 inputs, so the
+proof is `CSP_ORACLE_MATHS=pow csp_oracle --maths` (`r13/pow.sh`): 1764 edge pairs and 2^32 random pairs in four
+kinds (raw bits, f32 widened, half-integer exponents, exponents within 2^±64): 0 differ from the port, 2 and 1302
+from the UCRT (Rust std): the system pow is not CSP's.
