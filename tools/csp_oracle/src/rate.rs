@@ -12,7 +12,7 @@ use rustyac_physics::csp::tyre_ext::Extended;
 use rustyac_physics::csp::tyre_rate::{rate, RateIn};
 use std::sync::Mutex;
 
-static PORT: Mutex<Option<(Extended, Vec<Compound>)>> = Mutex::new(None);
+pub(crate) static PORT: Mutex<Option<(Extended, Vec<Compound>)>> = Mutex::new(None);
 static OPEN: Mutex<Vec<(usize, RateIn, usize)>> = Mutex::new(Vec::new());
 struct Tally {
     checks: usize,
