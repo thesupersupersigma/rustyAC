@@ -1293,13 +1293,15 @@ pub fn prepare_root(repo: &Path, root: &Path, car: &str) -> Result<u64, String> 
     std::fs::create_dir_all(root.join("system/cfg")).map_err(io)?;
     // THREADS=0: no thread pool, the whole step runs on the calling thread. The other keys
     // only feed the force-feedback numbers and have the values of the game's own file (Task F2:
-    // `CAR_ORACLE_DAMPER="<min> <gain>"` sets the damper's two).
+    // `CAR_ORACLE_DAMPER="<min> <gain>"` sets the damper's two, Task R3: `CAR_ORACLE_FF_KEYS` the
+    // gyro's and the low-speed force's three).
     let (min, gain) = ffb::damper_keys();
+    let (gyro, speed_kmh, min_value) = ffb::ff_keys();
     std::fs::write(
         root.join("system/cfg/assetto_corsa.ini"),
         format!(
-            "[PHYSICS_THREADING]\nTHREADS=0\n[FF_EXPERIMENTAL]\nENABLE_GYRO=0\nDAMPER_MIN_LEVEL={min}\nDAMPER_GAIN={gain}\n\
-             [LOW_SPEED_FF]\nSPEED_KMH=3\nMIN_VALUE=0.01\n"
+            "[PHYSICS_THREADING]\nTHREADS=0\n[FF_EXPERIMENTAL]\nENABLE_GYRO={gyro}\nDAMPER_MIN_LEVEL={min}\nDAMPER_GAIN={gain}\n\
+             [LOW_SPEED_FF]\nSPEED_KMH={speed_kmh}\nMIN_VALUE={min_value}\n"
         ),
     )
     .map_err(io)?;

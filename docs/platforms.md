@@ -2322,5 +2322,26 @@ spa_lap --car ks_ferrari_f2004 --out <dir> --root <root>`, `car_oracle ff-micro 
 `ffb_check <scratch>/ff.tape [--fault [post|damper]]`; or `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`. Linux:
 `re/scratch/taskF2/lb.sh` (WSL user), `re/scratch/taskF2/linux.sh` (`wsl -u root`).
 
-**Not done:** the rev LEDs; `[FF_EXPERIMENTAL] ENABLE_GYRO` and `[LOW_SPEED_FF]` are still the shipped values,
-not read from the install's file (they change the physics' force, not the damper).
+**Not done:** the rev LEDs; `[FF_EXPERIMENTAL] ENABLE_GYRO` and `[LOW_SPEED_FF]` (read from the file since Task R3, section 20),
+were then the shipped values (they change the physics' force, not the damper).
+
+## 20. The gyro and the low-speed force read from the file (Task R3, part 0)
+
+**Ported** (`chassis::ff_physics_keys`, applied in `desktop.rs` next to F2's damper keys): `system/cfg/assetto_corsa.ini`
+as `PhysicsEngine`'s constructor 0x140262430 and `initLowSpeedFF` 0x140263c90 read it, before this always the
+shipped values. `[FF_EXPERIMENTAL] ENABLE_GYRO` only where the section is there (`getInt != 0`: `gyroWheelGain`
+0.004, else 0); `[LOW_SPEED_FF] SPEED_KMH, MIN_VALUE` only where that section is there (a missing key 0, and
+`initLowSpeedFF`'s own line "USING FF LOW SPEED VALUES: ..."). Without the section, or without a file, the
+constructor's **3 km/h and 0.5** (not the shipped 0.01). A value the game throws on is said in the log and the
+three keep 0, 3 and 0.01. A replay keeps the values it was recorded with. Section names are case-sensitive and a
+repeated key keeps its first value, as in AC. The browser reads no system file: it keeps 0, 3 and 0.01.
+
+| Proof | Result |
+|---|---|
+| **The keys** (`car_oracle ff-keys-micro`): 60 files (the shipped one, ENABLE_GYRO 0 / 1 / 2 / -1 / 0.9 / 1.7 / empty, no key, a near-miss and a lower-case section, partial and empty `[LOW_SPEED_FF]`, 0 / negative / `1e2` / comment values, a repeated key, no sections, an empty file, no file, 40 random) through the game's own `PhysicsEngine` constructor; its `gyroWheelGain` (+0x148) and `mzLowSpeedReduction` (+0x13c, +0x140) against `ff_physics_keys` on the same file | **60 IDENTICAL**, 21 with the gyro on |
+| **A lap** (`CAR_ORACLE_FF_KEYS="1 400 0.3"`: the gyro on, the reduction over the whole lap): F2004 at Spa, `spa_lap`, chassis_compare with the port reading the drive's keys (`ff_keys` in the recording) | **20,001 of 20,001 steps bit-exact** (`car.lastFF`, the page's final FF). The gyro's term had only ever run at gain 0. Fault (the shipped keys given to the port): DIFFERENT at step 0, `page.finalFF` |
+| clippy `-D warnings --all-targets` (rustyac-physics, rustyac-game, car_oracle, chassis_compare) | clean |
+
+Both run in `fresh`, part `ffb` (in `--quick`). **Rerun:** `car_oracle ff-keys-micro --root <scratch>`;
+`CAR_ORACLE_FF_KEYS="1 400 0.3" car_oracle run --track spa --scenario spa_lap --car ks_ferrari_f2004 --out <dir>
+--root <root>`, then `chassis_compare run --dir <dir>`; or `FRESH_PARTS=ffb bash tools/proofs/fresh.sh`.

@@ -157,6 +157,15 @@ fn run_setup(recording: &Recording, systems: Systems) -> Result<RunSetup, String
     };
     let conditions = conditions(recording)?;
     let mut env = env;
+    if let Some(keys) = recording.get("ff_keys") {
+        // Task R3: the drive's system file had other gyro / low-speed keys; the port reads them itself
+        let k: Vec<&str> = keys.split(' ').collect();
+        let [gyro, speed_kmh, min_value] = k[..] else { return Err("ff_keys: three values expected".to_string()) };
+        let text = format!("[FF_EXPERIMENTAL]\nENABLE_GYRO={gyro}\n[LOW_SPEED_FF]\nSPEED_KMH={speed_kmh}\nMIN_VALUE={min_value}\n");
+        let system = rustyac_physics::data::ini::IniReader::from_text(std::path::Path::new("system/cfg/assetto_corsa.ini"), &text);
+        (env.gyro_wheel_gain, env.mz_low_speed_reduction_speed_kmh, env.mz_low_speed_reduction_min_value) =
+            rustyac_physics::car::chassis::ff_physics_keys(&system)?;
+    }
     if conditions.dynamic_track.is_some() {
         // the port's own dynamic track has to find the grip: nothing of the game's is handed in
         env.dynamic_grip_level = 1.0;

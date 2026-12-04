@@ -351,6 +351,7 @@ fn main() {
         "pad-micro" => pad_micro(&args),
         "wheel-micro" => wheel_micro(&args),
         "ff-micro" => ff_micro(&args),
+        "ff-keys-micro" => ff_keys_micro(&args),
         "clutch-micro" => clutch_micro(&args),
         "start-camera-micro" => start_camera_micro(&args),
         "steam-micro" => steam_micro(&args),
@@ -592,6 +593,24 @@ fn ff_micro(args: &Args) -> Result<(), String> {
     let tape = unsafe { game::ffb::micro(&acs, args.seed as u32, &forces, 25, args.steps.unwrap_or(2000))? };
     std::fs::write(&out, &tape).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("ff-micro seed {}: {} lines of the game into {}", args.seed, tape.lines().count(), out.display());
+    Ok(())
+}
+
+/// Task R3: `car_oracle ff-keys-micro [--root <dir>]` (tape: `<root>/ff_keys.tape`): the game's own
+/// `PhysicsEngine` constructor reads `system/cfg/assetto_corsa.ini`'s gyro and low-speed force keys
+/// from many files; the port's `ff_physics_keys` must read the same from each.
+fn ff_keys_micro(args: &Args) -> Result<(), String> {
+    let root = std::path::absolute(&args.root).map_err(|e| e.to_string())?;
+    if root.join("acs.exe").is_file() {
+        return Err(format!("{} is a game folder: the oracle writes only into a scratch folder of its own", root.display()));
+    }
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    std::env::set_current_dir(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    let acs = acs::Acs::load(&args.acs)?;
+    acs.silence_game_stdout();
+    let tape = unsafe { game::ffb::keys_micro(&acs)? };
+    std::fs::write(root.join("ff_keys.tape"), &tape).map_err(|e| e.to_string())?;
+    println!("{}", tape.lines().last().unwrap_or_default());
     Ok(())
 }
 
@@ -1823,6 +1842,10 @@ fn run(args: &Args) -> Result<(), String> {
     }
     meta.extend(world.track_meta.clone());
     meta.extend(world.conditions_meta.clone());
+    if std::env::var_os("CAR_ORACLE_FF_KEYS").is_some() {
+        let (gyro, speed_kmh, min_value) = game::ffb::ff_keys();
+        meta.push(("ff_keys".to_string(), format!("{gyro} {speed_kmh} {min_value}")));
+    }
     let path = recording_path(&out, &name);
     let mut writer = Writer::new((!args.hash_only).then_some(path.as_path()), meta).map_err(|e| e.to_string())?;
     let mut sites = BTreeSet::new();

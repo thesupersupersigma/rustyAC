@@ -67,6 +67,84 @@ pub fn damper_keys() -> (String, String) {
     }
 }
 
+/// Task R3: `CAR_ORACLE_FF_KEYS="<gyro> <speed> <min>"`: `[FF_EXPERIMENTAL] ENABLE_GYRO` and
+/// `[LOW_SPEED_FF] SPEED_KMH, MIN_VALUE` as written to the drive's `system/cfg/assetto_corsa.ini`
+/// (default: the game's own file, 0, 3 and 0.01).
+pub fn ff_keys() -> (String, String, String) {
+    let v = std::env::var("CAR_ORACLE_FF_KEYS").unwrap_or_default();
+    let mut f = v.split_whitespace();
+    match (f.next(), f.next(), f.next()) {
+        (Some(g), Some(s), Some(m)) => (g.to_string(), s.to_string(), m.to_string()),
+        _ => ("0".to_string(), "3".to_string(), "0.01".to_string()),
+    }
+}
+
+/// Task R3: `car_oracle ff-keys-micro`: the game's own `PhysicsEngine` constructor (with its
+/// `initLowSpeedFF`) on many `system/cfg/assetto_corsa.ini` files, its `gyroWheelGain` (+0x148)
+/// and `mzLowSpeedReduction` (+0x13c, +0x140) against the port's `ff_physics_keys` on the same file.
+/// Only values the game takes (a value it throws on stops the game, as the port's `Err` says).
+pub unsafe fn keys_micro(acs: &Acs) -> Result<String, String> {
+    use rustyac_physics::car::chassis::ff_physics_keys;
+    use rustyac_physics::data::ini::IniReader;
+    let path = std::path::Path::new("system/cfg/assetto_corsa.ini");
+    std::fs::create_dir_all("system/cfg").map_err(|e| e.to_string())?;
+    // THREADS=0 keeps the constructor from making a thread pool for every file
+    let t = "[PHYSICS_THREADING]\nTHREADS=0\n";
+    let mut files: Vec<Option<String>> = vec![
+        Some(format!("{t}[FF_EXPERIMENTAL]\nENABLE_GYRO=0\nDAMPER_MIN_LEVEL=0.0\nDAMPER_GAIN=1.0\n[LOW_SPEED_FF]\nSPEED_KMH=3\nMIN_VALUE=0.01\n")),
+        Some(format!("{t}[FF_EXPERIMENTAL]\nENABLE_GYRO=1\n[LOW_SPEED_FF]\nSPEED_KMH=3\nMIN_VALUE=0.01\n")),
+        Some(format!("{t}[FF_EXPERIMENTAL]\nENABLE_GYRO=2\n")),
+        Some(format!("{t}[FF_EXPERIMENTAL]\nENABLE_GYRO=-1\n")),
+        Some(format!("{t}[FF_EXPERIMENTAL]\nENABLE_GYRO=0.9\n")),
+        Some(format!("{t}[FF_EXPERIMENTAL]\nENABLE_GYRO=1.7\n")),
+        Some(format!("{t}[FF_EXPERIMENTAL]\nENABLE_GYRO=\n")),
+        Some(format!("{t}[FF_EXPERIMENTAL]\nDAMPER_GAIN=1.0\n")),
+        Some(format!("{t}[FF_EXPERIMENTAL_X]\nENABLE_GYRO=1\n[ff_experimental]\nENABLE_GYRO=1\n")),
+        Some(format!("{t}[LOW_SPEED_FF]\nSPEED_KMH=12.5\nMIN_VALUE=0.3\n")),
+        Some(format!("{t}[LOW_SPEED_FF]\nSPEED_KMH=7\n")),
+        Some(format!("{t}[LOW_SPEED_FF]\nMIN_VALUE=0.7\n")),
+        Some(format!("{t}[LOW_SPEED_FF]\n")),
+        Some(format!("{t}[LOW_SPEED_FF]\nSPEED_KMH=0\nMIN_VALUE=0.2\n")),
+        Some(format!("{t}[LOW_SPEED_FF]\nSPEED_KMH=-5\nMIN_VALUE=-0.5\n")),
+        Some(format!("{t}[LOW_SPEED_FF]\nSPEED_KMH= 1e2 \nMIN_VALUE=.25 ; a comment\n")),
+        Some(format!("{t}[LOW_SPEED_FF]\nSPEED_KMH=3\nSPEED_KMH=9\nMIN_VALUE=0.01\n")),
+        Some(t.to_string()),
+        Some(String::new()),
+        None,
+    ];
+    let mut rng = Rng(0x7233);
+    for _ in 0..40 {
+        let mut text = t.to_string();
+        if rng.next() % 4 != 0 {
+            let _ = write!(text, "[FF_EXPERIMENTAL]\nENABLE_GYRO={}\n", rng.next() % 5);
+        }
+        if rng.next() % 4 != 0 {
+            let _ = write!(text, "[LOW_SPEED_FF]\nSPEED_KMH={}\nMIN_VALUE={}\n", rng.float(-10.0, 400.0), rng.float(-1.0, 2.0));
+        }
+        files.push(Some(text));
+    }
+    let mut out = String::new();
+    for (n, file) in files.iter().enumerate() {
+        match file {
+            Some(text) => std::fs::write(path, text).map_err(|e| e.to_string())?,
+            None => {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        let engine = new_engine(acs, 0);
+        let game = (rd::<f32>(engine, 0x148), rd::<f32>(engine, 0x13c), rd::<f32>(engine, 0x140));
+        let ours = ff_physics_keys(&IniReader::load(path)?)?;
+        let bits = |v: (f32, f32, f32)| [v.0.to_bits(), v.1.to_bits(), v.2.to_bits()];
+        if bits(game) != bits(ours) {
+            return Err(format!("ff-keys: DIFFERENT in file {n} ({file:?}): the game {game:?}, ours {ours:?}"));
+        }
+        let _ = writeln!(out, "{n} {:08x} {:08x} {:08x}", game.0.to_bits(), game.1.to_bits(), game.2.to_bits());
+    }
+    let gyro_on = out.lines().filter(|l| l.split(' ').nth(1) != Some("00000000")).count();
+    let _ = writeln!(out, "ff-keys: IDENTICAL ({} files through the game's PhysicsEngine constructor, {gyro_on} with the gyro on)", files.len());
+    Ok(out)
+}
+
 /// `CAR_ORACLE_FF=<file>`: the drive's force calls go there.
 pub fn start_recording() -> Result<(), String> {
     if let Ok(path) = std::env::var("CAR_ORACLE_FF") {
