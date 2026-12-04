@@ -3089,6 +3089,48 @@ unsafe fn maths(dll: usize) {
         }
         list.truncate(6);
         println!("maths pow: 2^32 random pairs, {a} differ from the port, {b} from the UCRT (Rust std) {list:?}");
+        // row 7's powf (+0x1db47a0) against rustyac_math::csp::powf, 2^32 random f32 pairs (C4a held one exponent)
+        let powf: extern "C" fn(f32, f32) -> f32 = std::mem::transmute(dll + 0x1db_47a0);
+        let parts: Vec<(u64, u64, Vec<String>)> = std::thread::scope(|scope| {
+            let chunks: Vec<_> = (0..16u64)
+                .map(|part| {
+                    scope.spawn(move || {
+                        std::arch::asm!("ldmxcsr [{}]", in(reg) &csr, options(nostack, preserves_flags, readonly));
+                        let (mut a, mut b, mut list) = (0u64, 0u64, Vec::new());
+                        let mut s = 0x2545_f491_4f6c_dd1du64 ^ (part + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                        for i in 0..1u64 << 28 {
+                            s ^= s << 13;
+                            s ^= s >> 7;
+                            s ^= s << 17;
+                            let (xb, yb) = (s as u32, (s >> 32) as u32);
+                            // odd i: exponents near 1 so most results are finite and normal
+                            let (x, y) = if i & 1 == 0 { (f32::from_bits(xb), f32::from_bits(yb)) } else { (f32::from_bits((xb & 0x807f_ffff) | ((0x70 + (xb >> 23 & 0x1f)) << 23)), f32::from_bits((yb & 0x807f_ffff) | ((0x78 + (yb >> 23 & 0x0f)) << 23))) };
+                            let want = powf(x, y).to_bits();
+                            let got = rustyac_math::csp::powf(x, y).to_bits();
+                            if got != want {
+                                a += 1;
+                                if list.len() < 2 {
+                                    list.push(format!("powf({:#x}, {:#x}): csp {want:#x} port {got:#x}", x.to_bits(), y.to_bits()));
+                                }
+                            }
+                            if x.powf(y).to_bits() != want {
+                                b += 1;
+                            }
+                        }
+                        (a, b, list)
+                    })
+                })
+                .collect();
+            chunks.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        let (mut a, mut b, mut list) = (0u64, 0u64, Vec::new());
+        for (x, y, l) in parts {
+            a += x;
+            b += y;
+            list.extend(l);
+        }
+        list.truncate(6);
+        println!("maths powf: 2^32 random pairs, {a} differ from the port, {b} from the UCRT (Rust std) {list:?}");
         return;
     }
     if csp_mode {

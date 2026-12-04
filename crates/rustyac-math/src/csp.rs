@@ -22,6 +22,20 @@ pub fn cosf(x: f32) -> f32 {
     pure::cosf(x)
 }
 
+/// CSP's `atanf` (+0x1dc7150): MSVCR120's FMA3 body (Task C4a, all 2^32 inputs).
+pub use pure::atanf;
+
+/// CSP's `powf` (+0x1db47a0): MSVCR120's FMA3 body, but an invalid power (negative `x`, non-integer
+/// `y`) is x86's default NaN, sign set, and of two NaNs `x`'s is kept, quieted (held on 2^32 random
+/// pairs by `CSP_ORACLE_MATHS=pow`).
+pub fn powf(x: f32, y: f32) -> f32 {
+    if x.is_nan() && y.is_nan() {
+        return f32::from_bits(x.to_bits() | 0x40_0000);
+    }
+    let r = pure::powf(x, y);
+    if r.is_nan() && !x.is_nan() && !y.is_nan() { f32::from_bits(0xffc0_0000) } else { r }
+}
+
 /// CSP's `expf`: MSVCR120's but for `-inf` (0) and a NaN (quietened, sign kept).
 pub fn expf(x: f32) -> f32 {
     let b = x.to_bits();
