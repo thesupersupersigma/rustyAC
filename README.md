@@ -25,7 +25,9 @@ It runs on Windows with your own Assetto Corsa install, and in the browser throu
 
 **Browser:** play at **[rustyac.com/play/app](https://rustyac.com/play/app/)**. Same physics as the desktop build, compiled to WebAssembly, with keyboard and gamepad. Each release also has a `-web.zip` you can host yourself (see [docs/web.md](docs/web.md)).
 
-**Other systems:** a native Linux build is being tested (see [docs/platforms.md](docs/platforms.md)); macOS is planned. What differs between Windows, Linux, macOS and the browser, and why, is in [docs/platform_differences.md](docs/platform_differences.md).
+**Linux version** (since v1.1.7) needs a 64-bit x86 PC with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Mint 21, Fedora 36 and up), Vulkan drivers, WebKitGTK 4.1, and your own Assetto Corsa files (a Steam install under Proton is found by itself). Get `rustyAC-vX.Y.Z-linux-x64.tar.gz` from the same Releases page, unpack it and run `./rustyac-launcher`; its `HOW_TO_RUN.txt` lists the packages per distribution. It has no post-processing (YEBIS), Python apps, VR, TrackIR, Steam achievements or CSP yet.
+
+**Other systems:** macOS is planned. What differs between Windows, Linux, macOS and the browser, and why, is in [docs/platform_differences.md](docs/platform_differences.md).
 
 ---
 
@@ -41,7 +43,7 @@ It runs on Windows with your own Assetto Corsa install, and in the browser throu
 | **UI** | The in-game HUD, menus, setup editor, pit strategy, telemetry and the player apps, pixel-identical to the game. |
 | **Launcher** | AC's own launcher, with Kunos' theme from your install. Extra cars and tracks (a folder or a zip) can be laid over the install. |
 | **Game modes** | Practice, quick race, race weekend, hotlap, Time Attack, Drift, Drag Race, special events and career. |
-| **Cameras and hardware** | Every camera (chase, cockpit, the car's own, track and replay cameras, free camera), triple screens, VR (OpenVR and Oculus), TrackIR, force feedback, and Steam achievements (off by default). VR, triple screens, TrackIR and Steam are proven against the game's own code with stand-in devices, but haven't been tried on real hardware yet: reports welcome. |
+| **Cameras and hardware** | Every camera (chase, cockpit, the car's own, track and replay cameras, free camera), triple screens, VR (OpenVR and Oculus), TrackIR, AC's controls window with H-pattern shifters, force feedback as AC sends it (no cap, the damper and the post-processor), and Steam achievements (off by default). VR, triple screens, TrackIR and Steam are proven against the game's own code with stand-in devices, but haven't been tried on real hardware yet: reports welcome. |
 | **Shared memory** | AC's physics, graphics and static pages, as the game writes them, so SimHub, Crew Chief, motion rigs and other telemetry tools work with rustyAC. |
 | **Apps** | AC's Python app API, so Python apps from your install run, and the dev apps. |
 | **Multiplayer** | Joins real Assetto Corsa servers (acServer) on desktop, and in the browser through a WebSocket gateway. |
