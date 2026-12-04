@@ -85,6 +85,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 4. record by default | on for every csp case but RSS 3's (its record holds the car on the script); `words` passes with +0x3d10 on CSP's own list |
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
+| C5l Resume 14. row 6/7 inputs, step-0 cause | `csp::tyre_d` (getDY/getDX +0x6aabf0/+0x6aad30, getCorrectedD +0x69ee20) and `csp::tyre_slip` (+0x8cae80) 0 differ in process with every reachable branch forced (kind `D`); BDC S14 step 0 = CSP's record tyre step (wheel 0 load halved), not the spawn; case `row tc_thermal lap` (test car reaching rows 7 and 8) pinned at step 0; wiring stopped (rule 32: the step's glue is not ported), 4-7 sessions |
 | C5l Resume 13. CSP maths, row 7 ported | `rustyac_math::csp` (CSP's static sinf/cosf/expf/log2f on all 2^32 inputs, pow and powf on 2^32 random pairs, 0 differ; Windows = Linux digest); `csp::tyre_contact` (+0x6a7190 with load curve, RK4 damper): VRC alpha 2026 8000 wheel steps and RSS 3 2400, 0 differ, forcing `CSP_ORACLE_CONTACT` for the rest, cosmic route unproven; BDC S14 row unchanged (its tyres are below VERSION 10) |
 | C5l Resume 11. clock guard, configs, row 5 done | csp_oracle refuses a future-dated cache; `configs` 6/6 (cache-hit-only entries counted); `csp::tyre_cast` (+0x6a5c50 with hysteresis, shifted casts, sink, sine, granularity, Perlin and simplex noise) 0 wrong on BDC S14, unreached branches forced; row 6 is not surface lookups (D by load goes with row 8) |
 | C5l Resume 10. Spa crash, row 5 batch ported | the csp Spa crash was the oracle's own future-dated AI payload cache (`CSP_ORACLE_FILES=1` read log); `Scene::tyre_rays` = +0x91aac0 with its batch +0x922c00: 420094 rays 0 wrong on BDC S14, AVX2 (8-wide) and SSE2 (4-wide) |
@@ -100,7 +101,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Next: +0x6aabf0/+0x6aad30 and +0x8cae80, then row 8. About 3-6 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Next: the record tyre step's glue, row 8, then the wiring. About 4-7 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -2173,8 +2174,13 @@ surface paths +0x6ab100/+0x6ab370, mode 2 at `*a1[64]` with +0x69f060 per hit; w
 surveyed yet). Resume 11 did the clock guard, the `configs` difference and ported +0x6a5c50 (`csp::tyre_cast`,
 below); row 6 turned out to be the friction D by load (+0x6aabf0/+0x6aad30). Resume 13 ported CSP's own maths
 (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190, equal in process on VRC alpha 2026 and RSS 3 and
-every forced branch but the cosmic route). Next: the friction D by load (+0x6aabf0/+0x6aad30) and +0x8cae80, then
-row 8 (+0x6a84a0), then wiring rows 1-8 into the game's step for the BDC S14 row. Sessions left: about 3-6.
+every forced branch but the cosmic route). Resume 14 ported the rest of row 6/7's inputs (`csp::tyre_d`:
+getDY/getDX +0x6aabf0/+0x6aad30 and getCorrectedD +0x69ee20; `csp::tyre_slip`: +0x8cae80), found BDC S14's step-0
+cause (CSP's record tyre step, not the spawn) and added the `row tc_thermal lap` case; it stopped before the wiring
+(rule 32, below). Next: port the rest of the record tyre step +0x6a0570 (the block between the cast and
+addGroundContact, the airborne branch), then row 8 (+0x6a84a0 with SCTM::solve +0x68fd60, the layered thermal
++0x8eed90), then wire rows 1-8 into the game's step behind `--csp-core` for the BDC S14 and tc_thermal rows.
+Sessions left: about 4-7.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2306,3 +2312,59 @@ external,object,plain` (VRC, 600 steps): 2400, 0 differ, every forced branch rea
 differ. Unproven: the cosmic route (no installed car has a cphys_suspension_cosmic with its +0x78 flag; one-time
 log line). Not in the game's step yet, like rows 1-6, so the BDC S14 row is unchanged (car 0 step 0
 world_matrix[3]); BDC never reaches CSP's body anyway.
+
+### C5l Resume 14: the rest of row 6/7's inputs, BDC's step-0 cause, the tc_thermal row
+
+**Ported and proven in process** (csp_oracle break kind `D`, `tools/csp_oracle/src/dload.rs`; every run below 0 differ):
+- `csp::tyre_d::d`: CSP's Tyre::getDY / getDX hooks (+0x6aabf0 / +0x6aad30, registered under "Tyre::getDY"). Unlike
+  vanilla's get_dy/get_dx: no load > 0 test, acs's linear `Curve::getValue` (slot +0x27f8cb0, times the
+  thread-local scale when the curve's byte +0x3d is 0xd5 and TLS+0x198 is the curve), the cubic spline when byte
+  +0x829, the power law `ls_mult * load^ls_exp / load`, then `/ (1 + 0.2 * clamp(blister * 0.01, 0, 1))` with the
+  blister a double (+0x370). BDC S14 600 steps: record on 7188 calls, record off 4792; VRC alpha 2026 never calls
+  them. Forced (`CSP_ORACLE_DLOAD=blister,power,linear,curve,spline,zero,nan,big,tagged` and pairs): 1188 calls each.
+- `csp::tyre_d::corrected_d`: getCorrectedD (+0x69ee20, thermal half +0x6ad250 on the ThermalModel at Tyre+0x420):
+  thermal off → d, the extended model's entry set → 1, else d * ThermalModel+0xc4; times the wear curve (Tyre+0xb0
+  at the virtual km Tyre+0x350) when the caller asks for the factor (r8), which it stores. No pressure term, unlike
+  vanilla's. Without the car's extension both go to acs's originals (slots +0x27f9788 / +0x27f9830). BDC record on
+  2396 calls (grip path, wear stored); forced `c_off`, `c_on`, `c_wear`, `c_nostore`, `c_ext` (and pairs): 396 each.
+  Unproven: one lookup finds the car and the other not (Tyre+0x654 vs the ThermalModel's +0xdc index).
+- `csp::tyre_slip::slip_vel`: +0x8cae80, SLIP_VEL_MULT's factors (the curve +0x378 at the slip speed + +0x490 over
+  its value at +0x468, scaled by +0x478 / +0x488), SLIP_VEL_SURFACE_CORR (+0x3a8, skipped when the extension's
+  +0x308 has byte +8), the speed an `exponent`-norm of the scaled extension slips +0x2e0 / +0x2f0 when the 6th
+  argument is above 0, the PERFORMANCE_MAP (THERMAL_MODEL +0x320 holder, count o+0x238 1..3: mixed by the slips into
+  e+0x318+0x858w+0x100c) or the layered model +0x8eed90 (count above 3: taken as input, not ported), and the
+  smoothing over the +0x5d8 rates (byte o+0x22f, vector o+0x330, e+0x6ec). Its callers are the tyre step's
+  airborne branch (+0x6a4fd9, r12b 0) and the SCTM::solve hook (+0x690f70 → +0x68fd60, from row 8). Natural calls:
+  tc_thermal 200 steps 688 (exponent, a3 > 0). No installed car reaches it, so kind `D` at the tyre step +0x6a0570
+  calls it for each wheel itself and puts back what it wrote (`call_slip`): BDC 400 and tc_thermal 120 calls, forced
+  `s_pow,s_a3,s_surf,s_smooth`, `s_entry0` (the first compound current: layered), `s_entry0,s_count1` (the map),
+  all of them together; every forced run's states.bin equals a run without the break (tc_thermal 30 steps, 1106/1106). Unproven: a map holder without a
+  table (+8, 0), and a null holder with +0xac set (CSP reads through it and crashes).
+- Both need `CSP_ORACLE_EXT=<absolute path>` (the loaders' port; without it the compare has no compounds). The
+  tyre step's own extension lookup (+0xf2f660) is the car's (Tyre+0x640) +0x3e9c index, not Tyre+0x654.
+  Runner: `re/scratch/taskC5l/r14/row.sh` (`EXT=1 BRK=6a0570D CSP_ORACLE_DLOAD=... bash .../row.sh <car> <steps>
+  <tag>`; test cars with `ROOT`, `CARDATA`, `TRACK` absolute and `AC_ROOT` for the port).
+
+**BDC S14's step-0 difference** (car 0 world_matrix[3], game -0.98704976, port -0.98704994): with the record off the
+oracle's game equals the port at step 0 (877/1106, the first dynamic difference step 3, 1 ulp); with it on the
+game's own step 0 differs from its record-off step 0: wheel 0's load 9885.107 against 19778.871, its velocity
+0.0016102 against 0.00024694, the contact points ~4 cm away, loaded radius 0.22686747 against 0.22689728, the
+position only ~6e-7. The spawn is the same on both. Cause: CSP's record tyre step (+0x6a0570: rows 1-7 and the
+unported block between the cast and addGroundContact) on the first step, not a load-time field. Ours to fix only by
+porting and wiring that step; nothing is wired yet, so the difference has not moved.
+
+**Rows that measure row 7:** ks_ferrari_488_gt3 (VERSION 10, no script) has no CSP extension: it reaches neither
++0x6a7190 nor +0x6a84a0, and its 4000-step lap row is equal at every step past the view list but
+`turbo_boost_level` (game 1.0, port 0.0 from step 0: rustyAC's state fill, `view.rs` physics_state never sets it;
+BDC's is 100 against 0). The test car tc_thermal (testcars.py: the 488 with CSP's extended tyre, VERSION 10, no
+script) reaches row 7 (+0x6a7190) and row 8 (+0x6a84a0), 4 calls a step each: case `row tc_thermal lap` (csp.sh:
+both sides on `ignored/testcars/root`, `AC_ROOT` for rustyac; skipped without the test cars), pinned at its first
+difference: car 0 step 0 world_matrix[3], game -0.98706764, port -0.9870507 (623/1106 values equal), the same
+mechanism as BDC's. Before and after this session: the same, nothing wired.
+
+**Stopped before the wiring (rule 32):** rows 1-7 are pieces of the record step +0x6a0570 (0x56d8 bytes); the step's
+glue (the ~1300 decompiled lines between the cast and addGroundContact, the airborne branch, the tail) is not
+ported, and BDC's step-0 load comes from that glue. Wiring the pieces alone gives a step that is neither CSP's nor
+Vanilla's and no row could prove it. Estimate: the glue 2-3 sessions, row 8 (+0x6a84a0 0x2738 bytes, +0x68fd60
+0x1210, +0x8eed90 0x8cd with its callees) 2-3, the wiring and the rows 1. Row 8 runs only for cars with the
+extension (tc_thermal, not the 488) and only through acs's addTyreForcesV10 hook (+0x6a8410).

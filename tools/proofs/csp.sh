@@ -72,7 +72,7 @@ oracle() {
     rm -rf "$r"; mkdir -p "$out/runs"
     # every car's CSP record, as real CSP (Task C5k), but RSS 3's unless asked: its record holds the car on its Lua car script (phase 2)
     rec=1; case "$r $*" in *rss_formula_rss_3_v6_2026*) rec=0 ;; esac
-    CSP_ORACLE_RECORD=${CSP_ORACLE_RECORD:-$rec} timeout 300 "$CSP" re/csp/fakeac "$r" "$cfg" "$@" > "$r.txt" 2>&1
+    CSP_ORACLE_RECORD=${CSP_ORACLE_RECORD:-$rec} timeout 300 "$CSP" "${CSP_ROOT:-re/csp/fakeac}" "$r" "$cfg" "$@" > "$r.txt" 2>&1
 }
 # stale <car>: the install's data.acd no longer matches its copy in cardata/ (the car was reinstalled
 # or updated): its cases say so instead of DIFFERENT
@@ -460,11 +460,15 @@ done
 # (Task C5j: the road climbs ~19 cm there, at the spawn's height it started sunk; oracle_lift)
 # CSP_ORACLE_RECORD=1: RSS 3's record too (Task C5k; it holds the car on its Lua script, BDC S14's turns on CSP's own tyre contact, both pinned)
 view='actions_state|tyre_surface_def|last_ff_final|body_work_volume|time_stamp|ride_height|setup_state|gear_rpm_window|tyre_thermal_states|lock_controls_time|anti_squat|caster|ground_plane|normalized_spline_position|acc_g|wheel_angular_speed'
-for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
+for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "tc_thermal lap 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
     set -- $row; car=$1; kind=$2; steps=$3
     keep "row $car $kind" || continue
     tape=$lap; [ $kind = wall ] && tape=oracle/game/collide_spa_wall_high.ryin
     [ -f "$tape" ] || { skip "row $car $kind" "no $tape"; continue; }
+    # a test car (Task C5l Resume 14, tc_*: VERSION 10 with CSP's extended tyre and no script, rows 7 and 8
+    # on its path): both sides on the test root tools/csp_oracle/testcars.py builds
+    tc=; case $car in tc_*) tc=$(cygpath -m "$PWD/ignored/testcars/root")
+        [ -d "$tc/content/cars/$car/data" ] || { skip "row $car $kind" "no test car (python tools/csp_oracle/testcars.py)"; continue; } ;; esac
     tape=$(drive "$tape")  # on the farm: a copy naming its own AC folder
     build rustyac cargo build --release --locked --quiet -p rustyac-game --bin rustyac
     r=$out/runs/row_${car}_$kind
@@ -474,11 +478,12 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     # CSP_ORACLE_LOADER: the cars' own collider.kn5 as the port has, not the oracle's stand-in 0.6 m box
     # (Task C5j: with the box, the two row's cars met differently from step 620)
     ( [ $kind = two ] && export CSP_ORACLE_PARK=last CSP_ORACLE_GAP=-5.5 CSP_ORACLE_LIFT=0.2
-      CSP_ORACLE_RECORD=1 CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=587cc0f oracle "row_${car}_$kind" --car $car --track "$ac/content/tracks/spa" --drive "$(cygpath -w "$tape")" --workers 0 --cars $cars --steps $steps )
+      CSP_ROOT=$tc CSP_ORACLE_RECORD=1 CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=587cc0f oracle "row_${car}_$kind" --car $car ${tc:+--car-data $tc/content/cars/$car/data} --track "${tc:-$ac}/content/tracks/spa" --drive "$(cygpath -w "$tape")" --workers 0 --cars $cars --steps $steps )
     # the tape for rustyac: this car (and the parked one), CSP mode on CSP's core, cut after its first $steps steps (40 bytes a step)
     perl -0777 -pe "s/^car=.*\$/car=$car/m; s/\nend\n/$more\ncsp=1\ncsp_core=1\nend\n/" "$tape" > "$r.ryin.full"
     head -c $((steps * 40 + $(perl -0777 -ne 'print index($_, "\nend\n") + 5' "$r.ryin.full"))) "$r.ryin.full" > "$r.ryin"
-    rustyac target/release/rustyac.exe --replay "$r.ryin" --headless --no-shm --physics-threads 0 --state-hash --physics-states "$r.port.bin" > "$r.port.txt" 2>&1
+    ( [ -n "$tc" ] && export AC_ROOT=$(cygpath -w "$tc")
+      rustyac target/release/rustyac.exe --replay "$r.ryin" --headless --no-shm --physics-threads 0 --state-hash --physics-states "$r.port.bin" > "$r.port.txt" 2>&1 )
     if [ -s "$r/car_root/states.bin" ] && [ -s "$r.port.bin" ]; then
         "$CSP" --compare-states "$r/car_root/states.bin" "$r.port.bin" $cars > "$r.cmp.txt" 2>&1
     else
