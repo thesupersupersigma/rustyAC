@@ -11,9 +11,14 @@
 //! The same kind at +0x69ee20 checks getCorrectedD against `tyre_d::corrected_d` (its xmm0 and the
 //! wear factor it stores); c_off / c_on force ThermalModel+0xc0, c_wear a made-up wear curve at 1234.5 km,
 //! c_nostore the caller's wear pointer (r8) cleared, c_ext the extended answer (object +0x238 = 1, entry +0xac set).
+//! The same kind at +0x8cae80 checks SLIP_VEL_MULT's factors against `tyre_slip::slip_vel`, and at
+//! the tyre step +0x6a0570 calls +0x8cae80 itself (no car here reaches it); both need
+//! CSP_ORACLE_EXT (the port's compounds). Keys s_pow, s_a3, s_surf, s_smooth, s_count1, s_count4,
+//! s_entry0 (see `force_slip` and `call_slip`).
 
 use crate::read;
 use rustyac_physics::csp::tyre_d::{corrected_d, d, CorrectedIn, DIn};
+use rustyac_physics::csp::tyre_slip::{slip_vel, SlipIn};
 use std::cell::RefCell;
 use std::sync::Mutex;
 
@@ -134,7 +139,7 @@ pub unsafe fn enter(dll: usize, context: usize, at: usize) {
 }
 
 pub unsafe fn leave(context: usize, step: usize) {
-    if leave_corrected(context, step) {
+    if leave_slip(step) || leave_corrected(context, step) {
         return;
     }
     let Some((out, tyre, x, saved)) = OPEN.with(|o| o.borrow_mut().take()) else { return };
@@ -154,7 +159,7 @@ pub unsafe fn leave(context: usize, step: usize) {
 
 pub fn finish() -> String {
     let Some(t) = TALLY.lock().unwrap().take() else {
-        return if TALLY_C.lock().unwrap().is_none() && crate::never_ran('D') { "tyre_d (+0x6aabf0/+0x6aad30): FAILED, armed and never ran\n".to_string() } else { String::new() };
+        return if TALLY_C.lock().unwrap().is_none() && TALLY_S.lock().unwrap().is_none() && crate::never_ran('D') { "tyre_d (+0x6aabf0/+0x6aad30): FAILED, armed and never ran\n".to_string() } else { String::new() };
     };
     let s = t.seen;
     let mut out = format!(
@@ -286,6 +291,185 @@ pub fn finish_corrected() -> String {
     let mut out = format!(
         "tyre_d::corrected_d (+0x69ee20): {} calls, {} differ; acs original {}, thermal original only {}, thermal off {}, extended {}, grip {}, wear stored {}, wear not asked {}\n",
         t.checks, t.wrong, s[0], s[1], s[2], s[3], s[4], s[5], s[6]
+    );
+    t.lines.iter().for_each(|l| out.push_str(&format!("{l}\n")));
+    out
+}
+
+/// +0x8cae80 (SLIP_VEL_MULT's factors), also kind `D`: the port's inputs taken at the entry (the
+/// layered answer, count above 3, is read at the return), the object, the caller's pair, the words
+/// forced. s_pow: the exponent (6th argument) 2; s_a3: xmm2 1; s_surf: e+0x308 a made-up object with
+/// byte +8 set; s_smooth: o byte +0x22f set.
+type OpenS = (SlipIn, usize, usize, usize, Vec<(usize, u64)>);
+thread_local!(static OPEN_S: RefCell<Option<OpenS>> = const { RefCell::new(None) });
+#[derive(Default)]
+struct TallyS {
+    checks: usize,
+    wrong: usize,
+    /// exponent, a3 > 0, surface off, map, layered, smooth
+    seen: [usize; 6],
+    lines: Vec<String>,
+}
+static TALLY_S: Mutex<Option<TallyS>> = Mutex::new(None);
+
+fn tally_s<R>(f: impl FnOnce(&mut TallyS) -> R) -> R {
+    f(TALLY_S.lock().unwrap().get_or_insert_with(TallyS::default))
+}
+
+unsafe fn pairs(v: usize) -> Vec<[f32; 2]> {
+    let (a, b) = (read::<usize>(v), read::<usize>(v + 8));
+    (0..(b.saturating_sub(a)) / 8).map(|k| [read::<f32>(a + 8 * k), read::<f32>(a + 8 * k + 4)]).collect()
+}
+
+unsafe fn slip_input(o: usize, wheel: usize, a3: f32, speed: f32, exponent: f32) -> SlipIn {
+    let e = read::<usize>(o);
+    let surface = read::<usize>(e + 0x308);
+    SlipIn {
+        wheel,
+        a3,
+        speed,
+        exponent,
+        slip: [0x2d0, 0x2e0, 0x2f0].map(|a| read::<f32>(o + a + 4 * wheel)),
+        surface_off: surface != 0 && read::<u8>(surface + 8) != 0,
+        count: read::<i32>(o + 0x238),
+        map_x: read::<f32>(read::<usize>(e + 0x318) + 0x858 * wheel + 0x1010),
+        layered: None,
+        smooth: (read::<u8>(o + 0x22f) != 0).then(|| (read::<f32>(e + 0x6ec), pairs(o + 0x330 + 24 * wheel))),
+    }
+}
+
+/// The words s_surf / s_smooth / s_count1 / s_count4 / s_entry0 (the first compound current) force
+/// on the object and its extension
+unsafe fn force_slip(saved: &mut Vec<(usize, u64)>, o: usize) {
+    for key in forced() {
+        match key.as_str() {
+            "s_surf" => {
+                let mut made = vec![0u8; 16];
+                made[8] = 1;
+                force(saved, read::<usize>(o) + 0x308, Box::leak(made.into_boxed_slice()).as_ptr() as u64);
+            }
+            "s_smooth" => force(saved, o + 0x228, read::<u64>(o + 0x228) | 0xff << 56),
+            "s_entry0" => force(saved, o + 0x20, read::<u64>(o + 0x8)),
+            "s_count1" | "s_count4" => force(saved, o + 0x238, (read::<u64>(o + 0x238) & !0xffff_ffff) | if key == "s_count1" { 1 } else { 4 }),
+            _ => {}
+        }
+    }
+}
+
+pub unsafe fn enter_slip(context: usize) {
+    let (o, pair, rsp) = (read::<usize>(context + 0x80), read::<usize>(context + 0x88), read::<usize>(context + 0x98));
+    let mut saved = Vec::new();
+    force_slip(&mut saved, o);
+    for key in forced() {
+        match key.as_str() {
+            "s_pow" => force_f32(&mut saved, rsp + 0x30, 2.0),
+            "s_a3" => *((context + 0x1c0) as *mut f32) = 1.0,
+            _ => {}
+        }
+    }
+    let input = slip_input(o, read::<i32>(rsp + 0x38) as usize, read::<f32>(context + 0x1c0), read::<f32>(context + 0x1d0), read::<f32>(rsp + 0x30));
+    let entry = read::<usize>(o + 0x20);
+    let index = (entry - read::<usize>(o + 0x8)) / 0x5f8;
+    OPEN_S.with(|s| *s.borrow_mut() = Some((input, o, pair, index, saved)));
+    crate::arm_return(read::<usize>(rsp), 'D');
+}
+
+unsafe fn leave_slip(step: usize) -> bool {
+    let Some((input, o, pair, index, saved)) = OPEN_S.with(|s| s.borrow_mut().take()) else { return false };
+    check_slip(input, o, pair, index, step);
+    saved.iter().rev().for_each(|&(at, v)| *(at as *mut u64) = v);
+    true
+}
+
+/// CSP's outputs against the port's on the same inputs
+unsafe fn check_slip(mut input: SlipIn, o: usize, pair: usize, index: usize, step: usize) {
+    let port = crate::rate::PORT.lock().unwrap();
+    let Some((_, compounds)) = port.as_ref() else { return };
+    let (e, w) = (read::<usize>(o), input.wheel);
+    let mix_at = read::<usize>(e + 0x318) + 0x858 * w + 0x100c;
+    if input.count > 3 {
+        input.layered = Some(read::<f32>(mix_at));
+    }
+    let c = &compounds[index];
+    let mapped = input.count > 0 && (c.thermal[w].map.is_some() || c.thermal[w].bytes[0xac] != 0);
+    let s = [input.exponent > 0.0, input.a3 > 0.0, input.surface_off, mapped && input.count <= 3, mapped && input.count > 3, input.smooth.is_some()];
+    let out = slip_vel(c, &input);
+    let bits = |v: [f32; 2]| v.map(f32::to_bits);
+    let mut bad = Vec::new();
+    for (name, at, want) in [("pair", pair, out.out), ("o+0x390", o + 0x390 + 4 * w, out.out), ("o+0x3b0", o + 0x3b0 + 4 * w, out.raw)] {
+        let game = if name == "pair" { [read::<u32>(at), read::<u32>(at + 4)] } else { [read::<u32>(at), read::<u32>(at + 0x10)] };
+        if game != bits(want) {
+            bad.push(format!("{name} {game:x?}/{:x?}", bits(want)));
+        }
+    }
+    if let Some(m) = out.mix {
+        if read::<u32>(mix_at) != m.to_bits() {
+            bad.push(format!("mix {:#x}/{:#x}", read::<u32>(mix_at), m.to_bits()));
+        }
+    }
+    if let Some(v) = &out.smooth {
+        let game = pairs(o + 0x330 + 24 * w);
+        if game.iter().flatten().map(|x| x.to_bits()).ne(v.iter().flatten().map(|x| x.to_bits())) {
+            bad.push(format!("smoothing vector ({} / {} pairs)", game.len(), v.len()));
+        }
+    }
+    tally_s(|t| {
+        t.checks += 1;
+        s.iter().enumerate().filter(|(_, s)| **s).for_each(|(k, _)| t.seen[k] += 1);
+        if !bad.is_empty() {
+            t.wrong += 1;
+            if t.lines.len() < 8 {
+                t.lines.push(format!("  step {step} wheel {w}: {} (CSP/port)", bad.join(" ")));
+            }
+        }
+    });
+}
+
+/// s_call: at the tyre step's entry (+0x6a0570, rcx the acs Tyre) the oracle calls +0x8cae80
+/// itself for the wheel (a3 1 with s_a3 else 0, the speed |o+0x2d0|, the exponent 2 with s_pow
+/// else 0), checks it, and puts back what it wrote and what was forced: no car here reaches it
+/// (its callers are the step's airborne branch and the SCTM::solve hook's +0x68fd60).
+pub unsafe fn call_slip(dll: usize, context: usize, step: usize) {
+    let tyre = read::<usize>(context + 0x80);
+    let wheel = read::<i32>(tyre + 0x628);
+    // the step's own lookup (+0xf2f660): the car's (Tyre+0x640) +0x3e9c
+    let car = read::<usize>(tyre + 0x640);
+    let ext = if car == 0 { 0 } else { extension(dll, read::<u32>(car + 0x3e9c) as usize) };
+    if !(0..4).contains(&wheel) || ext == 0 || read::<usize>(ext + 0x210) == 0 {
+        return;
+    }
+    let (o, w) = (read::<usize>(ext + 0x210), wheel as usize);
+    let keys = forced();
+    let a3 = if keys.iter().any(|k| k == "s_a3") { 1.0 } else { 0.0 };
+    let exponent = if keys.iter().any(|k| k == "s_pow") { 2.0 } else { 0.0 };
+    // what the call writes: o+0x390..+0x3d0, the mix, the smoothing vector (header and elements)
+    let mix_at = read::<usize>(ext + 0x318) + 0x858 * w + 0x100c;
+    let vector = o + 0x330 + 24 * w;
+    let mut saved: Vec<(usize, u64)> = (0..8).map(|k| (o + 0x390 + 8 * k, read::<u64>(o + 0x390 + 8 * k))).collect();
+    saved.push((mix_at, read::<u64>(mix_at)));
+    let header: Vec<(usize, u64)> = (0..3).map(|k| (vector + 8 * k, read::<u64>(vector + 8 * k))).collect();
+    let (begin, end) = (header[0].1 as usize, header[1].1 as usize);
+    let elements: Vec<(usize, u64)> = (begin..end).step_by(8).map(|a| (a, read::<u64>(a))).collect();
+    force_slip(&mut saved, o);
+    let input = slip_input(o, w, a3, read::<f32>(o + 0x2d0 + 4 * w).abs(), exponent);
+    let index = (read::<usize>(o + 0x20) - read::<usize>(o + 0x8)) / 0x5f8;
+    let f: extern "C" fn(usize, *mut [f32; 2], f32, f32, f32, f32, i32) -> *mut f32 = std::mem::transmute(dll + 0x8c_ae80);
+    let mut pair = [0.0f32; 2];
+    f(o, &mut pair, a3, input.speed, 0.0, exponent, wheel);
+    check_slip(input, o, pair.as_mut_ptr() as usize, index, step);
+    saved.iter().rev().for_each(|&(at, v)| *(at as *mut u64) = v);
+    // a vector CSP grew was moved (the old block freed): kept, else its elements put back
+    if read::<u64>(vector) == header[0].1 {
+        header.iter().chain(&elements).for_each(|&(at, v)| *(at as *mut u64) = v);
+    }
+}
+
+pub fn finish_slip() -> String {
+    let Some(t) = TALLY_S.lock().unwrap().take() else { return String::new() };
+    let s = t.seen;
+    let mut out = format!(
+        "tyre_slip (+0x8cae80): {} calls, {} differ; exponent {}, a3 > 0 {}, surface off {}, map {}, layered {}, smoothed {}\n",
+        t.checks, t.wrong, s[0], s[1], s[2], s[3], s[4], s[5]
     );
     t.lines.iter().for_each(|l| out.push_str(&format!("{l}\n")));
     out
