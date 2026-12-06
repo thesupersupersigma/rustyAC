@@ -1888,6 +1888,7 @@ name = "rustyac-game"
 version = "1.1.7"
 dependencies = [
  "js-sys",
+ "log",
  "objc2",
  "objc2-foundation",
  "png",

@@ -1377,7 +1377,16 @@ FILTER=default
     /// Shows the last picture in the window. `Ok(false)`: no frame was shown.
     #[cfg(sdl_native)]
     pub fn present(&mut self, chain: &crate::window::Chain, vsync: bool) -> Result<bool, String> {
-        chain.present(vsync, |target, format| self.present_to(target, format))
+        let shown = chain.present(vsync, |target, format| self.present_to(target, format))?;
+        // macOS (Task P3e): a frame the window could not take (hidden behind other windows:
+        // Metal says occluded) still sends what was recorded, else every frame's passes pile up
+        // in one encoder and the first frame shown again commits them all at once, past Metal's
+        // 4096 command buffers (wgpu then counts the device as lost)
+        #[cfg(target_os = "macos")]
+        if !shown {
+            self.graphics.kgl.swap_buffers();
+        }
+        Ok(shown)
     }
 
     /// Waits until the card has drawn what was asked for.

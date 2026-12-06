@@ -104,6 +104,8 @@ wgpu = { version = "=30.0.1", default-features = false, features = ["gles", "vul
 [target.'cfg(target_os = "macos")'.dependencies]
 sdl3 = { version = "0.22", features = ["build-from-source-static", "raw-window-handle"], optional = true }
 wgpu = { version = "=30.0.1", default-features = false, features = ["metal", "wgsl"], optional = true }
+# wgpu's own warnings and errors in the game's log (window_sdl.rs)
+log = "0.4"
 # no App Nap while driving (NSProcessInfo's activity, src/app_nap.rs)
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }

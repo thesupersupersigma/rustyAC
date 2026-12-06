@@ -241,8 +241,11 @@ impl DirectInput {
         // SAFETY: SDL counts its subsystems; its list is read within its count and freed;
         // names are copied before the next SDL call
         unsafe {
-            // Logitech wheels through the kernel's evdev node (its axis codes, its force
-            // feedback), never SDL's own HIDAPI driver for them, which numbers axes its own way
+            // Linux: Logitech wheels through the kernel's evdev node (its axis codes, its force
+            // feedback), never SDL's own HIDAPI driver for them, which numbers axes its own way.
+            // macOS has no such node: SDL picks (its HIDAPI driver, or IOKit's, whose force
+            // feedback needs the wheel maker's driver)
+            #[cfg(target_os = "linux")]
             sdl3::sys::hints::SDL_SetHint(sdl3::sys::hints::SDL_HINT_JOYSTICK_HIDAPI_LG4FF, c"0".as_ptr());
             if !SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC) {
                 return Err(format!("SDL's joysticks: {}", sdl3::get_error()));
@@ -292,6 +295,8 @@ impl DirectInput {
                             entry.rpm_leds = rpm_leds(std::path::Path::new("/sys/class/input"), &CStr::from_ptr(path).to_string_lossy());
                         }
                         entry.joystick = joystick;
+                        #[cfg(target_os = "macos")]
+                        unproven_on_macos();
                     }
                 }
                 devices.push(entry);
@@ -589,6 +594,16 @@ fn placeholder(pguid: String) -> DiDevice {
         rpm_leds: Vec::new(),
         lit: None,
     }
+}
+
+/// macOS (Task P3e): the wheel path has not met a real wheel (no wheel at hand): SDL's axis
+/// numbers (IOKit's or its HIDAPI driver's order, where Linux reads the evdev codes) through
+/// AC's `AXLE` slots, and force feedback through SDL's haptic API (the wheel maker's driver, or
+/// SDL's own HIDAPI one). One line the first time a controller other than an Xbox pad opens.
+#[cfg(target_os = "macos")]
+fn unproven_on_macos() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| println!("unproven: wheels on macOS: a controller's axes are SDL's numbers (no evdev codes) and its force feedback goes through SDL's haptic API; no real wheel has been tried on macOS yet"));
 }
 
 /// The brightness files of the `RPM1..5` lights `hid-lg4ff` makes for a G27 / G29, found from

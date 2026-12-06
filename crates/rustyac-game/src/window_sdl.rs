@@ -52,6 +52,9 @@ static RECT: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 /// A cursor move asked for by another thread (x << 32 | y, screen pixels), done by `pump`.
 static WARP: AtomicI64 = AtomicI64::new(NO_WARP);
 const NO_WARP: i64 = i64::MIN;
+/// macOS: frames wgpu refused in a row (see `Chain::present`).
+#[cfg(target_os = "macos")]
+static REFUSED: AtomicU32 = AtomicU32::new(0);
 /// Pixels a point (an `f32`'s bits): macOS's window's pixel density, 1 elsewhere.
 static DENSITY: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
@@ -68,7 +71,13 @@ fn points(px: i32) -> f32 {
 /// macOS: the window's density now (it changes when the window goes to another screen).
 fn keep_density(_window: &sdl3::video::Window) {
     #[cfg(target_os = "macos")]
-    DENSITY.store(_window.pixel_density().max(1.0).to_bits(), Ordering::Relaxed);
+    {
+        let density = _window.pixel_density().max(1.0);
+        if DENSITY.swap(density.to_bits(), Ordering::Relaxed) != density.to_bits() {
+            let (w, h) = _window.size_in_pixels();
+            println!("window: {density} pixels a point now ({w} x {h} pixels)");
+        }
+    }
 }
 
 /// The SDL window, as an address (the game's `activeWindow`).
@@ -207,6 +216,10 @@ fn setup_line(video: &sdl3::VideoSubsystem, window: &sdl3::video::Window) -> Str
 }
 
 fn surface(window: &sdl3::video::Window) -> Result<Chain, String> {
+    #[cfg(target_os = "macos")]
+    if log::set_logger(&WgpuLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
     let display = window.display_handle().map_err(|e| format!("SDL display: {e}"))?.as_raw();
     let raw_window = window.window_handle().map_err(|e| format!("SDL window: {e}"))?.as_raw();
     let mut d = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(Display(display))).with_env();
@@ -222,7 +235,10 @@ fn surface(window: &sdl3::video::Window) -> Result<Chain, String> {
     let info = adapter.get_info();
     let features = crate::render::ac::AcRenderer::wanted_features(adapter.features());
     let (device, queue) = pollster(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("kgl"), required_features: features, required_limits: adapter.limits(), ..Default::default() })).map_err(|e| format!("wgpu device: {e}"))?;
+    #[cfg(not(target_os = "macos"))]
     device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| eprintln!("wgpu error: {e}")));
+    #[cfg(target_os = "macos")]
+    device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| eprintln!("wgpu error: {}", describe(&e))));
     crate::render::ac::AcRenderer::give_device(device.clone(), queue.clone(), adapter.features());
     let caps = surface.get_capabilities(&adapter);
     // (a plain 8-bit format: the picture is written as it is, as into Direct3D's R8G8B8A8_UNORM;
@@ -245,6 +261,36 @@ fn surface(window: &sdl3::video::Window) -> Result<Chain, String> {
     };
     surface.configure(&device, &config);
     Ok(Chain { surface, device, queue, config: RefCell::new(config), adapter: format!("{} ({:?}, {:?}, driver {} {})", info.name, info.backend, format, info.driver, info.driver_info) })
+}
+
+/// macOS: wgpu's and naga's own warnings and errors (its `log` lines, which say what a refused
+/// frame was) go to the game's log.
+#[cfg(target_os = "macos")]
+struct WgpuLog;
+
+#[cfg(target_os = "macos")]
+impl log::Log for WgpuLog {
+    fn enabled(&self, meta: &log::Metadata) -> bool {
+        meta.level() <= log::Level::Warn && (meta.target().starts_with("wgpu") || meta.target().starts_with("naga"))
+    }
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("wgpu {} ({}): {}", record.level(), record.target(), record.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
+/// A wgpu error with every cause under it, on one line.
+#[cfg(target_os = "macos")]
+fn describe(e: &wgpu::Error) -> String {
+    let mut text = e.to_string().replace('\n', " ");
+    let mut source = std::error::Error::source(e);
+    while let Some(cause) = source {
+        text.push_str(&format!(": {cause}"));
+        source = cause.source();
+    }
+    text
 }
 
 /// The adapter's and the device's futures: wgpu answers them at once natively.
@@ -275,10 +321,29 @@ impl Chain {
             self.config.borrow_mut().present_mode = mode;
             self.surface.configure(&self.device, &self.config.borrow());
         }
-        let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+        // macOS (Task P3e): a refused frame's message is caught, to be said in the log
+        #[cfg(target_os = "macos")]
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let current = self.surface.get_current_texture();
+        #[cfg(target_os = "macos")]
+        let caught = pollster(scope.pop());
+        let frame = match current {
+            wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+                #[cfg(target_os = "macos")]
+                REFUSED.store(0, Ordering::Relaxed);
+                frame
+            }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(&self.device, &self.config.borrow());
+                return Ok(false);
+            }
+            // macOS: the surface is configured again and the frame skipped, as for an outdated
+            // one; only many refusals in a row end the drive
+            #[cfg(target_os = "macos")]
+            wgpu::CurrentSurfaceTexture::Validation if REFUSED.fetch_add(1, Ordering::Relaxed) < 30 => {
+                let config = self.config.borrow();
+                println!("window: wgpu refused the frame ({}); the surface ({} x {}) is configured again", caught.map_or("no message".to_string(), |e| describe(&e)), config.width, config.height);
+                self.surface.configure(&self.device, &config);
                 return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(false),
