@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `window.rs` on Linux (Task P3a): the game's window, keyboard and mouse on SDL3, with the same
+//! `window.rs` on Linux (Task P3a) and macOS (Task P3e): the game's window, keyboard and mouse on SDL3, with the same
 //! [`Event`]s, and the wgpu surface AC's renderer presents to ([`Chain`]).
 //!
 //! The keys are Windows' virtual-key codes (AC's `controls.ini` binds those), made as Windows
 //! makes them: a letter (and `,` `.` `-` `+`) by what the keyboard's layout puts on the key, every
 //! other key by its place (SDL's scancode). The physics thread asks for keys and the cursor ([`key_async`], [`cursor_pos`]):
 //! the window's thread keeps them in atomics as its events come, so no SDL call leaves it.
+//!
+//! macOS's Retina screens: the window asks for the screen's own pixels (`high_pixel_density`),
+//! so the picture is drawn at full resolution, and SDL's window sizes, places and mouse
+//! positions, which are in points there, are turned into pixels ([`DENSITY`]) where AC uses
+//! pixels. On Linux the density stays 1 (no high-density window is asked for).
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
 
 use rustyac_render::wgpu;
 use sdl3::event::{Event as SdlEvent, WindowEvent};
@@ -47,6 +52,24 @@ static RECT: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 /// A cursor move asked for by another thread (x << 32 | y, screen pixels), done by `pump`.
 static WARP: AtomicI64 = AtomicI64::new(NO_WARP);
 const NO_WARP: i64 = i64::MIN;
+/// Pixels a point (an `f32`'s bits): macOS's window's pixel density, 1 elsewhere.
+static DENSITY: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+/// Points (SDL's window units on macOS) to pixels.
+fn px(points: f32) -> i32 {
+    (points * f32::from_bits(DENSITY.load(Ordering::Relaxed))).round() as i32
+}
+
+/// Pixels to points.
+fn points(px: i32) -> f32 {
+    px as f32 / f32::from_bits(DENSITY.load(Ordering::Relaxed))
+}
+
+/// macOS: the window's density now (it changes when the window goes to another screen).
+fn keep_density(_window: &sdl3::video::Window) {
+    #[cfg(target_os = "macos")]
+    DENSITY.store(_window.pixel_density().max(1.0).to_bits(), Ordering::Relaxed);
+}
 
 /// The SDL window, as an address (the game's `activeWindow`).
 #[derive(Clone, Copy)]
@@ -97,7 +120,8 @@ impl HasDisplayHandle for Display {
 
 impl Window {
     /// Opens the window (see `window.rs`) and its wgpu surface. The backend: `WGPU_BACKEND`
-    /// (`vulkan`, `gl`), else Vulkan or GL, whichever adapter is the better one.
+    /// (`vulkan`, `gl`, `metal`), else Vulkan or GL, whichever adapter is the better one (Linux),
+    /// Metal (macOS). `width` and `height` are pixels, as AC's `video.ini` gives them.
     pub fn create(title: &str, width: u32, height: u32, windowed: bool, no_focus: bool) -> Result<Window, String> {
         if no_focus {
             sdl3::hint::set("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
@@ -105,18 +129,26 @@ impl Window {
         let sdl = sdl3::init().map_err(|e| format!("SDL: {e}"))?;
         let video = sdl.video().map_err(|e| format!("SDL video: {e}"))?;
         let mut builder = video.window(title, width, height);
+        #[cfg(target_os = "macos")]
+        builder.high_pixel_density();
         if windowed {
             builder.position_centered().resizable();
         } else {
             builder.fullscreen();
         }
-        let window = builder.build().map_err(|e| format!("the window could not be created: {e}"))?;
+        let mut window = builder.build().map_err(|e| format!("the window could not be created: {e}"))?;
+        keep_density(&window);
+        if windowed && f32::from_bits(DENSITY.load(Ordering::Relaxed)) != 1.0 {
+            // (macOS: the size asked for was points; AC's is pixels)
+            let _ = window.set_size(points(width as i32).round() as u32, points(height as i32).round() as u32);
+            let _ = window.set_position(sdl3::video::WindowPos::Centered, sdl3::video::WindowPos::Centered);
+        }
         video.text_input().start(&window);
         let pump = sdl.event_pump().map_err(|e| format!("SDL events: {e}"))?;
         let handle = Handle(window.raw() as *mut _);
         let (x, y) = window.position();
         let (w, h) = window.size();
-        for (slot, value) in RECT.iter().zip([x, y, w as i32, h as i32]) {
+        for (slot, value) in RECT.iter().zip([x, y, w as i32, h as i32].map(|v| px(v as f32))) {
             slot.store(value, Ordering::Relaxed);
         }
         let chain = surface(&window)?;
@@ -137,8 +169,9 @@ impl Window {
         let warp = WARP.swap(NO_WARP, Ordering::Relaxed);
         if warp != NO_WARP {
             let (x, y) = ((warp >> 32) as i32 - RECT[0].load(Ordering::Relaxed), warp as i32 - RECT[1].load(Ordering::Relaxed));
-            self._sdl.mouse().warp_mouse_in_window(&self.window, x as f32, y as f32);
+            self._sdl.mouse().warp_mouse_in_window(&self.window, points(x), points(y));
         }
+        keep_density(&self.window);
         let mut events = Vec::new();
         for event in self.pump.borrow_mut().poll_iter() {
             translate(event, &mut events);
@@ -178,7 +211,8 @@ fn surface(window: &sdl3::video::Window) -> Result<Chain, String> {
     let raw_window = window.window_handle().map_err(|e| format!("SDL window: {e}"))?.as_raw();
     let mut d = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(Display(display))).with_env();
     // (wgpu's own reading of the variable needs its `std` feature, which the build leaves off)
-    d.backends = std::env::var("WGPU_BACKEND").map_or(wgpu::Backends::VULKAN | wgpu::Backends::GL, |list| wgpu::Backends::from_comma_list(&list));
+    let default = if cfg!(target_os = "macos") { wgpu::Backends::METAL } else { wgpu::Backends::VULKAN | wgpu::Backends::GL };
+    d.backends = std::env::var("WGPU_BACKEND").map_or(default, |list| wgpu::Backends::from_comma_list(&list));
     let instance = wgpu::Instance::new(d);
     // SAFETY: the window outlives the surface (`Window` drops an untaken one first; the game
     // drops the chain before the window).
@@ -335,12 +369,12 @@ fn translate(event: SdlEvent, out: &mut Vec<Event>) {
             }
             WindowEvent::PixelSizeChanged(w, h) if w > 0 && h > 0 => out.push(Event::Resize(w as u32, h as u32)),
             WindowEvent::Moved(x, y) => {
-                RECT[0].store(x, Ordering::Relaxed);
-                RECT[1].store(y, Ordering::Relaxed);
+                RECT[0].store(px(x as f32), Ordering::Relaxed);
+                RECT[1].store(px(y as f32), Ordering::Relaxed);
             }
             WindowEvent::Resized(w, h) => {
-                RECT[2].store(w, Ordering::Relaxed);
-                RECT[3].store(h, Ordering::Relaxed);
+                RECT[2].store(px(w as f32), Ordering::Relaxed);
+                RECT[3].store(px(h as f32), Ordering::Relaxed);
             }
             _ => {}
         },
@@ -398,7 +432,9 @@ fn translate(event: SdlEvent, out: &mut Vec<Event>) {
 }
 
 fn mouse(x: f32, y: f32, action: MouseAction) -> Event {
-    let (x, y) = (x as i32, y as i32);
+    // (Linux: the density is 1, and `px` of a whole number is `as i32` of it; SDL's positions
+    // there are whole pixels)
+    let (x, y) = if f32::from_bits(DENSITY.load(Ordering::Relaxed)) == 1.0 { (x as i32, y as i32) } else { (px(x), px(y)) };
     MOUSE[0].store(x, Ordering::Relaxed);
     MOUSE[1].store(y, Ordering::Relaxed);
     Event::Mouse { x, y, action }

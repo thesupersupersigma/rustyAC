@@ -14,6 +14,8 @@
 //!
 //! Linux: the same pages, named the same, in `/dev/shm` (`shm_unix.rs`), where Linux telemetry
 //! tools and the Proton bridges look for them.
+//! macOS (Task P3e): the same POSIX names (`shm_open("/acpmf_physics")`, no file to see), for
+//! native tools; removed at the drive's end (`shm_unix.rs`).
 
 #[cfg(not(windows))]
 #[path = "shm_unix.rs"]

@@ -257,17 +257,17 @@ impl XInput {
 }
 
 /// Linux: SDL3's gamepads.
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(sdl_native)]
 pub use super::xinput_sdl::XInput;
 
 /// Elsewhere off Windows no pad: never one connected.
-#[cfg(not(any(windows, all(target_os = "linux", feature = "wgpu"))))]
+#[cfg(not(any(windows, sdl_native)))]
 #[derive(Default)]
 pub struct XInput {
     pub index: Option<u32>,
 }
 
-#[cfg(not(any(windows, all(target_os = "linux", feature = "wgpu"))))]
+#[cfg(not(any(windows, sdl_native)))]
 impl XInput {
     pub fn new() -> XInput {
         XInput::default()

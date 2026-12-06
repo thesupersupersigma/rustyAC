@@ -978,7 +978,7 @@ fn sinks(options: &Options, setup: &SimSetup, feed: &Option<Arc<Mutex<Feed>>>, r
             Ok(memory) => {
                 println!(
                     "shared memory: publishing {}acpmf_physics, acpmf_graphics, acpmf_static{}",
-                    if cfg!(windows) { "Local\\" } else { "/dev/shm/" },
+                    if cfg!(windows) { "Local\\" } else if cfg!(target_os = "macos") { "/" } else { "/dev/shm/" },
                     if memory.reused() { " (the pages were still held open by a reader of an earlier session)" } else { "" }
                 );
                 sinks.push(Box::new(ShmSink::new(memory)));
@@ -1532,6 +1532,9 @@ fn run_window(options: &Options) -> Result<(), String> {
     // SAFETY: a plain request to the power manager, taken back at the end of this function.
     #[cfg(windows)]
     unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED) };
+    // macOS: no App Nap while the drive runs (it would stretch the physics thread's waits)
+    #[cfg(target_os = "macos")]
+    let _no_nap = rustyac_game::app_nap::Activity::begin("rustyAC: driving");
     // a Ctrl key that is itself a driving key (AC's files put gear-down on Left Ctrl) does not
     // make a Ctrl+letter command: the other Ctrl key does, and Alt (`[RUSTYAC] COMMAND_MODIFIER`)
     let keyboard = KeyboardCarControl::from_ini(&bindings.ini);

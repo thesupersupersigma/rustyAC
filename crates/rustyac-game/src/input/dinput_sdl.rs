@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `dinput.rs` on Linux: the game controllers SDL3 lists (wheels, pedals, other pads), in the
+//! `dinput.rs` on Linux and macOS (Task P3e): the game controllers SDL3 lists (wheels, pedals, other pads), in the
 //! shape Windows' DirectInput gives them to AC's wheel class ([`super::wheel`]), and one
 //! constant force and a damper through SDL's haptic API for force feedback.
 //!
@@ -20,6 +20,8 @@
 //!   `DICONDITION` the same way (`SDL_HAPTIC_DAMPER`, the kernel's `FF_DAMPER`).
 //!
 //! As on Windows: an Xbox-layout pad is listed but read through [`super::pad`]'s `XInput`.
+//! macOS has no evdev: a device's axes are SDL's numbers (IOKit's order) and it has no rev lights
+//! here (docs/platform_differences.md, the G29 on macOS).
 //! Not as on Windows: no exclusive access (evdev has none for force feedback), and a device
 //! unplugged and plugged in again is not found until the next start.
 
@@ -279,13 +281,14 @@ impl DirectInput {
                     let joystick = SDL_OpenJoystick(id);
                     if !joystick.is_null() {
                         let path = SDL_GetJoystickPath(joystick);
-                        entry.slots = match (!path.is_null()).then(|| evdev_axes(CStr::from_ptr(path))).flatten() {
+                        entry.slots = match (cfg!(target_os = "linux") && !path.is_null()).then(|| evdev_axes(CStr::from_ptr(path))).flatten() {
                             Some(axes) => axes,
-                            // not an evdev node (SDL's own drivers): SDL's numbers, a 16-bit range
+                            // not an evdev node (SDL's own drivers; macOS's IOKit, Task P3e): SDL's
+                            // numbers, a 16-bit range
                             None => (0..SDL_GetNumJoystickAxes(joystick).max(0) as usize).map(|k| (k < 8).then_some((k, -32768, 32767))).collect(),
                         };
                         entry.has_ff = SDL_IsJoystickHaptic(joystick);
-                        if !path.is_null() {
+                        if cfg!(target_os = "linux") && !path.is_null() {
                             entry.rpm_leds = rpm_leds(std::path::Path::new("/sys/class/input"), &CStr::from_ptr(path).to_string_lossy());
                         }
                         entry.joystick = joystick;
@@ -451,7 +454,7 @@ impl DirectInput {
                 let error = sdl3::get_error();
                 // SDL opens the evdev node read-write; its message does not say so
                 let path = SDL_GetJoystickPath(entry.joystick);
-                if !path.is_null() && sdl3::libc::access(path, sdl3::libc::W_OK) != 0 {
+                if cfg!(target_os = "linux") && !path.is_null() && sdl3::libc::access(path, sdl3::libc::W_OK) != 0 {
                     let path = CStr::from_ptr(path).to_string_lossy();
                     return Err(format!("{path} can be read but not written, and force feedback is written to it (a udev rule giving your user access to the wheel, or the input group, allows it)"));
                 }

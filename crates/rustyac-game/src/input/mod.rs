@@ -27,7 +27,7 @@ pub mod bindings;
 #[cfg(windows)]
 pub mod dinput;
 // Linux: SDL3's joysticks and haptics behind the same calls
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(sdl_native)]
 #[path = "dinput_sdl.rs"]
 pub mod dinput;
 pub mod fanatec;
@@ -35,16 +35,16 @@ pub mod ini;
 pub mod keyboard;
 // the devices themselves (`GetAsyncKeyState`, XInput, DirectInput) and the source that reads
 // them every step: Windows only
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 mod live;
 pub mod pad;
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 pub mod wheel;
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(sdl_native)]
 mod xinput_sdl;
 
 pub use crate::sim::CarProbe;
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 pub use live::*;
 
 /// The buttons of AC's `CarControls` that the physics car itself does not read: the game's

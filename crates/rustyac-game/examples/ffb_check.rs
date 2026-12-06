@@ -19,7 +19,7 @@
 //!   the damper's gain read as 1 whatever the keys say; `--fault leds`: the lights' counter one
 //!   call ahead. Each must be caught.
 
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 fn main() {
     use rustyac_game::input::dinput::{magnitude, DiState};
     use rustyac_game::input::ini::ControlsIni;
@@ -145,7 +145,7 @@ fn main() {
     println!("  Linux (hid-lg4ff RPM1..5) at those escapes: {}", (0..6).map(|n| format!("{n} lit {}", linux[n])).collect::<Vec<_>>().join(", "));
 }
 
-#[cfg(not(any(windows, all(target_os = "linux", feature = "wgpu"))))]
+#[cfg(not(any(windows, sdl_native)))]
 fn main() {
     println!("ffb_check: no wheel class in this build");
 }

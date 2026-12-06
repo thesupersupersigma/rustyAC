@@ -28,8 +28,15 @@ use libloading::Library;
 use super::raw::{Extra, Fns, Handle, Out, OutHandle, Quiet, Sized, Str};
 use super::types::*;
 
+#[cfg(not(target_os = "macos"))]
 const CORE: &str = "libfmod.so.14";
+#[cfg(not(target_os = "macos"))]
 const STUDIO: &str = "libfmodstudio.so.14";
+// macOS (Task P3e): Firelight's universal dylibs, whose install names are `@rpath/...`
+#[cfg(target_os = "macos")]
+const CORE: &str = "libfmod.dylib";
+#[cfg(target_os = "macos")]
+const STUDIO: &str = "libfmodstudio.dylib";
 /// FMOD_VERSION of the 2.03.15 headers this table was written from.
 const HEADER_VERSION: u32 = 0x0002_0315;
 
@@ -97,10 +104,13 @@ fn n() -> &'static Native {
     NATIVE.get().expect("FMOD is loaded")
 }
 
-/// One library: next to the program first (the release zips), then wherever the system's
-/// loader finds it (`LD_LIBRARY_PATH`).
+/// One library: on macOS in the app's `Contents/Frameworks` first (the program is in
+/// `Contents/MacOS`), then next to the program (the release zips), then wherever the system's
+/// loader finds it (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`).
 fn open(name: &str) -> Result<Library, String> {
-    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join(name))).filter(|p| p.is_file());
+    let dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    let frameworks = dir.as_ref().filter(|_| cfg!(target_os = "macos")).map(|dir| dir.join("../Frameworks").join(name));
+    let beside = frameworks.into_iter().chain(dir.map(|dir| dir.join(name))).find(|p| p.is_file());
     // SAFETY: Firelight's library; loading it runs only its own initialisers.
     unsafe {
         match beside {

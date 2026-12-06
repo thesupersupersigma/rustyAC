@@ -99,6 +99,15 @@ rustyac-render = { path = "../rustyac-render", optional = true }
 sdl3 = { version = "0.22", features = ["build-from-source-static", "raw-window-handle"], optional = true }
 wgpu = { version = "=30.0.1", default-features = false, features = ["gles", "vulkan", "wgsl"], optional = true }
 
+# macOS (Task P3e): the same SDL3 window, built from source and linked statically (CMake and
+# Xcode's frameworks), and wgpu on Metal
+[target.'cfg(target_os = "macos")'.dependencies]
+sdl3 = { version = "0.22", features = ["build-from-source-static", "raw-window-handle"], optional = true }
+wgpu = { version = "=30.0.1", default-features = false, features = ["metal", "wgsl"], optional = true }
+# no App Nap while driving (NSProcessInfo's activity, src/app_nap.rs)
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
+
 # The page's Full mode: AC's renderer on kgl's wgpu backend (WebGPU is turned on by rustyac-web,
 # which gives kgl the page's device).
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
