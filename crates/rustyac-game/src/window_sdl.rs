@@ -68,14 +68,29 @@ fn points(px: i32) -> f32 {
     px as f32 / f32::from_bits(DENSITY.load(Ordering::Relaxed))
 }
 
-/// macOS: the window's density now (it changes when the window goes to another screen).
+/// macOS: the window's density now (it changes when the window goes to another screen). A
+/// window (not full screen) keeps its size in pixels, AC's `video.ini` size, which AC's GUI and
+/// the mouse are laid out in: going from a 1x screen to a Retina one it becomes half as many
+/// points, as when it opens there. (Kept in points, its picture would double while AC's GUI keeps
+/// its size: the GUI and the mouse would disagree, the app bar flickers.)
 fn keep_density(_window: &sdl3::video::Window) {
     #[cfg(target_os = "macos")]
     {
         let density = _window.pixel_density().max(1.0);
-        if DENSITY.swap(density.to_bits(), Ordering::Relaxed) != density.to_bits() {
-            let (w, h) = _window.size_in_pixels();
-            println!("window: {density} pixels a point now ({w} x {h} pixels)");
+        let old = f32::from_bits(DENSITY.swap(density.to_bits(), Ordering::Relaxed));
+        if old != density {
+            let (w, h) = _window.size();
+            let fullscreen = _window.fullscreen_state() != sdl3::video::FullscreenType::Off;
+            if fullscreen {
+                println!("window: {density} pixels a point now ({} x {} pixels)", (w as f32 * density) as u32, (h as f32 * density) as u32);
+            } else {
+                // the pixels it had: its points at the old density
+                let (pw, ph) = ((w as f32 * old).round(), (h as f32 * old).round());
+                let (nw, nh) = ((pw / density).round() as i32, (ph / density).round() as i32);
+                // SAFETY: the window is SDL's, alive, on its own thread
+                unsafe { sdl3::sys::video::SDL_SetWindowSize(_window.raw(), nw, nh) };
+                println!("window: {density} pixels a point now; the window keeps {pw} x {ph} pixels ({nw} x {nh} points)");
+            }
         }
     }
 }
