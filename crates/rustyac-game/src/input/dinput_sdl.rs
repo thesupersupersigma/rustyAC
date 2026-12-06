@@ -534,6 +534,9 @@ impl DirectInput {
             return Ok(());
         }
         if entry.rpm_leds.is_empty() {
+            #[cfg(target_os = "macos")]
+            return Err(format!("{} has no rev lights macOS can drive (Logitech's escape and Linux's hid-lg4ff lights have no twin there)", entry.name));
+            #[cfg(not(target_os = "macos"))]
             return Err(format!("{} has no rev lights Linux can drive (hid-lg4ff makes them for a G27 / G29)", entry.name));
         }
         let mask = lg4ff_leds(rpm, first, red_line);

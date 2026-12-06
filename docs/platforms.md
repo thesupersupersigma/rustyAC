@@ -55,6 +55,9 @@ and the plan: [platform_differences.md](platform_differences.md).
 - **F3 (branch `web`), section 22:** the rev lights. Logitech done (22.1: the escape on Windows, `hid-lg4ff`'s
   lights on Linux; one call in 52, not every 51st). Fanatec's `FanatecUpdater` ported and proven against the game on a
   stand-in SDK (22.2). **Resume at 22.3:** the SDK's own side, then Linux, then the game making the updater.
+- **P3e (branch `macos`), section 23:** macOS on Super's Intel MacBook Pro. Part 0 (23.1: AC's folder on the
+  Windows partition is WOF-compressed, unreadable here; the tester's pack instead) and Part 1 (23.2: the game on
+  Metal with sound, Retina, shared memory, no App Nap, CrossOver / Whisky bottles) done. **Resume at 23.3.**
 
 ## 1. Plain-English summary
 
@@ -2479,3 +2482,100 @@ sessions for (a) and (b), 0.5 for (c) and (d).**
 - **(d) The game:** make the updater at the session's start for the player's car (`IsConnected` decides whether it
   stays), `update(frame dt)` every frame from `CarPhysicsState` (`engine_rpm`, `gear`, `speed`, `limiter_rpm`) and the
   car's `max_gear`, the destructor at the end; the first use of each unproven piece writes its one log line.
+
+## 23. Task P3e: macOS (M1 and X1), on Super's Intel MacBook Pro
+
+### 23.1 Where it runs (Part 0)
+
+Super's MacBook Pro 16" 2019 under macOS (the Windows PC's own machine, Boot Camp): i9-9980HK, 32 GB, an AMD
+Radeon Pro 5500M (4 GB) and an Intel UHD 630, both **Metal 3**; the built-in Retina screen (3072 x 1920, shown as
+1792 x 1120 points, 2 pixels a point) and an external 1920 x 1080 one at 120 Hz (the main screen, 1 pixel a point).
+**macOS 26.6.2** (25G83), the Command Line Tools (`/Library/Developer/CommandLineTools`, no Xcode.app: enough for
+SDL3's CMake build and the frameworks), rustc 1.97.0, CMake 4.5.1. The clone is `~/Desktop/project4/rustyAC`
+(branch `macos`), scratch `re/scratch/taskP3e/`. FMOD Engine 2.03.15 for macOS: `ignored/fmod/fmodstudioapi20315mac/`
+(universal `libfmod.dylib`, `libfmodstudio.dylib`, macOS 10.13 and up).
+
+**AC's folder on the Windows partition cannot be read here.** The partition mounts read only (macOS 26's own NTFS
+driver), but Windows has compressed the install (CompactOS / WOF: **16,281 of its 41,353 files**, 17.8 GB as
+stored, every large `.kn5` among them). macOS shows such a file at its full size with only zeros in it, the data
+sitting in a `WofCompressedData` stream it cannot unpack (`ls -l@`). The kept recordings (`re/gold`) and
+`Documents\Assetto Corsa` are not compressed. Part 1 therefore drives from P3c's tester's pack
+(`re/scratch/taskP3/tp/rustyAC-test-pack.zip` on the Windows partition: Kunos' `bmw_m3_e30` at `ks_laguna_seca`),
+read in place as the launcher names a chosen zip (`RUSTYAC_GAME_FILES`). **Super's answer:** the install is
+uncompressed on Windows (`compact /u /s /a /i /q` in AC's folder, about 15 GB more on C:) before Part 3.
+
+### 23.2 Part 1: the game on Intel macOS (built, committed)
+
+- **One condition for the native SDL build:** `rustyac-game`'s `build.rs` sets `sdl_native` for Linux or macOS
+  with the `wgpu` feature; the 40 `all(target_os = "linux", feature = "wgpu")` sites became it (the window, the
+  loop, the timer, the devices, the physics thread, the shared memory, the renderer's surface). Kept Linux only:
+  `linux_input_check` (uinput), the evdev axis codes, lg4ff's sysfs rev lights and the write-access hint, the
+  HIDAPI-lg4ff hint, `/dev/shm`, Proton's and Flatpak's Steam folders. `[CONTROLLERS]` is kept on both. Not `unix`
+  (it takes in the BSDs and WASI). Linux's lines are unchanged.
+- **SDL3 3.4.20 built from source and linked statically** on macOS too (Cocoa); **wgpu 30 on Metal**
+  (`Backends::METAL`, also for kgl's own device off screen). `adapter_info` (a new `rustyac-render` example) lists
+  both GPUs with every feature kgl asks for: BC textures, filterable and blendable 32-bit floats, line polygons
+  (`re/scratch/taskP3e/adapter_info.txt`: 96 sampled textures and 16 samplers a stage, 8 bind groups, 16384 2D). The
+  surface is `Bgra8Unorm`, opaque.
+- **Retina:** the window asks for the screen's pixels (`high_pixel_density`); SDL's points become pixels
+  (`DENSITY`) for the window's place and size, the mouse and the cursor warps; `video.ini`'s size is pixels, so on
+  a Retina screen the window is half as many points. Moved to a screen of another density, a window keeps AC's
+  pixel size (else its picture doubled while AC's GUI kept its size: the mouse and the GUI disagreed and the app bar
+  flickered, found by Super). Full screen uses the screen's own pixels.
+- **FMOD 2.03:** `libfmod.dylib` / `libfmodstudio.dylib` from the app's `Contents/Frameworks`, else beside the
+  program, else the loader's paths. Firelight's dylibs are Developer ID signed but **not notarised**, and the .dmg
+  left Safari's quarantine on them: the first `dlopen` waited on macOS's "not opened" prompt (the first release
+  drive "hung" there), and each library must be allowed once (Privacy & Security). The proofs use unquarantined
+  copies in `target/`; the app (Part 4) must cover them with its own signature.
+- **Shared memory:** `shm_open("/acpmf_physics")` etc. with the same layouts; names under 31 characters; the size
+  set once; the names removed at the drive's end (`shm_unlink`); the other-writer check through
+  `proc_listallpids` / `proc_name` (no `/proc`).
+- **No App Nap while driving:** an `NSProcessInfo` activity (user-initiated, latency-critical) for the window's
+  life, through `objc2` (`app_nap.rs`); the timer is Linux's sleep-then-spin.
+- **Finding AC:** `AC_ROOT`, the remembered choice, then a Windows Steam in a CrossOver or Whisky bottle, then the
+  chooser. The bottles' places come from the projects' own docs (read 2026-12-06): CodeWeavers' "Advanced CrossOver
+  Mac Configuration" (`~/Library/Application Support/CrossOver/Bottles`, published bottles in `/Library/Application
+  Support/CrossOver/Bottles`), Whisky's "What's Where?" (`~/Library/Containers/com.isaacmarovitz.Whisky/Bottles`).
+  A bottle's `libraryfolders.vdf` holds Windows paths: read through the bottle's `dosdevices/<letter>:` links
+  (`install::wine_path`). Documents: the bottle's `drive_c/users/*/Documents/Assetto Corsa` when there, else
+  `~/Documents/Assetto Corsa`. Letter case: `vfs::on_disk` as on Linux.
+- **A hidden window's frames:** with the window behind others Metal answers "occluded" and the frame is skipped;
+  kgl's end-of-frame submit was skipped with it, so every frame's passes piled into one encoder, and the first frame
+  shown again committed more than **4096 Metal command buffers** at once, which wgpu counts as a lost device (a black
+  window, then "the window gave no picture to draw into"). Found by Super (steps 2 and 4), reproduced by script
+  (`front.sh`: the window brought to the front), fixed on macOS: a skipped frame still submits. wgpu's own warnings
+  now reach the log on macOS, and a refused frame is said and retried. **Linux may pile up the same way** when its
+  surface says occluded or timeout (a hidden Wayland window): Vulkan has no such limit, so it would only grow memory;
+  the Windows follow-up checks it.
+- **Wheels:** Super has no wheel. SDL's joystick and haptic path builds on macOS (SDL's numbers for the axes, no
+  evdev codes); the first controller other than an Xbox pad writes `unproven: wheels on macOS ...`. Needs a tester
+  with a wheel (Part 5).
+
+| Check (logs in `re/scratch/taskP3e/run/<name>/out.txt`) | Result |
+|---|---|
+| Off-screen frame, `--autodrive --at 15 --screenshot` (`first`) | AC's renderer on Metal, 1107 draws, 2.47 M triangles (`run/first_shot.png`) |
+| Window drive, release, `--autodrive --no-focus`, 40 s (`rel3`) | physics 16,318 steps at **333.33 Hz**; **FMOD 2.03**: 2 output devices, the car's bank, 7 ambience emitters; 32.3 FPS at 1280 x 720 (waiting for the display); exit 0 |
+| The pages read by a native reader (`tools/shm_reader.py`, Python's `shm_open`) during `rel3` | all three: `smVersion` 1.7, `bmw_m3_e30` / `ks_laguna_seca`, status live, packets at 333 a second; at the end `AC_OFF` in the reader's mapping and the names gone |
+| `cargo test -p rustyac-game --features wgpu --lib shm window`, `-p rustyac-content install` | pass (the macOS page test, the writers by name, `wine_path`) |
+| `ffb_check` on F2's three tapes (no device: the chain's arithmetic) | **3 x 68,001 calls IDENTICAL**; `--fault` DIFFERENT |
+| Super by hand, step 1 (Odyssey, 1280 x 720): keyboard drive, pause, Esc menu, Resume, a replay, Exit | all as expected; 43 FPS; exit 0; no permission prompt |
+| Step 3: full screen (SDL's desktop full screen, its own Space) | right; 1920 x 1080 at 44.5 FPS; an **Xbox pad** drove it (`driver: Xbox pad`); exit 0 |
+| Steps 2 and 4 (Retina, Cmd vs Ctrl), first try | the 4096-command-buffer loss above; fixed, then the Retina flicker; fixed (`retina4`: 1280 x 720 pixels as 640 x 360 points on the Retina screen) |
+| Physics timing, the same autodrive, no App Nap: **battery** (`hand_5`, 60 s) / **mains** (`rel3`, 40 s) | steps start 0.127 / 0.188 ms after due on average, at most 1.87 / 7.02 ms; over 1 ms late: 1 / 10 steps; over 3 ms: 0 / 7 |
+| clippy `-D warnings --all-targets` (macOS): `rustyac-game` with and without `wgpu`, `rustyac-content`, `rustyac-audio`; `rustyac-render --features backend-wgpu` lib and `adapter_info` | clean (`rustyac-render --all-targets` stops at its Windows-only test and example, as on Linux) |
+
+### 23.3 Resume here (P3e)
+
+- **Session 1 (Parts 0 and 1):** Part 0 done (23.1). Part 1 built and committed (23.2); left: Super's Retina
+  clicks and step 4 (Cmd vs Ctrl) on the fixed build (`re/scratch/taskP3e/retina.sh`, `cmd.sh`), then
+  `platform_differences.md`'s macOS rows for what they show.
+- **Next, session 2: Parts 2 and 3** (the launcher on WKWebView; the tests and three replays against the Windows
+  dumps). Part 3 needs AC's folder uncompressed on Windows first (23.1).
+- Tools (`re/scratch/taskP3e/`): `run.sh` (a run with its own cfg and Documents, the pack by
+  `RUSTYAC_GAME_FILES`; `BIN=`, `ALARM=`, `SHM=`), `front.sh` (a window brought to the front by script),
+  `hand.sh` / `retina.sh` / `cmd.sh` (Super's hand steps), `tools/shm_reader.py`. FMOD for the proofs: unquarantined
+  copies in `target/{debug,release}/`.
+- **For the Windows follow-up** (`re/scratch/taskP3e/windows_followup.md`): Linux build and tests in WSL (the shared
+  cfg), clippy on Windows, `run_all.sh --quick`; `THIRD_PARTY_NOTICES.txt` again with cargo-about (two new crates:
+  `objc2-core-graphics`, `objc2-io-surface`); whether Linux piles up a hidden window's frames (23.2); the wheel tape
+  for `wheel_check` (made fresh by `car_oracle wheel-micro`).
