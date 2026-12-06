@@ -150,6 +150,10 @@ impl Window {
         if no_focus {
             sdl3::hint::set("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
         }
+        // macOS (Task P3e): Option is Alt, as AC's Alt shortcuts need (Option+I is a dead key on
+        // the US layout: with text input on, macOS kept the I for composing and SDL gave no key)
+        #[cfg(target_os = "macos")]
+        sdl3::hint::set("SDL_MAC_OPTION_AS_ALT", "both");
         let sdl = sdl3::init().map_err(|e| format!("SDL: {e}"))?;
         let video = sdl.video().map_err(|e| format!("SDL video: {e}"))?;
         let mut builder = video.window(title, width, height);

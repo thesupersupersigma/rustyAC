@@ -2547,6 +2547,13 @@ uncompressed on Windows (`compact /u /s /a /i /q` in AC's folder, about 15 GB mo
   now reach the log on macOS, and a refused frame is said and retried. **Linux may pile up the same way** when its
   surface says occluded or timeout (a hidden Wayland window): Vulkan has no such limit, so it would only grow memory;
   the Windows follow-up checks it.
+- **Keyboard: Cmd is not Ctrl.** Keys by SDL's scancodes as on Linux; AC's Ctrl commands are Alt (Option) or the
+  right Ctrl (the left one is AC's gear-down; MacBooks have no right Ctrl); Cmd is Windows' Win key (`0x5b`) and does
+  nothing. **Option+letter gave no key at all** (Super's step 4: Option+I, the ideal line, did nothing): on the US
+  layout Option+I is a dead key and, with text input on, macOS kept it for composing; SDL's `SDL_MAC_OPTION_AS_ALT`
+  = both makes Option Alt (a key trace: Option+I now reaches the game, `IDEAL LINE: ON` / `OFF`; Cmd+I arrives as
+  Win+I and does nothing). Cmd+Q quits as the close button does. No permission prompt appeared (keyboard, mouse, an
+  Xbox pad).
 - **Wheels:** Super has no wheel. SDL's joystick and haptic path builds on macOS (SDL's numbers for the axes, no
   evdev codes); the first controller other than an Xbox pad writes `unproven: wheels on macOS ...`. Needs a tester
   with a wheel (Part 5).
@@ -2561,14 +2568,15 @@ uncompressed on Windows (`compact /u /s /a /i /q` in AC's folder, about 15 GB mo
 | Super by hand, step 1 (Odyssey, 1280 x 720): keyboard drive, pause, Esc menu, Resume, a replay, Exit | all as expected; 43 FPS; exit 0; no permission prompt |
 | Step 3: full screen (SDL's desktop full screen, its own Space) | right; 1920 x 1080 at 44.5 FPS; an **Xbox pad** drove it (`driver: Xbox pad`); exit 0 |
 | Steps 2 and 4 (Retina, Cmd vs Ctrl), first try | the 4096-command-buffer loss above; fixed, then the Retina flicker; fixed (`retina4`: 1280 x 720 pixels as 640 x 360 points on the Retina screen) |
+| Step 4 again on the fixed build (`hand_4b`): Retina and back twice, Cmd+I, left Control+I, Cmd+Q | no flicker, the window kept 1280 x 720 pixels each way; Cmd+I nothing, Control+I gear down only, Cmd+Q quit, exit 0; Option+I nothing: fixed after (above) |
 | Physics timing, the same autodrive, no App Nap: **battery** (`hand_5`, 60 s) / **mains** (`rel3`, 40 s) | steps start 0.127 / 0.188 ms after due on average, at most 1.87 / 7.02 ms; over 1 ms late: 1 / 10 steps; over 3 ms: 0 / 7 |
 | clippy `-D warnings --all-targets` (macOS): `rustyac-game` with and without `wgpu`, `rustyac-content`, `rustyac-audio`; `rustyac-render --features backend-wgpu` lib and `adapter_info` | clean (`rustyac-render --all-targets` stops at its Windows-only test and example, as on Linux) |
 
 ### 23.3 Resume here (P3e)
 
-- **Session 1 (Parts 0 and 1):** Part 0 done (23.1). Part 1 built and committed (23.2); left: Super's Retina
-  clicks and step 4 (Cmd vs Ctrl) on the fixed build (`re/scratch/taskP3e/retina.sh`, `cmd.sh`), then
-  `platform_differences.md`'s macOS rows for what they show.
+- **Session 1 (Parts 0 and 1): done**, Part 0 (23.1) and Part 1 (23.2) committed. Open from it: Option+I by hand
+  on the fixed build (proved by script), whether clicks land on the buttons on the Retina screen (Super saw no
+  flicker; `retina.sh`).
 - **Next, session 2: Parts 2 and 3** (the launcher on WKWebView; the tests and three replays against the Windows
   dumps). Part 3 needs AC's folder uncompressed on Windows first (23.1).
 - Tools (`re/scratch/taskP3e/`): `run.sh` (a run with its own cfg and Documents, the pack by
