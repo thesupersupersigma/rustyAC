@@ -117,7 +117,9 @@ unsafe fn geom(st: &mut State, dll: usize, g: usize, body_index: &dyn Fn(usize) 
     };
     *st.stale.entry((class, read::<u32>(g + 0xc) & 7)).or_default() += 1;
     let (mut side, body) = crate::joints::side(g);
-    side.body = if body != 0 { Some(body_index(body).ok_or(Unhandled("a body not in the world"))?) } else { None };
+    // a kept geom's side holds no category, as the port's: the joint maker's call fills it from the geom
+    side.category = 0;
+    side.body =if body != 0 { Some(body_index(body).ok_or(Unhandled("a body not in the world"))?) } else { None };
     let posr = read::<usize>(g + 0x28);
     let offset = read::<usize>(g + 0x30);
     let (pos, r) = if posr != 0 { (read(posr), read(posr + 0x20)) } else { ([0.0; 3], [0.0; 12]) };

@@ -2540,6 +2540,14 @@ callback's mass scale is checked with the port's `soft_d2` on the callback's two
   `world_matrix[3]` -0.98704976 / -0.98704994).
 - Unit test `csp_collide::tests::mesh_on_track`.
 
+**`run_all.sh --quick`** (1h23m): every area identical but csp, 75 cases, 70 identical, 5 different, 3 expected.
+`refused off` / `refused csp` are Resume 16's install change (`vrc_rhp_showroom_model`). The three `core` cases
+(f2004 1 and 2, RSS 3 1) differed in the loader's and the world's geom text: the oracle's `joints::side` gave every
+kept geom the new category and a d read from the track data's +40 (Resume 16's read: `csp.sh` runs the oracle binary
+as built and never rebuilds it, so this was the first run on it). Now a kept geom holds no category, as the port's,
+and d is read only on a geom with a body (0 elsewhere, as the port keeps it). The three cases rerun: IDENTICAL. The
+tc_thermal checks above rerun on that binary: unchanged. `extension/internal/patch.lua` and `user.lua` were there.
+
 **Still not in the port's step:** the hook (Resume 16) that sets the mesh's collide bits and d is not wired, so the
 port's own drive makes no car-mesh-on-track pair yet. The port's `Switches` stay at their defaults (all off), as
 before. Wiring sets `sooner`/`smooth` from CSP's config together with the hook (with the glue).

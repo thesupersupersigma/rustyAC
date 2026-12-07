@@ -109,7 +109,8 @@ pub(crate) unsafe fn side(geom: usize) -> (Side, usize) {
     };
     let class = read::<i32>(geom + 8);
     // a car mesh collider's object +40 (d); the joint maker reads it only on the side with the body
-    let d = if class == 8 && data != 0 && data & 1 == 0 { read::<f32>(data + 40) } else { 1.0 };
+    // (a track geom's data has something else there: 0 there and on boxes, as the port keeps it)
+    let d = if class == 8 && body != 0 && data != 0 && data & 1 == 0 { read::<f32>(data + 40) } else { 0.0 };
     let tag = (class == 8 && data & 1 != 0).then(|| {
         let t = data & !1;
         [read(t + 48), read(t + 52), read(t + 56)]
