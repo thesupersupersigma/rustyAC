@@ -2181,7 +2181,7 @@ cause (CSP's record tyre step, not the spawn) and added the `row tc_thermal lap`
 (rule 32, below). Next: port the rest of the record tyre step +0x6a0570 (the block between the cast and
 addGroundContact, the airborne branch), then row 8 (+0x6a84a0 with SCTM::solve +0x68fd60, the layered thermal
 +0x8eed90), then wire rows 1-8 into the game's step behind `--csp-core` for the BDC S14 and tc_thermal rows.
-Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts. Resume 16 ran the quick run owed, ported and proved CSP's collider-status hook +0x58dc00 and its slots (`csp::collider`, `Core::set_mesh_soft`), not wired (its inputs come from the glue and the record step), and surveyed the joint maker's car-mesh-on-track path: see "C5l Resume 16" below. Resume 17 ported that joints path (`csp_collide`: the tagged surface, `SMOOTH_COLLISIONS`'s smoothing with the world's state, the soft branch, the callback's d²), 0 differ in process on every tc_thermal contact and every forced branch; the tc_thermal callback pin is gone: see "C5l Resume 17" below. Next: the glue with the hook's wiring (2-3), the wiring and rows (1), row 8 (2-3). Sessions left: about 4-7.
+Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts. Resume 16 ran the quick run owed, ported and proved CSP's collider-status hook +0x58dc00 and its slots (`csp::collider`, `Core::set_mesh_soft`), not wired (its inputs come from the glue and the record step), and surveyed the joint maker's car-mesh-on-track path: see "C5l Resume 16" below. Resume 17 ported that joints path (`csp_collide`: the tagged surface, `SMOOTH_COLLISIONS`'s smoothing with the world's state, the soft branch, the callback's d²), 0 differ in process on every tc_thermal contact and every forced branch; the tc_thermal callback pin is gone: see "C5l Resume 17" below. Resume 18 answered the two proof questions (csp.sh does rebuild its oracle; category and d are still compared on every geom CSP has them on), closed the oracle's smoothing-pair shortcut (every car-mesh/track pair, `CSP_ORACLE_SMOOTH`) and found and ported the trimesh collider's body hint (`csp_ttl::Hint`, +0x16bce00 / +0x16bca70; on this install it is on for every car mesh against the track): see "C5l Resume 18" below. **Next: the record tyre step's glue (+0x6a0570 between the cast and addGroundContact, +0x6a4468 the four height bytes) proven every step on BDC S14, VRC alpha 2026 and tc_thermal, then the collider hook wired with it (and `body_hint` / `sooner` / `smooth` from CSP's config).** Then the wiring and rows (1), row 8 (2-3). Sessions left: about 4-7.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2615,3 +2615,9 @@ below 0) and how many turned it (the unit test and the compare cover both outcom
 
 **The port's own drive:** `Core`'s `Collision::body_hint` stays false (the default), like its `Switches`. The wiring
 sets it from CSP's config at the core's creation, with `sooner` / `smooth`. On this install it would be true.
+
+**`run_all.sh --quick` (owed: crates changed), cut short.** Claude Code stopped it after about 25 min because the PC ran
+critically low on memory: 4.4 GB free, with the WSL VM of the browser worktree's Linux task at 11.1 GB. Finished
+before then, all identical: physics 9/9, dumps 6/6, render 18/18, shaders 4/4, net 20/20. Not run: csp, fresh,
+sound, gui, python, replays, browser, ai_page, launcher. **Owed at the start of the next session**, with the csp
+area above all (`csp_collision` and `csp_ttl` changed). The run's stale proof lock was removed.
