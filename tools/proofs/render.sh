@@ -68,5 +68,30 @@ for t in "$ac"/content/tracks/*/; do
     done
 done
 
+# Task B1 (issue #4, a black world under the HUD): Time Attack as a player starts it, the launcher's
+# window (off screen) clicked through Drive > Time Attack > Abarth 500 > Monza > Start from an empty
+# player folder, the game drawing one frame on the graphics card (the click script is hotlap's);
+# then the same session with video.ini naming a post-processing filter that is not there (what
+# blacked the world). Each picture must show a world (black_check.py). Not compared with the game.
+if keep "drawn timeattack"; then
+    build rustyac cargo build --release --locked --quiet -p rustyac-game --bin rustyac
+    build rustyac-launcher cargo build --release --locked --quiet -p rustyac-launcher
+    d=$out/drawn; rm -rf "$d"; mkdir -p "$d/docs" "$d/cfg" "$d/out"  # (out: the script's shot)
+    sed '/^until 120000 !/,$d; s/hotlap/timeattack/g; s/magione/monza/g' tools/proofs/launcher/hotlap.txt > "$d/script.txt"
+    w=$(cygpath -m "$d")
+    set --
+    for a in --no-steam --no-audio --cfg-dir "$w/cfg" --screenshot "$w/launcher.png"; do set -- "$@" --game-arg "$a"; done
+    (cd "$d" && "$repo/target/release/rustyac-launcher.exe" --docs "$w/docs" --player-cfg none --player-name "You, the player" "$@" \
+        --script "$w/script.txt" --log run.log --offscreen 1600x900) > "$d/launcher.txt" 2>&1 < /dev/null
+    sed -i 's/^FILTER=.*/FILTER=b1_no_such_filter/' "$d/docs/cfg/video.ini"
+    target/release/rustyac.exe --no-steam --no-audio --documents "$w/docs" --cfg-dir "$w/cfg" --out-dir "$w/out" --car abarth500 --track monza --screenshot "$w/no_filter.png" > "$d/no_filter.txt" 2>&1 < /dev/null
+    for shot in launcher no_filter; do
+        r=$(python tools/proofs/black_check.py "$d/$shot.png" 2>&1 | tr -d '\r' | tail -n 1)
+        [ $shot = no_filter ] && { grep -q 'No post-processing filter "b1_no_such_filter"' "$d/no_filter.txt" || r="bad: the log does not say the filter is missing"; }
+        [ $shot = launcher ] && { grep -q 'TYPE=5' "$d/docs/cfg/race.ini" 2>/dev/null || r="bad: the launcher wrote no Time Attack session"; }
+        case "$r" in ok*) verdict "drawn timeattack $shot" IDENTICAL "a world is drawn ($r)" ;; *) verdict "drawn timeattack $shot" DIFFERENT "$r" ;; esac
+    done
+fi
+
 rm -rf "$root"
 summary

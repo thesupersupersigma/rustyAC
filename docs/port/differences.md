@@ -52,6 +52,10 @@ does something else on purpose, each with its reason and the report that has the
 
 ## Launcher and page
 
+- **The game's log**: the launcher keeps what the game prints in `logs\rustyac_log.txt` of the
+  player folder (the game's own `logs\log.txt` is left alone); the game has no such file. The
+  log starts with the graphics card, its driver and what it can draw into, names every Direct3D
+  call that failed (once each), and warns when the world is drawn black under the HUD.
 - Start writes race.ini and the other cfg files into rustyAC's `cfg\` and reads `out\race_out.json`
   back. On first start the cfg files it lacks are copied from Documents' cfg (only read).
   (launcher.md, web_launcher.md)
@@ -73,6 +77,13 @@ does something else on purpose, each with its reason and the report that has the
 
 ## Crashes and stops the game has that rustyAC avoids
 
+- **A post-processing filter that is not there, or that lacks a key** (video.ini `[POST_PROCESS]
+  FILTER`, issue #4): the game crashes on a filter key that should hold two numbers and holds
+  fewer (`INIReader::getVector2`, as below); rustyAC draws that session without YEBIS and says so
+  once, on screen and in the log. A filter file that is not there draws the default filter, said
+  the same way (unproven: the game was not run on one). A section a filter lacks keeps the
+  default filter's values, as in the game. Before v1.1.8 all three drew a black world under the
+  HUD. (yebis.md)
 - **Triple screens without a full `cfg/triple_screen.ini`** (video.ini `[CAMERA] MODE=TRIPLE`): the
   game crashes on a missing file or a point with fewer than two numbers (`INIReader::getVector2`
   reads a null token); rustyAC stops with a message naming the file (the page's Full mode

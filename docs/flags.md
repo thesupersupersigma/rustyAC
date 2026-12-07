@@ -313,6 +313,8 @@ Assetto Corsa's launcher (its own pages, in a window), with rustyAC behind the D
 | `--choose-files` | | Linux: shows the game-files chooser (the game's folder or zip, extra cars and tracks) even when a choice is remembered. |
 | `--help`, `-h` | | Prints the list of options. |
 
+What the game prints while you drive is kept in `logs\rustyac_log.txt` of the player folder (`--docs`; each start writes it anew). It names the graphics card and its driver, every Direct3D call that failed, and why a session was drawn in the simple view: the file to send with a report. **not AC**
+
 On Linux the launcher (`rustyac-launcher`) first finds the game's files: `AC_ROOT` or `--ac-root`, else the choice
 remembered in `~/.config/rustyAC/game_files.txt`, else Steam's install (Proton's too), offered with a
 **Change…** (a folder or a zip of the game, read in place) and extra cars and tracks to lay over it. A full
@@ -502,6 +504,8 @@ both win over Assetto Corsa's own controls.ini.
 | `RUSTYAC_FW1_GLYPHS` | A file to dump every drawn letter into. **checks** |
 | `RENDER_ORACLE_TEXTURE_DATA` | 1: the graphics log hashes a texture again after each upload. **checks** |
 | `RUSTYAC_DIAG_DRAW_ONE_CAR`, `RUSTYAC_DIAG_NO_CUBE_MIPS`, `RUSTYAC_DIAG_FINISH_SPIN` | 1: diagnosis switches of the renderer (only your car is drawn; no smaller copies of the reflections; wait for the frame without yielding). **not AC**, **checks** |
+| `RUSTYAC_DIAG_POISON_TARGETS` | 1: every new render target starts filled with NaN instead of what the driver hands out, so a pass that reads a target before anything wrote it shows in the picture. **not AC**, **checks** |
+| `RUSTYAC_D3D_DEBUG` | 1: Direct3D's debug layer (Windows' optional feature "Graphics Tools"); what it says is printed after each frame as `D3D11 ...` lines. **not AC**, **checks** |
 
 `USERPROFILE` and `USERNAME` are Windows' own: rustyAC reads them to find your Documents folder
 and your default driver name.
