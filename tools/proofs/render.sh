@@ -73,9 +73,12 @@ done
 
 # Task B1 (issue #4, a black world under the HUD): Time Attack as a player starts it, the launcher's
 # window (off screen) clicked through Drive > Time Attack > Abarth 500 > Monza > Start from an empty
-# player folder, the game drawing one frame on the graphics card (the click script is hotlap's);
-# then the same session with video.ini naming a post-processing filter that is not there (what
-# blacked the world). Each picture must show a world (black_check.py). Not compared with the game.
+# player folder, the game drawing one frame on the graphics card (the click script is hotlap's).
+# That session (race.ini TYPE=5, the car where the run drew it, the gates, the real YEBIS) is then
+# drawn by the game and by the port and compared as every row above is: that is the verdict.
+# Extras that can only fail it: the run's picture shows a world (black_check.py), and so does the
+# same session with video.ini naming a filter that is not there (what blacked the world; rb1_04 is
+# that rule against the game).
 if keep "drawn timeattack"; then
     build rustyac cargo build --release --locked --quiet -p rustyac-game --bin rustyac
     build rustyac-launcher cargo build --release --locked --quiet -p rustyac-launcher
@@ -83,17 +86,25 @@ if keep "drawn timeattack"; then
     sed '/^until 120000 !/,$d; s/hotlap/timeattack/g; s/magione/monza/g' tools/proofs/launcher/hotlap.txt > "$d/script.txt"
     w=$(cygpath -m "$d")
     set --
-    for a in --no-steam --no-audio --cfg-dir "$w/cfg" --screenshot "$w/launcher.png"; do set -- "$@" --game-arg "$a"; done
-    (cd "$d" && "$repo/target/release/rustyac-launcher.exe" --docs "$w/docs" --player-cfg none --player-name "You, the player" "$@" \
-        --script "$w/script.txt" --log run.log --offscreen 1600x900) > "$d/launcher.txt" 2>&1 < /dev/null
+    for a in --no-steam --no-audio --cfg-dir "$w/cfg" --screenshot "$w/launcher.png" --pose-out "$w/launcher.pose"; do set -- "$@" --game-arg "$a"; done
+    (cd "$d" && "$repo/target/release/rustyac-launcher.exe" --docs "$w/docs" --player-cfg none --player-name "You, the player" "$@"         --script "$w/script.txt" --log run.log --offscreen 1600x900) > "$d/launcher.txt" 2>&1 < /dev/null
+    r=""
+    grep -q 'TYPE=5' "$d/docs/cfg/race.ini" 2>/dev/null || r="the launcher wrote no Time Attack session"
+    room
+    [ -z "$r" ] && RENDER_ORACLE_YEBIS=1 "$RO" compare --track monza --view chase --car abarth500 --pose "$w/launcher.pose" --post --capture 0 --size 1280x720         --set session=5,gate=0 --label drawn --root "$root" --out "$out/frames" > "$d/compare.txt" 2>&1 < /dev/null
+    if [ -z "$r" ] && ! { grep -q '^command log: IDENTICAL' "$d/compare.txt" && grep -q '^pixels: IDENTICAL' "$d/compare.txt"; }; then
+        r=$(why "$d/compare.txt" 'DIFFERENT|rror|panic')
+    fi
+    rm -rf "$out/frames"
     sed -i 's/^FILTER=.*/FILTER=b1_no_such_filter/' "$d/docs/cfg/video.ini"
     target/release/rustyac.exe --no-steam --no-audio --documents "$w/docs" --cfg-dir "$w/cfg" --out-dir "$w/out" --car abarth500 --track monza --screenshot "$w/no_filter.png" > "$d/no_filter.txt" 2>&1 < /dev/null
+    grep -q 'No post-processing filter "b1_no_such_filter"' "$d/no_filter.txt" || r=${r:-"the log does not say the filter is missing"}
     for shot in launcher no_filter; do
-        r=$(python tools/proofs/black_check.py "$d/$shot.png" 2>&1 | tr -d '\r' | tail -n 1)
-        [ $shot = no_filter ] && { grep -q 'No post-processing filter "b1_no_such_filter"' "$d/no_filter.txt" || r="bad: the log does not say the filter is missing"; }
-        [ $shot = launcher ] && { grep -q 'TYPE=5' "$d/docs/cfg/race.ini" 2>/dev/null || r="bad: the launcher wrote no Time Attack session"; }
-        case "$r" in ok*) verdict "drawn timeattack $shot" IDENTICAL "a world is drawn ($r)" ;; *) verdict "drawn timeattack $shot" DIFFERENT "$r" ;; esac
+        b=$(python tools/proofs/black_check.py "$d/$shot.png" 2>&1 | tr -d '' | tail -n 1)
+        case "$b" in ok*) ;; *) r=${r:-"$shot: $b"} ;; esac
     done
+    if [ -z "$r" ]; then verdict "drawn timeattack" IDENTICAL "$(grep -m1 '^frame ' "$d/compare.txt"); both pictures show a world"
+    else verdict "drawn timeattack" DIFFERENT "$r"; fi
 fi
 
 rm -rf "$root"
