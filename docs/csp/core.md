@@ -2594,3 +2594,24 @@ scaled by the sign, dotted with the normal; when `|dot| > 0.1·|offset|` and the
 the normal reversed (+0x16bca70) and, at depth ≥ 0, takes that result with the normal turned. `csp_ttl::collide_ttl`
 has no hint. The tc_thermal lap never takes the turn (kind `q` 0 differ on its 351 car-mesh calls), but the wiring
 makes these pairs in the port's own drive, so it has to be ported (next).
+
+**Ported: the body hint** (`csp_ttl::Hint`, `collide_ttl`'s last argument, `Collision::body_hint` = the copy
++0x27f91a5). `csp_collision` hands it over for a trimesh pair with exactly one body when `body_hint` is set: that
+body's position, and whether it is the first geom's (+1.0, else -1.0). `tri_tri` (+0x16bce00) keeps each face's
+clipped polygon. When the face found is the hinted side's (the second triangle's when the first geom has the body),
+`turn` takes the depth ≥ 0, at least one point, `x = (body − mean) · sign` summed per axis from +0.0 and scaled by
+`1.0 / n`, the dot `(x·n0 + y·n1) + z·n2`. With `|dot| > √((y² + x²) + z²) · 0.1` (`jbe`: NaN keeps the result) and
+`dot < 0`, it takes the polygon's deepest points against the face with normal and distance negated (+0x16bca70 =
+`deepest`). Depth ≥ 0 gives those points and the normal turned; below 0 (or NaN, `jb`), the pair has no contacts.
+Unit test `csp_ttl::tests::body_hint_turns_the_face`.
+
+**Proof (kind `t`, `btl.rs`):** the oracle gives the port CSP's inputs (the copy, both geoms' bodies, body +312). A
+pair with one body also runs with that body's position moved (0.05, 0.3, 1 or 3 m per axis, `CSP_ORACLE_BTL_N`
+times, only the hint reads it) and once with the copy flipped, each put back. The summary line counts the calls
+whose result the hint changed. tc_thermal lap 4000 steps, `BRK=16bc1b0t re/scratch/taskC5l/r18/q.sh`: live 502
+calls, shadow 4016, body moved 4016, copy flipped 502, **0 differ**, and the hint changed **303** results. Kind `q`
+with the hint in the state: 2305 joints, 0 differ. Not counted apart: how many of the 303 dropped the pair (depth
+below 0) and how many turned it (the unit test and the compare cover both outcomes, without a count).
+
+**The port's own drive:** `Core`'s `Collision::body_hint` stays false (the default), like its `Switches`. The wiring
+sets it from CSP's config at the core's creation, with `sooner` / `smooth`. On this install it would be true.

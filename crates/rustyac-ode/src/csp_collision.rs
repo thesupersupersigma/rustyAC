@@ -21,7 +21,7 @@ use crate::csp_opcode::{aabb_test, BoxTc};
 use crate::csp_reduce::{reduce, Reduce};
 use crate::csp_space::{overlap, HashSpace};
 use crate::csp_step::{Joint, JointKind};
-use crate::csp_ttl::collide_ttl;
+use crate::csp_ttl::{collide_ttl, Hint};
 use crate::csp_world::{CspWorld, WorldJoint};
 use crate::opcode::{MeshInterface, Model};
 use crate::world::{Body, BODY_DISABLED};
@@ -127,6 +127,9 @@ pub struct Collision {
     /// `TRIMESH_OBB_PREFILTER` (byte +0x27f91a4) and the tree collider's edge axes (byte +0x27f91a6)
     pub prefilter: bool,
     pub edges: bool,
+    /// the copy of `SMOOTH_COLLISIONS` taken when the core was made (byte +0x27f91a5): the trimesh
+    /// collider's body hint for a pair with one body
+    pub body_hint: bool,
     /// `TRIMESH_AABB_TEST` (+0x27f995c) and OPCODE's full box-box test (collider +0x144)
     pub aabb_limit: i32,
     pub full_box_box: bool,
@@ -278,7 +281,11 @@ fn dcollide(c: &mut Collision, bodies: &[Body<f64>], a: usize, b: usize, max: u3
             let (ga, gb) = (&c.geoms[a], &c.geoms[b]);
             let p1 = Mesh { mesh: &c.meshes[m1].mesh, model: &c.meshes[m1].model, pos: ga.pos, r: ga.r };
             let p2 = Mesh { mesh: &c.meshes[m2].mesh, model: &c.meshes[m2].model, pos: gb.pos, r: gb.r };
-            return Ok(collide_ttl(&p1, b1, &p2, b2, max, ga.id, gb.id, c.prefilter, c.edges));
+            let hint = (c.body_hint && ga.side.body.is_some() != gb.side.body.is_some()).then(|| {
+                let b = &bodies[ga.side.body.or(gb.side.body).unwrap()];
+                Hint { pos: [b.pos[0], b.pos[1], b.pos[2]], first: ga.side.body.is_some() }
+            });
+            return Ok(collide_ttl(&p1, b1, &p2, b2, max, ga.id, gb.id, c.prefilter, c.edges, hint));
         }
         _ => return Err(Unhandled("a pair other than box against trimesh or trimesh against trimesh")),
     };

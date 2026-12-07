@@ -245,6 +245,7 @@ unsafe fn state(st: &mut State, dll: usize, w: usize, bodies: &[usize]) -> Resul
         load: load(w),
         prefilter: read::<u8>(dll + 0x27f_91a4) != 0,
         edges: read::<u8>(dll + 0x27f_91a6) != 0,
+        body_hint: read::<u8>(dll + 0x27f_91a5) != 0,
         ..Default::default()
     };
     Ok((col, ptrs))

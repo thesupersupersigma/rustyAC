@@ -291,8 +291,11 @@ pub(crate) fn finish() -> String {
 
 #[derive(Default)]
 struct Ttl {
-    calls: [u64; 2],
-    differ: [u64; 2],
+    /// live, shadow, the hinted body moved, the copy +0x27f91a5 flipped
+    calls: [u64; 4],
+    differ: [u64; 4],
+    /// calls where the port's body hint changed its contacts
+    turned: u64,
     contacts: u64,
     shadow: usize,
     shadow_posr: usize,
@@ -304,7 +307,9 @@ static TTL: Mutex<Option<Ttl>> = Mutex::new(None);
 
 /// Breakpoint kind 't' (Task C5g): trimesh against trimesh (+0x16bc1b0, rcx/rdx the geoms, r8 the
 /// flags). CSP's collider on the live pair, then with the second geom's shadow (same body, its own clean pose) moved
-/// by small and large offsets, against `rustyac_ode::csp_ttl::collide_ttl`.
+/// by small and large offsets, against `rustyac_ode::csp_ttl::collide_ttl`. A pair with one body (CSP's body hint,
+/// C5l Resume 18) runs again with that body's position moved (only the hint reads it) and with the
+/// `SMOOTH_COLLISIONS` copy +0x27f91a5 flipped, each put back after.
 pub(crate) unsafe fn ttl_hit(g1: usize, g2: usize, flags: u32, at: usize, original: u8, dll: usize, line: &mut String) {
     let mut meshes = STATE.lock().unwrap();
     let st = meshes.get_or_insert_with(|| State { rng: 0x9e37_79b9_7f4a_7c15, ..Default::default() });
@@ -330,7 +335,14 @@ pub(crate) unsafe fn ttl_hit(g1: usize, g2: usize, flags: u32, at: usize, origin
         let p1 = read::<usize>(g1 + 0x28);
         let a = Mesh { mesh: m1, model: d1, pos: read(p1), r: read(p1 + 0x20) };
         let bm = Mesh { mesh: m2, model: d2, pos: read(posr), r: read(posr + 0x20) };
-        let port = rustyac_ode::csp_ttl::collide_ttl(&a, &bounds(g1), &bm, &bounds(b), flags, g1, b, prefilter, edges);
+        let (b1, b2) = (read::<usize>(g1 + 0x18), read::<usize>(b + 0x18));
+        let hint = (read::<u8>(dll + 0x27f_91a5) != 0 && (b1 != 0) != (b2 != 0))
+            .then(|| rustyac_ode::csp_ttl::Hint { pos: read(if b1 != 0 { b1 } else { b2 } + 312), first: b1 != 0 });
+        let port = rustyac_ode::csp_ttl::collide_ttl(&a, &bounds(g1), &bm, &bounds(b), flags, g1, b, prefilter, edges, hint);
+        if hint.is_some() {
+            let plain = rustyac_ode::csp_ttl::collide_ttl(&a, &bounds(g1), &bm, &bounds(b), flags, g1, b, prefilter, edges, None);
+            t.turned += (plain.len() != port.len() || plain.iter().zip(&port).any(|(x, y)| bits(x) != bits(y))) as u64;
+        }
         buf.iter_mut().for_each(|x| *x = 0);
         let n = csp(g1, b, flags, buf.as_mut_ptr(), 96);
         let theirs = read_contacts(buf.as_ptr() as usize, n.max(0) as usize);
@@ -376,6 +388,29 @@ pub(crate) unsafe fn ttl_hit(g1: usize, g2: usize, flags: u32, at: usize, origin
         std::ptr::copy_nonoverlapping(p.as_ptr() as *const u8, sp as *mut u8, 0x80);
         run(t, sh, sp, &|| format!("ttl hit {hit_no} shadow #{i} pose {p:?}"), 1);
     }
+    let (b1, b2) = (read::<usize>(g1 + 0x18), read::<usize>(g2 + 0x18));
+    if (b1 != 0) != (b2 != 0) {
+        let pos = if b1 != 0 { b1 } else { b2 } + 312;
+        let live: [f64; 3] = read(pos);
+        for i in 0..count {
+            let mut next = || {
+                t.rng ^= t.rng << 13;
+                t.rng ^= t.rng >> 7;
+                t.rng ^= t.rng << 17;
+                t.rng
+            };
+            let unit = |r: u64| (r >> 11) as f64 / (1u64 << 52) as f64 - 1.0;
+            let scale = [0.05, 0.3, 1.0, 3.0][i % 4];
+            let p: [f64; 3] = std::array::from_fn(|j| live[j] + unit(next()) * scale);
+            std::ptr::write_unaligned(pos as *mut [f64; 3], p);
+            run(t, g2, posr2, &|| format!("ttl hit {hit_no} body #{i} at {p:?}"), 2);
+        }
+        std::ptr::write_unaligned(pos as *mut [f64; 3], live);
+        let copy = read::<u8>(dll + 0x27f_91a5);
+        crate::set_byte(dll + 0x27f_91a5, (copy == 0) as u8);
+        run(t, g2, posr2, &|| format!("ttl hit {hit_no} copy {}", (copy == 0) as u8), 3);
+        crate::set_byte(dll + 0x27f_91a5, copy);
+    }
     crate::set_byte(at, 0xcc);
     line.push_str(&format!(" | ttl differ {:?}", t.differ));
 }
@@ -385,6 +420,9 @@ pub(crate) fn ttl_finish() -> String {
     let guard = TTL.lock().unwrap();
     let Some(t) = guard.as_ref() else { return String::new() };
     let mut s = format!("ttl live {} calls {} differ, shadow {} calls {} differ, {} contacts\n", t.calls[0], t.differ[0], t.calls[1], t.differ[1], t.contacts);
+    s.pop();
+    s.push_str(&format!("; one body: moved {} calls {} differ, copy flipped {} calls {} differ, the hint changed {} results
+", t.calls[2], t.differ[2], t.calls[3], t.differ[3], t.turned));
     t.first.iter().for_each(|f| s.push_str(&format!("ttl first: {f}\n")));
     s
 }
