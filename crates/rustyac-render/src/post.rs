@@ -264,7 +264,20 @@ impl CameraForwardYebis {
             }
             self.heat = Some(heat);
         }
-        let filter = load(&name)?;
+        let mut filter = load(&name)?;
+        if name != "default" {
+            if !filter.ready {
+                // unproven: (the game was not run on it) a file that is not there has no section,
+                // so by the rule below the default filter's values stay; said once (issue #4)
+                crate::yebis_cb::refuse(format!("No post-processing filter \"{name}\" in system/cfg/ppfilters (video.ini FILTER): the default filter is used"));
+            }
+            // loadPPSet("default") came first: a section the filter lacks keeps its values (yebis.md)
+            filter.inherit_sections(&load("default")?);
+        }
+        if !filter.ready {
+            // (the caller draws without YEBIS and says so)
+            return Err(format!("{}: no such post-processing filter", filter.filename.display()));
+        }
         // PFX_INITPARAM's particle count: m_uiMaxParticles with the shimmer, else YEBIS's 256
         let particles = self.heat.as_ref().map_or(256, |h| h.sets.iter().map(Vec::len).sum::<usize>().max(1) as u32);
         let base = crate::yebis::base_width(video.get_int("POST_PROCESS", "QUALITY").unwrap_or(0), self.width);
@@ -334,14 +347,20 @@ impl CameraForwardYebis {
                     shimmer = Some(crate::yebis_heat::Input { elements: crate::yebis_heat::elements(heat), view: std::array::from_fn(|k| m[k / 4][k % 4]), params: crate::yebis_heat::Params::new(heat) });
                 }
             }
-            if let (Some(depth), Some(scene), Some(destination)) = (depth.and_then(|t| t.shader_resource_view.as_ref()), scene.and_then(|t| t.shader_resource_view.as_ref()), destination) {
-                if let Err(e) = yebis.render(depth, scene, &destination, &camera, shimmer.as_ref()) {
-                    eprintln!("{e}");
-                }
-            }
-            graphics.trigger_query("YEBIS");
-            self.yebis_rt_ms = Some(ms);
-            return;
+            let failed = match (depth.and_then(|t| t.shader_resource_view.as_ref()), scene.and_then(|t| t.shader_resource_view.as_ref()), destination) {
+                (Some(depth), Some(scene), Some(destination)) => yebis.render(depth, scene, &destination, &camera, shimmer.as_ref()).err(),
+                _ => None,
+            };
+            // NOT AC (differences.md, issue #4): a frame YEBIS fails on (a filter file that is not
+            // there or lacks a key: the game crashes) was left black under the HUD. It is drawn
+            // without YEBIS (below, with the light levels of that) and said once, on screen too
+            graphics.video.ldr_levels = failed.is_some();
+            let Some(e) = failed else {
+                graphics.trigger_query("YEBIS");
+                self.yebis_rt_ms = Some(ms);
+                return;
+            };
+            crate::yebis_cb::refuse(format!("post-processing failed ({e})"));
         }
         {
             let source = match &self.yebis_rt_resolved_color {
