@@ -76,6 +76,8 @@ pub struct RenderState {
     pub water: f32,
     pub turbo_boost: f32,
     pub turbo_bov: f32,
+    /// `Engine::getTurboBoostLevel` @ 0x140285dc0
+    pub turbo_boost_level: f32,
     pub drivetrain_speed: f32,
     pub is_gear_grinding: bool,
     pub is_engine_limiter_on: bool,
@@ -562,6 +564,7 @@ impl CarView {
             drivetrain_speed: r.drivetrain_speed,
             turbo_boost: r.turbo_boost,
             turbo_bov: r.turbo_bov,
+            turbo_boost_level: r.turbo_boost_level,
             is_gear_grinding: r.is_gear_grinding,
             tyre_virtual_km: r.virtual_km,
             damage_zone_level: self.damage,
@@ -902,6 +905,7 @@ impl CarView {
             let engine = drivetrain.engine();
             view.render.turbo_boost = engine.base().status.turbo_boost;
             view.render.turbo_bov = engine.base().bov;
+            view.render.turbo_boost_level = engine.get_turbo_boost_level();
             view.render.drivetrain_speed = (drivetrain.base().drive.velocity as f32).abs();
             view.render.is_gear_grinding = drivetrain.base().is_gear_grinding;
             view.render.is_engine_limiter_on = engine.is_limiter_on();
