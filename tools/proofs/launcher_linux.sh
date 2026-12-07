@@ -10,7 +10,8 @@
 # on a Linux disk, not /mnt/c: there the launcher's listings take minutes and the theme's 10 s
 # requests fail. Kunos' files never go to CI: it runs on Linux where they are (the WSL distro rustyac-2204, docs/platforms.md).
 #   tools/proofs/launcher_linux.sh <folder with rustyac and rustyac-launcher> <AC folder> [name ...]
-# OUT=<folder> (default re/scratch/proofs/launcher_linux): each case's logs, shots and player folder.
+# OUT=<folder> (default re/scratch/proofs/launcher_linux): each case's logs, shots and player folder. On a
+# Linux disk too when the repo is on /mnt/c: there the Drive page's car list stays empty past its 30 s wait.
 # Exit 0 when every case passes.
 set -u
 repo=$(cd "$(dirname "$0")/../.." && pwd)
