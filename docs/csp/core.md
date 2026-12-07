@@ -2180,7 +2180,7 @@ cause (CSP's record tyre step, not the spawn) and added the `row tc_thermal lap`
 (rule 32, below). Next: port the rest of the record tyre step +0x6a0570 (the block between the cast and
 addGroundContact, the airborne branch), then row 8 (+0x6a84a0 with SCTM::solve +0x68fd60, the layered thermal
 +0x8eed90), then wire rows 1-8 into the game's step behind `--csp-core` for the BDC S14 and tc_thermal rows.
-Sessions left: about 4-7.
+Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts: see "C5l Resume 15" below; next is the soft-contact port, then the glue.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2382,3 +2382,28 @@ CSP_ORACLE joints check; about half a session.
 `run_all.sh --quick` at the end of Resume 14 (1h52m): every area identical; csp 76 cases, 75 identical, 1 different
 (the tc_thermal row's callback, pinned since in 150eaacf; alone it is now EXPECTED), 2 expected (RSS 3, BDC S14).
 The f2004 / RSS 3 / BDC rows ran this time (no Spa load crash).
+
+### C5l Resume 15 (stopped early, usage limit): the two fixes, the soft-contact survey
+
+- `csp.sh` exiting 1 on an EXPECTED case: `lib.sh summary` passed only when identical + different + errors > 0, so a
+  run of pinned cases only (`row tc_thermal lap` alone) counted 0 cases. EXPECTED now counts (6e36de0d); the farm
+  writes `run_all.sh`'s exit, which comes from the same `summary`. Proven: the row alone exits 0.
+- `turbo_boost_level` filled from `Engine::getTurboBoostLevel` (3eabe49a): the tc_thermal and BDC S14 rows no longer
+  differ in it (BDC's is 100 on both sides).
+- **Soft track contacts (+0x92c9f0), surveyed, not ported.** The branch (+0x92d376) is reached only when **both geoms
+  are trimeshes (class 8) and exactly one has a body** (a car's mesh collider on the track): `if (class1 != 8 ||
+  class2 != 8 || both or neither have a body) goto` the box path. Then: a tagged data pointer on the bodiless side
+  takes the 28902 path (mu 0.05, bounce 0.1, the frame from the tagged object's +48); else, unless qword 0x2803200's
+  high byte is 0 or byte 0x27f91a5 is set, the normal smoothing (world +12880..+12920, 0.95 blend, a hash of both
+  geoms) runs first; then, with qword 0x2803208 byte 2, the bodiless geom's **+144 is ODE's `category_bits`** (after
+  the six AABB doubles; the port gives every track geom category 1) and its **data (+16) float +40** is `d`. It is
+  neither a `CollisionMeshODE` (+0x28 is its `SurfaceDef*`) nor a `SurfaceDef` (+0x28 lies in the sound name), so
+  it is CSP's own per-mesh object, values 0.22-0.98 on Spa. With d < 1: mode 28700, mu `d²*0.25`, bounce `d²*0.01`,
+  cfm `f32(1/(d²*7000 + d²*3000))`, erp `d²*3000 * cfm`, the callback's scale `d²` times the mass ratio, and the
+  jump to +0x92d8fe **skips** the up-axis drop, the grip bit, surface mixing and soft-deep. Otherwise the normal path
+  (+0x92d43f). The port refuses this pair outright (`csp_collide::contact_joints`, "trimesh against trimesh"), so
+  rustyAC's own drive of the 488 never makes these joints. Porting it means the trimesh-against-track joint path
+  as a whole, not only the scale.
+- Next: find CSP's object behind the track geom's data (who calls dGeomSetData on CSP's track trimeshes, or an
+  oracle break at +0x92d39f printing the data pointer, its vtable and +40), then port the path above with a joints
+  check; then the glue, the wiring, row 8 as Resume 15 lists.
