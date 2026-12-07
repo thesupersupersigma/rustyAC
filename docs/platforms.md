@@ -2560,9 +2560,11 @@ uncompressed on Windows (`compact /u /s /a /i /q` in AC's folder, about 15 GB mo
   shown again committed more than **4096 Metal command buffers** at once, which wgpu counts as a lost device (a black
   window, then "the window gave no picture to draw into"). Found by Super (steps 2 and 4), reproduced by script
   (`front.sh`: the window brought to the front), fixed on macOS: a skipped frame still submits. wgpu's own warnings
-  now reach the log on macOS, and a refused frame is said and retried. **Linux may pile up the same way** when its
-  surface says occluded or timeout (a hidden Wayland window): Vulkan has no such limit, so it would only grow memory;
-  the Windows follow-up checks it.
+  now reach the log on macOS, and a refused frame is said and retried. **Linux skipped the same way** (its surface
+  answers occluded or timeout for a hidden Wayland window; Vulkan has no limit, so memory would only grow): the
+  Windows follow-up made the fix for every SDL platform. Not reproduced in WSLg: a minimised X11 window there never
+  answers occluded (the game's memory flat with and without the fix), and no script could minimise the Wayland
+  one (`re/scratch/taskP3eW/hide.sh`).
 - **Keyboard: Cmd is not Ctrl.** Keys by SDL's scancodes as on Linux; AC's Ctrl commands are Alt (Option) or the
   right Ctrl (the left one is AC's gear-down; MacBooks have no right Ctrl); Cmd is Windows' Win key (`0x5b`) and does
   nothing. **Option+letter gave no key at all** (Super's step 4: Option+I, the ideal line, did nothing): on the US

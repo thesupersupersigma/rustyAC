@@ -1391,11 +1391,10 @@ FILTER=default
     #[cfg(sdl_native)]
     pub fn present(&mut self, chain: &crate::window::Chain, vsync: bool) -> Result<bool, String> {
         let shown = chain.present(vsync, |target, format| self.present_to(target, format))?;
-        // macOS (Task P3e): a frame the window could not take (hidden behind other windows:
-        // Metal says occluded) still sends what was recorded, else every frame's passes pile up
-        // in one encoder and the first frame shown again commits them all at once, past Metal's
-        // 4096 command buffers (wgpu then counts the device as lost)
-        #[cfg(target_os = "macos")]
+        // a frame the window could not take (hidden: occluded or timeout) still sends what was
+        // recorded, else every frame's passes pile up in one encoder and the first frame shown
+        // again commits them all at once: past Metal's 4096 command buffers (wgpu then counts the
+        // device as lost, Task P3e), on Vulkan memory that only grows (a minimised Wayland window)
         if !shown {
             self.graphics.kgl.swap_buffers();
         }
