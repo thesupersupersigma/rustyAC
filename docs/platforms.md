@@ -1079,7 +1079,19 @@ the path's own `/` is the third). Requests on WSL's `/mnt/c` that still take lon
 spelled is looked for again ignoring ASCII case, one folder at a time from the deepest folder that
 is there, each folder listed once and its names kept; two names that differ only in case: the
 smaller. The game (every `vfs` call), the launcher (`files::Disk`) and the imports' folders and
-disk fallbacks use it; the zip reader already ignored case. **Cost:** nothing for a path found as
+disk fallbacks use it; the zip reader already ignored case. The launcher's theme pages go through it
+too since v1.1.8 (`acfile://`, 13.6 item 2): through `file://` WebKit opened them itself, with the
+disk's case, and a plain Steam folder (`modules/profile/profile.html`, the theme asks for
+`modules/Profile/Profile.html`) left Start doing nothing (issue #5). What else opens a game file by
+name, not through `vfs`: FMOD's banks (`studio_load_bank_file` falls back to `vfs::read`: covered);
+CSP's `[USE: x.lua]` (`luaL_loadfilex` on a path `inipp::resolve_file` found with `std::fs`: CSP is a
+Windows DLL, so Windows only today); Python apps' own `open()` and `import` (names the app wrote, not
+covered: an app that spells its own files in another case than on disk fails here, not under
+Proton); the theme's sounds and videos (GStreamer opens them: WebKitGTK gives it a custom scheme's
+media as is, and GStreamer knows no `acfile://`, so the shell rewrites a media `src` to `file://`:
+exact case, as in v1.1.7; the six click sounds match Steam's names, the videos are asked for
+by their exact names, whether they play is not proven). SDL opens no game file. `tools/proofs/launcher_linux.sh`
+drives every click script on such a folder. **Cost:** nothing for a path found as
 spelled (the call is tried first); a path not there as spelled costs one more `lstat`, one per
 folder up to the deepest one that is there, and a look-up in each kept listing below it (a folder
 is listed once: about 50 bytes a name kept). A probe for a file that really is missing (the
@@ -1241,7 +1253,11 @@ unset, `HOME` in the run's folder, no Steam, no `LD_LIBRARY_PATH`):
    a zip (an error page, "The operation is insecure"). When the game files are laid (a zip, extra
    roots) the theme now comes from `acfile://game/<path>`, served from the layers and registered as
    local, secure and CORS-enabled (what `file://` may do); the bridge's absolute paths in the page
-   resolve to the same scheme. A plain folder keeps `file://`.
+   resolve to the same scheme. A plain folder kept `file://` until v1.1.8, and WebKit read it with
+   the disk's letter case: Start did nothing on Steam's lower-case `modules/profile/` (issue #5;
+   the tester round drove the pack, so `acfile://`). Now every theme page is `acfile://`; a page or
+   script of the theme that is not there, or a throw, is one line under the page (the rest on stderr
+   and in `--log`).
 3. **Drive's check refused every race:** AC writes `[CAR_0] MODEL=-` (the player's car is
    `[RACE] MODEL`), and the check took `-` for a car ("the car - is not there"). It never ran in the
    proofs: the dev build has no `required/` beside it. Now `-` means `[RACE] MODEL`, as the game reads it.

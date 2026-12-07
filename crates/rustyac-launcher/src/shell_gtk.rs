@@ -3,7 +3,7 @@
 
 //! `MainWindow` off Windows: a GTK window with WebKitGTK 4.1 through `wry`, doing what the
 //! WebView2 one (`shell.rs`, Windows) does:
-//! the theme's page as a `file://` URL, `ac://` requests answered by the [`Bridge`], the default
+//! the theme's page (as `acfile://`, see [`theme_url`]), `ac://` requests answered by the [`Bridge`], the default
 //! libraries and the theme's scripts run when the page has loaded, the game watched as
 //! `acping_Tick` watches acs.exe, and the same script steps and log for the checks.
 //!
@@ -55,19 +55,14 @@ fn file_url(path: &str) -> String {
     net::uri_path(path).replacen("file:////", "file:///", 1)
 }
 
-/// Are the game's files laid over one another (a zip, extra cars and tracks)? Then WebKit cannot
-/// read them as `file://`: the theme's pages come from `acfile://` ([`file_request`]).
-static LAYERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The theme's page: `file://`, or `acfile://game/<path>` over laid files (a host: wry refuses
-/// an empty one). The bridge's absolute paths in the page (`/…/skins/x/livery.png`) then resolve
-/// to the same scheme.
+/// The theme's page, always `acfile://game/<path>` (a host: wry refuses an empty one), never
+/// `file://`: WebKit would read the disk itself, with its letter case, and the theme asks for
+/// `modules/Profile/Profile.html` where Steam's files are `modules/profile/profile.html` (issue
+/// #5); the launcher's files ignore the case, and read a zip and extra roots too. The bridge's
+/// absolute paths in the page (`/…/skins/x/livery.png`) then resolve to the same scheme. Not its
+/// sounds and videos ([`MEDIA_JS`]).
 fn theme_url(path: &str) -> String {
-    let url = file_url(path);
-    match LAYERED.load(std::sync::atomic::Ordering::Relaxed) {
-        true => url.replacen("file:///", "acfile://game/", 1),
-        false => url,
-    }
+    file_url(path).replacen("file:///", "acfile://game/", 1)
 }
 
 /// An `acfile://game/<path>` request: the file through the launcher's files (the layers), as
@@ -93,7 +88,15 @@ fn file_request(request: Request<Vec<u8>>, responder: RequestAsyncResponder) {
     };
     let response = match crate::files::with(|f| f.read(&path)) {
         Ok(bytes) => Response::builder().status(200).header("Content-Type", mime).body(bytes),
-        Err(_) => Response::builder().status(404).body(Vec::new()),
+        Err(_) => {
+            // a page or a script of the theme (a missing picture is the theme's own business)
+            if matches!(ext.as_str(), "html" | "htm" | "js") {
+                glib::idle_add_once(move || {
+                    with_app(|app| app.page_error(&format!("{path} was not found")));
+                });
+            }
+            Response::builder().status(404).body(Vec::new())
+        }
     };
     responder.respond(response.expect("a response"));
 }
@@ -126,6 +129,8 @@ struct App {
     exit_code: i32,
     /// The shipped lists (`required/` beside the program), for Drive's checks; `None`: not there.
     lists: Option<Lists>,
+    /// The line under the page that says a page error happened ([`App::page_error`]).
+    note: gtk::Label,
 }
 
 thread_local! {
@@ -154,6 +159,16 @@ impl App {
         if let Some(file) = &mut self.log {
             let _ = writeln!(file, "{line}");
         }
+    }
+
+    /// A page that threw or failed to load: never silent (issue #5's Start did nothing and said
+    /// so only on the terminal). One line under the page, the whole of it on stderr and the log.
+    fn page_error(&mut self, what: &str) {
+        eprintln!("rustyac-launcher: page error: {what}");
+        self.log(&format!("page error: {what}"));
+        let first = what.lines().next().unwrap_or_default();
+        self.note.set_text(&format!("The launcher's page failed: {first}. The terminal (or the launcher's log) has the rest."));
+        self.note.show();
     }
 
     fn exec(&self, script: &str) {
@@ -431,6 +446,16 @@ window.addEventListener('error',function(e){post('error',e.message+' @ '+e.filen
 window.addEventListener('unhandledrejection',function(e){post('error','unhandled rejection '+e.reason)});\
 ['log','warn','error'].forEach(function(l){var o=console[l];console[l]=function(){post('console.'+l,Array.prototype.map.call(arguments,String).join(' '));return o.apply(console,arguments)}});})();";
 
+/// The theme's sounds and videos as `file://`: WebKitGTK hands a media source of a custom scheme
+/// to GStreamer, which knows no `acfile://` (NotSupportedError). So they keep the exact case, as
+/// in v1.1.7. Rewritten before the load starts (a `play()` waiting on a failed load is rejected):
+/// `src` set as a property or an attribute (jQuery), and the page's own tags once it is parsed.
+const MEDIA_JS: &str = "(function(){var P='acfile://game/',f=function(v){try{var u=new URL(v,document.baseURI).href;return u.indexOf(P)==0?'file:///'+u.substring(P.length):v}catch(e){return v}},\
+m=function(e){return e instanceof HTMLMediaElement||e instanceof HTMLSourceElement},sa=Element.prototype.setAttribute;\
+Element.prototype.setAttribute=function(n,v){if(m(this)&&String(n).toLowerCase()=='src')v=f(v);return sa.call(this,n,v)};\
+[HTMLMediaElement,HTMLSourceElement].forEach(function(C){var d=Object.getOwnPropertyDescriptor(C.prototype,'src');Object.defineProperty(C.prototype,'src',{get:d.get,set:function(v){d.set.call(this,f(v))},configurable:true})});\
+document.addEventListener('DOMContentLoaded',function(){document.querySelectorAll('audio[src],video[src],source[src]').forEach(function(e){e.setAttribute('src',e.getAttribute('src'))})})})();";
+
 /// The page's requests to the bridge from its XMLHttpRequests: WebKitGTK (and WKWebView) give a
 /// custom scheme no synchronous loads, and the theme makes many (`async: false`), so they go to
 /// [`serve_bridge`]'s server on this computer instead. `http://ac/...` is CEF's `ac://` POST
@@ -490,7 +515,11 @@ fn serve_bridge() -> std::io::Result<([u16; 3], String)> {
                     if rest == "__report" {
                         let line = String::from_utf8_lossy(&body).into_owned();
                         glib::idle_add_once(move || {
-                            with_app(|app| app.log(&line));
+                            // a throw (not a bridge request's status: the theme asks for things that may be missing)
+                            with_app(|app| match line.strip_prefix("error ").filter(|e| !e.starts_with("XMLHttpRequest ")) {
+                                Some(e) => app.page_error(e),
+                                None => app.log(&line),
+                            });
                         });
                         return out.write_all(format!("HTTP/1.1 204 No Content\r\n{cors}Content-Length: 0\r\n\r\n").as_bytes());
                     }
@@ -787,7 +816,6 @@ fn use_layers(layers: Layers, file: Option<&Path>) -> PathBuf {
             std::env::set_var("RUSTYAC_GAME_FILES", file);
         }
         let shared = Arc::new(layers);
-        LAYERED.store(true, std::sync::atomic::Ordering::Relaxed);
         rustyac_content::vfs::mount(Some(shared.clone()));
         crate::files::mount(Some(Arc::new(crate::files::LayeredFiles(shared))));
     }
@@ -880,6 +908,11 @@ pub fn run(options: Options) -> Result<i32, String> {
     }
     let vbox = gtk::Box::new(gtk::Orientation::Vertical, 0);
     window.add(&vbox);
+    let note = gtk::Label::new(None);
+    note.set_no_show_all(true);
+    note.set_xalign(0.0);
+    note.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    note.set_selectable(true);
 
     // the launcher's browser keeps its data in launcherdata (CefSettings.CachePath)
     let mut context = WebContext::new(Some(PathBuf::from(crate::page::os_path(&folders.user_launcher_data_dir))));
@@ -887,6 +920,7 @@ pub fn run(options: Options) -> Result<i32, String> {
     let (ports, token) = serve_bridge().map_err(|e| format!("the bridge's server: {e}"))?;
     let builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_initialization_script(REPORT_JS)
+        .with_initialization_script(MEDIA_JS)
         .with_initialization_script(xhr_js(ports, &token))
         .with_initialization_script(WIZARD_JS)
         .with_asynchronous_custom_protocol("ac".into(), |_, request, responder| answer_request(request, responder))
@@ -905,6 +939,7 @@ pub fn run(options: Options) -> Result<i32, String> {
         .with_autoplay(true);
     // a scripted run (a check) reaches this computer only: the theme's news and video feeds never leave it
     let webview = builder.build_gtk(&vbox).map_err(|e| format!("the browser: {e}"))?;
+    vbox.pack_end(&note, false, false, 4);
     {
         // CEF's settings: file pages may read files and call ac://
         let wk = webview.webview();
@@ -917,8 +952,8 @@ pub fn run(options: Options) -> Result<i32, String> {
         if let Some(context) = wk.context() {
             if let Some(security) = context.security_manager() {
                 security.register_uri_scheme_as_cors_enabled("ac");
-                // the theme's pages over laid files: what file:// pages may do (local storage,
-                // reading the game's files, the bridge)
+                // the theme's pages: what file:// pages may do (local storage, reading the
+                // game's files, the bridge)
                 security.register_uri_scheme_as_local("acfile");
                 security.register_uri_scheme_as_secure("acfile");
                 security.register_uri_scheme_as_cors_enabled("acfile");
@@ -958,6 +993,7 @@ pub fn run(options: Options) -> Result<i32, String> {
             log,
             exit_code: 0,
             lists: shipped_lists(),
+            note,
         })
     });
     window.connect_delete_event(|_, _| {
