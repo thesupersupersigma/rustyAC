@@ -22,8 +22,8 @@ grep -vE '^\s*(#|$)' tools/proofs/render_list.txt | grep -E "^(${RENDER_ONLY:-.*
         "$RO" pose-of --tape "$tape" --tape-from "$frame" --pose "$pose" > /dev/null 2>&1 < /dev/null
         args=$(echo "$args" | sed "s#$p#$pose#")
     done
-    # Task Y5: RESIZE:<frame>:<W>x<H>, GLARE:<0-5>, PP_QUALITY:<0-5>, RAYS:1 (Y5d), DOF:<1-5>[,<focus m>] (Y6), SATURATION:<n> (Y7e) -> RENDER_ORACLE_<KEY> (see render_list.txt)
-    for key in RESIZE GLARE PP_QUALITY RAYS DOF SATURATION; do
+    # Task Y5: RESIZE:<frame>:<W>x<H>, GLARE:<0-5>, PP_QUALITY:<0-5>, RAYS:1 (Y5d), DOF:<1-5>[,<focus m>] (Y6), SATURATION:<n> (Y7e), HEAT_SHIMMER:1 (B1) -> RENDER_ORACLE_<KEY> (see render_list.txt)
+    for key in RESIZE GLARE PP_QUALITY RAYS DOF SATURATION HEAT_SHIMMER; do
         v=$(echo "$args" | grep -oE "(^| )$key:[^ ]+" | tr -d ' ')
         if [ -n "$v" ]; then export RENDER_ORACLE_$key=${v#$key:}; args=$(echo "$args" | sed "s#$v##"); else unset RENDER_ORACLE_$key; fi
     done
@@ -38,6 +38,9 @@ grep -vE '^\s*(#|$)' tools/proofs/render_list.txt | grep -E "^(${RENDER_ONLY:-.*
     detail=$(grep -m1 -E '^frame |frames:' "$out/$name.txt")
     if grep -q '^command log: IDENTICAL' "$out/$name.txt" && grep -q '^pixels: IDENTICAL' "$out/$name.txt" && ! grep -q 'DIFFERENT' "$out/$name.txt"; then
         verdict "$name" IDENTICAL "$detail"
+    elif grep -q "the game's code crashed" "$out/$name.txt" && grep -q "^render $name |" "$(dirname "$0")/expected_skips.txt"; then
+        # Task B1: a row the game is known to crash on (expected_skips.txt says where); any other crash stays an ERROR
+        skip "$name" "the game refuses the row"
     else
         verdict "$name" DIFFERENT "$(why "$out/$name.txt" 'DIFFERENT|rror|panic')"
     fi

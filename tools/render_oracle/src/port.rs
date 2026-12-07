@@ -233,7 +233,8 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
     let video = || rustyac_physics::data::ini::IniReader::from_text(std::path::Path::new("video.ini"), &crate::root::video_ini(args.width, args.height));
     if yebis && !profile.vr && !profile.oculus {
         let video = video();
-        // the filter from the game's working folder, the oracle root
+        // the filter from the game's working folder, the oracle root, then from its Documents
+        graphics.documents_folder = crate::root::documents().join("Assetto Corsa");
         // (the heat shimmer's sets: the game's race.ini CARS, one for CameraTripleScreen)
         camera.start_yebis(&mut graphics, &args.game, &args.root, video, if profile.triple { 1 } else { 1 + frame.others.len() })?;
     }

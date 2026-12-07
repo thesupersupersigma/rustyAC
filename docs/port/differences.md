@@ -77,13 +77,16 @@ does something else on purpose, each with its reason and the report that has the
 
 ## Crashes and stops the game has that rustyAC avoids
 
-- **A post-processing filter that is not there, or that lacks a key** (video.ini `[POST_PROCESS]
-  FILTER`, issue #4): the game crashes on a filter key that should hold two numbers and holds
-  fewer (`INIReader::getVector2`, as below); rustyAC draws that session without YEBIS and says so
-  once, on screen and in the log. A filter file that is not there draws the default filter, said
-  the same way (unproven: the game was not run on one). A section a filter lacks keeps the
-  default filter's values, as in the game. Before v1.1.8 all three drew a black world under the
-  HUD. (yebis.md)
+- **A post-processing filter with fewer numbers than a key takes** (video.ini `[POST_PROCESS]
+  FILTER`, issue #4): the game crashes at start on a filter key that should hold two numbers and
+  holds fewer (`INIReader::getVector2` reads a null token; render row `rb1_06` is that crash, an
+  expected skip); rustyAC draws that session without YEBIS and says so once, on screen and in the
+  log. The filter's other cases are the game's own rules, each a render row against the game: a
+  section the filter lacks keeps the default filter's values (`rb1_01`), a single-number key it
+  lacks is 0 (`rb1_02`), a filter only in `Documents/cfg/ppfilters` is read from there (`rb1_03`),
+  a name with no file leaves the default filter on (`rb1_04`; rustyAC also says so on screen, the
+  game only in its log), no name and `NONE` are the default (`rb1_05`). Before v1.1.8 a lacking
+  section and a missing file drew a black world under the HUD. (yebis.md)
 - **Triple screens without a full `cfg/triple_screen.ini`** (video.ini `[CAMERA] MODE=TRIPLE`): the
   game crashes on a missing file or a point with fewer than two numbers (`INIReader::getVector2`
   reads a null token); rustyAC stops with a message naming the file (the page's Full mode

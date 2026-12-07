@@ -284,3 +284,13 @@ ry7e_10 | --track spa --view chase --car ks_ferrari_f2004 --tape oracle/audio/ks
 ry7e_11 | --track spa --view chase --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/trk_lap.audiotape --tape-from 480 --frames 3 SATURATION:140
 # Task L1: [CHROMATIC_ABERRATION] ENABLED=0 on a flat camera: no init flag 0x40000, no draws 2 and 6 (as VR)
 rl1_01 | --track spa --view chase --post --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/trk_lap.audiotape --tape-from 3590 --ppfilter rustyac_caoff --frames 175 GLARE:3 PP_QUALITY:3 RAYS:1
+# Task B1 (issue #4): filters as a player's install can hold them (render_oracle makes them in its root): no [TONEMAPPING]
+# section (the default's values stay), no [VIGNETTING] STRENGTH (0), a filter only in Documents/cfg/ppfilters, a FILTER
+# with no file (the default stays, the heat shimmer made once) and no FILTER at all (the default read twice)
+rb1_01 | --track spa --view chase --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/trk_lap.audiotape --tape-from 480 --frames 3 --post --size 1280x720 --ppfilter rustyac_nosec GLARE:3 PP_QUALITY:3
+rb1_02 | --track spa --view chase --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/trk_lap.audiotape --tape-from 480 --frames 3 --post --size 1280x720 --ppfilter rustyac_nokey GLARE:3 PP_QUALITY:3
+rb1_03 | --track spa --view chase --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/trk_lap.audiotape --tape-from 480 --frames 3 --post --size 1280x720 --ppfilter rustyac_docs GLARE:3 PP_QUALITY:3
+rb1_04 | --track spa --view chase --post --fxaa --size 1280x720 --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/spa_launch.audiotape --frames 52 --ppfilter b1_no_such_filter HEAT_SHIMMER:1
+rb1_05 | --track spa --view chase --post --fxaa --size 1280x720 --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/spa_launch.audiotape --frames 52 --ppfilter NONE HEAT_SHIMMER:1
+# and one the game refuses (expected_skips.txt): one number where [CHROMATIC_ABERRATION] LATERAL_DISPERSION takes two
+rb1_06 | --track spa --view chase --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/trk_lap.audiotape --tape-from 480 --frames 3 --post --size 1280x720 --ppfilter rustyac_short2 GLARE:3 PP_QUALITY:3

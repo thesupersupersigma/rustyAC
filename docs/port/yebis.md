@@ -119,8 +119,15 @@ What the game does with a value (rules from code):
   `IniReader` (`crates/rustyac-physics/src/data/ini.rs`) does the same, the throw as an `Err`.
 - Every section sits behind `hasSection`, so a missing section leaves the pp field as it was: 0 on
   the first load (the constructor's `memset(&pp, 0, 0x648)`), the previous filter's value after a
-  filter change. The port builds its effect from the new filter alone, so a filter change to a filter
-  with a section missing is not the game's (not proven either way; no shipped filter lacks a section).
+  filter change. At start the previous filter is always `default` (the constructor's
+  `loadPPSet("default")`, then `PostProcessEffectsUpdater` 0x1400ab880 loads video.ini's `FILTER`), so
+  the port's `start_yebis` gives a filter the default's sections it lacks (render row `rb1_01`, Task B1).
+- Which file (`readPPSetOptions` 0x140026150, `loadPPSet` 0x140029960, Task B1): no name and `NONE`
+  are `default`, read a second time (`rb1_05`); `system/cfg/ppfilters/<name>.ini` in the game's folder,
+  else `cfg/ppfilters/<name>.ini` in the Documents folder itself, not in `Assetto Corsa` (`rb1_03`);
+  with neither the game prints "Couldn't load requested PP set" and goes on with the constructor's
+  default, YEBIS started once (`rb1_04`). A key that takes two numbers and holds fewer crashes the
+  game (`INIReader::getVector2` 0x140236300, row `rb1_06`).
 - "Shipped values" is every value in the 10 shipped filters. **done-proven**: rows vary the key
   (two or more shipped values, or a `TEST_FILTERS` edit in `tools/render_oracle/src/root.rs`), all
   IDENTICAL. **done-not-proven**: ported, but every row has the same value. **refused**: the port

@@ -248,36 +248,52 @@ impl CameraForwardYebis {
 
     /// Reads YEBIS from `root`'s acs.exe and makes its objects: call after [`Self::new`], outside
     /// a logged frame. `video` is video.ini; its `[POST_PROCESS] FILTER` names the ppfilter in
-    /// `data`'s `system/cfg/ppfilters` (the game's working folder). `heat_sets` is race.ini's
+    /// `data`'s `system/cfg/ppfilters` (the game's working folder), else in the Documents folder's
+    /// `cfg/ppfilters` (one above `graphics.documents_folder`). `heat_sets` is race.ini's
     /// [RACE] CARS (Sim::createCamera 0x1401982e0): the heat shimmer's sets.
     #[cfg(all(windows, not(feature = "backend-wgpu")))]
     pub fn start_yebis(&mut self, graphics: &mut Graphics, root: &std::path::Path, data: &std::path::Path, video: rustyac_physics::data::ini::IniReader, heat_sets: usize) -> Result<(), String> {
         let name = video.get_string("POST_PROCESS", "FILTER");
-        let load = |name: &str| rustyac_physics::data::ini::IniReader::load(&data.join("system/cfg/ppfilters").join(format!("{name}.ini")));
+        let folder = data.join("system/cfg/ppfilters");
+        let load = |folder: &std::path::Path, name: &str| rustyac_physics::data::ini::IniReader::load(&folder.join(format!("{name}.ini")));
+        // the ctor's loadPPSet("default")
+        let default = load(&folder, "default")?;
+        if !default.ready {
+            // (the caller draws without YEBIS and says so)
+            return Err(format!("{}: no such post-processing filter", default.filename.display()));
+        }
+        // PostProcessEffectsUpdater's loadPPSet(FILTER) 0x140029960: nothing for "default"; else
+        // readPPSetOptions 0x140026150: no name and "NONE" are the default read again, the file is
+        // looked for in the game's folder, then in Documents itself (Path::getDocumentPath, one
+        // folder above "Assetto Corsa"); with no file the ctor's default stays (issue #4), said once
+        let second = if name == "default" {
+            None
+        } else {
+            let file = if name.is_empty() || name == "NONE" { "default" } else { name.as_str() };
+            let documents = graphics.documents_folder.parent().unwrap_or(std::path::Path::new("")).join("cfg/ppfilters");
+            let found = [folder.as_path(), documents.as_path()].into_iter().map(|folder| load(folder, file)).find(|f| f.as_ref().map_or(true, |f| f.ready)).transpose()?;
+            if found.is_none() {
+                crate::yebis_cb::refuse(format!("No post-processing filter \"{name}\" in system/cfg/ppfilters or Documents/cfg/ppfilters (video.ini FILTER; the default filter is used)"));
+            }
+            found
+        };
         if video.get_int("POST_PROCESS", "HEAT_SHIMMER").unwrap_or(0) != 0 {
-            // the ctor's loadPPSet("default"), then PostProcessEffectsUpdater's loadPPSet(FILTER):
-            // each reads [HEAT_SHIMMER] and makes a particle manager (initPostProcessing)
+            // each filter read reads [HEAT_SHIMMER] and makes a particle manager (initPostProcessing)
             let mut heat = crate::heat_shimmer::HeatShimmer::new(heat_sets);
-            for name in if name == "default" { vec!["default"] } else { vec!["default", name.as_str()] } {
-                heat.read(&load(name)?)?;
+            for filter in std::iter::once(&default).chain(&second) {
+                heat.read(filter)?;
                 heat.remake(&mut graphics.crt_rand);
             }
             self.heat = Some(heat);
         }
-        let mut filter = load(&name)?;
-        if name != "default" {
-            if !filter.ready {
-                // unproven: (the game was not run on it) a file that is not there has no section,
-                // so by the rule below the default filter's values stay; said once (issue #4)
-                crate::yebis_cb::refuse(format!("No post-processing filter \"{name}\" in system/cfg/ppfilters (video.ini FILTER): the default filter is used"));
+        // every section sits behind hasSection: one the second filter lacks keeps the default's values
+        let filter = match second {
+            Some(mut filter) => {
+                filter.inherit_sections(&default);
+                filter
             }
-            // loadPPSet("default") came first: a section the filter lacks keeps its values (yebis.md)
-            filter.inherit_sections(&load("default")?);
-        }
-        if !filter.ready {
-            // (the caller draws without YEBIS and says so)
-            return Err(format!("{}: no such post-processing filter", filter.filename.display()));
-        }
+            None => default,
+        };
         // PFX_INITPARAM's particle count: m_uiMaxParticles with the shimmer, else YEBIS's 256
         let particles = self.heat.as_ref().map_or(256, |h| h.sets.iter().map(Vec::len).sum::<usize>().max(1) as u32);
         let base = crate::yebis::base_width(video.get_int("POST_PROCESS", "QUALITY").unwrap_or(0), self.width);

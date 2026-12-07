@@ -1165,9 +1165,10 @@ impl Game {
                     let name = acs.alloc(0x20);
                     write_wstring(acs, name, profile.ppfilter);
                     let load: extern "C" fn(*mut u8, *mut u8) -> bool = std::mem::transmute(acs.va(VA_CAMERA_FORWARD_YEBIS_LOAD_PP_SET));
-                    if !load(camera, name) {
-                        return Err(format!("loadPPSet({}) failed", profile.ppfilter));
-                    }
+                    // false = no such file in the game folder or Documents: the game goes on with the
+                    // ctor's default (PostProcessEffectsUpdater::loadConfigurationFile 0x1400abb70
+                    // does not look at the result), and so does the oracle
+                    load(camera, name);
                 }
                 camera
             };
