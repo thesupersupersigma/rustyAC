@@ -2563,6 +2563,7 @@ mod tests {
 
     /// The TrimCircle's hash after its upload in the game's logs (the gpulog texture hash: level 0, then the rows).
     #[test]
+    #[cfg(windows)] // the gpulog hash is Windows' only (its command log)
     fn trim_circle_equals_the_games() {
         let mut h = crate::gpulog::Fnv::new();
         h.u32(0);
