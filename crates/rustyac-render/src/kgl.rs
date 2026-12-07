@@ -104,6 +104,27 @@ pub struct Kgl {
     pub feature_level: D3D_FEATURE_LEVEL,
 }
 
+/// NOT AC: RUSTYAC_DIAG_POISON_TARGETS=1 fills every new render target with NaN (a driver need
+/// not hand out zeroed memory): a pass that reads a target before anything wrote it then shows.
+pub(crate) unsafe fn poison(context: &ID3D11DeviceContext, rtv: &Option<ID3D11RenderTargetView>) {
+    if let (Some(rtv), true) = (rtv, std::env::var_os("RUSTYAC_DIAG_POISON_TARGETS").is_some()) {
+        context.ClearRenderTargetView(rtv, &[f32::NAN; 4]);
+    }
+}
+
+/// NOT AC (the game drops these results): a device call that failed, said once per call name
+/// with Windows' error code. What it made is missing from then on (a target: nothing is drawn).
+pub(crate) fn said<T>(what: &'static str, result: windows::core::Result<T>) {
+    static SAID: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    if let Err(e) = result {
+        let mut said = SAID.lock().unwrap();
+        if !said.contains(&what) {
+            said.push(what);
+            eprintln!("ERROR: Direct3D's {what} failed: {e}");
+        }
+    }
+}
+
 fn err<T>(what: &str, result: windows::core::Result<T>) -> Result<T, String> {
     result.map_err(|e| format!("{what}: {e}"))
 }
@@ -116,6 +137,9 @@ impl Kgl {
     pub fn init(video: KglVideoSettings, options: DeviceOptions) -> Result<Kgl, String> {
         let levels = [D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0];
         let driver = if options.warp { D3D_DRIVER_TYPE_WARP } else { D3D_DRIVER_TYPE_HARDWARE };
+        // NOT AC: RUSTYAC_D3D_DEBUG=1 asks for Direct3D's debug layer (Windows' optional feature
+        // "Graphics Tools"); [`Kgl::debug_messages`] prints what it says
+        let flags = if std::env::var_os("RUSTYAC_D3D_DEBUG").is_some() { D3D11_CREATE_DEVICE_SINGLETHREADED | D3D11_CREATE_DEVICE_DEBUG } else { D3D11_CREATE_DEVICE_SINGLETHREADED };
         let mut device = None;
         let mut context = None;
         let mut swap_chain = None;
@@ -147,7 +171,7 @@ impl Kgl {
                             None,
                             driver,
                             HMODULE::default(),
-                            D3D11_CREATE_DEVICE_SINGLETHREADED,
+                            flags,
                             Some(&levels),
                             D3D11_SDK_VERSION,
                             Some(&sd),
@@ -161,7 +185,7 @@ impl Kgl {
                 None => {
                     err(
                         "D3D11CreateDevice",
-                        D3D11CreateDevice(None, driver, HMODULE::default(), D3D11_CREATE_DEVICE_SINGLETHREADED, Some(&levels), D3D11_SDK_VERSION, Some(&mut device), Some(&mut level), Some(&mut context)),
+                        D3D11CreateDevice(None, driver, HMODULE::default(), flags, Some(&levels), D3D11_SDK_VERSION, Some(&mut device), Some(&mut level), Some(&mut context)),
                     )?;
                 }
             }
@@ -291,13 +315,13 @@ impl Kgl {
         dd.Format = DXGI_FORMAT_D32_FLOAT;
         dd.ViewDimension = if samples == 1 { D3D11_DSV_DIMENSION_TEXTURE2D } else { D3D11_DSV_DIMENSION_TEXTURE2DMS };
         let mut dsv = None;
-        let _ = self.device.CreateDepthStencilView(&texture, Some(&dd), Some(&mut dsv));
+        said("CreateDepthStencilView", self.device.CreateDepthStencilView(&texture, Some(&dd), Some(&mut dsv)));
         let mut sd: D3D11_SHADER_RESOURCE_VIEW_DESC = std::mem::zeroed();
         sd.Format = DXGI_FORMAT_R32_FLOAT;
         sd.ViewDimension = if samples == 1 { D3D_SRV_DIMENSION_TEXTURE2D } else { D3D_SRV_DIMENSION_TEXTURE2DMS };
         sd.Anonymous.Texture2D = D3D11_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1 };
         let mut srv = None;
-        let _ = self.device.CreateShaderResourceView(&texture, Some(&sd), Some(&mut srv));
+        said("CreateShaderResourceView", self.device.CreateShaderResourceView(&texture, Some(&sd), Some(&mut srv)));
         if let (Some(d), Some(s)) = (com(&dsv), com(&srv)) {
             let name = kgl_log::new_name(d, "depth");
             kgl_log::set_name(s, &name);
@@ -326,7 +350,7 @@ impl Kgl {
                 RenderTargetWriteMask: mask,
             };
             let mut state = None;
-            let _ = self.device.CreateBlendState(&desc, Some(&mut state));
+            said("CreateBlendState", self.device.CreateBlendState(&desc, Some(&mut state)));
             self.blend_states[index] = state;
         }
     }
@@ -356,7 +380,7 @@ impl Kgl {
                 AntialiasedLineEnable: false.into(),
             };
             let mut state = None;
-            let _ = self.device.CreateRasterizerState(&desc, Some(&mut state));
+            said("CreateRasterizerState", self.device.CreateRasterizerState(&desc, Some(&mut state)));
             self.cull_states[index] = state;
             if index == 0 {
                 self.context.RSSetState(self.cull_states[0].as_ref());
@@ -556,7 +580,7 @@ impl Kgl {
         let desc = D3D11_BUFFER_DESC { ByteWidth: size as u32, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, CPUAccessFlags: 0, MiscFlags: 0, StructureByteStride: 0 };
         let mut buffer = None;
         unsafe {
-            let _ = self.device.CreateBuffer(&desc, None, Some(&mut buffer));
+            said("CreateBuffer", self.device.CreateBuffer(&desc, None, Some(&mut buffer)));
         }
         if buffer.is_none() {
             eprintln!("ERROR: CBuffer CreateBuffer failed size={size}");
@@ -617,7 +641,7 @@ impl Kgl {
         let init = D3D11_SUBRESOURCE_DATA { pSysMem: indices.as_ptr() as *const c_void, SysMemPitch: 0, SysMemSlicePitch: 0 };
         let mut buffer = None;
         unsafe {
-            let _ = self.device.CreateBuffer(&desc, Some(&init), Some(&mut buffer));
+            said("CreateBuffer", self.device.CreateBuffer(&desc, Some(&init), Some(&mut buffer)));
         }
         let name = match com(&buffer) {
             Some(k) => kgl_log::new_name(k, "ib"),
@@ -704,7 +728,7 @@ impl Kgl {
     /// (`kglCreateRenderTarget` 0x1400196e0).
     pub fn create_render_target(&self, format: DXGI_FORMAT, width: i32, height: i32, samples: i32, mips: i32) -> KglRenderTarget {
         unsafe {
-            let _ = self.device.CheckMultisampleQualityLevels(format, samples as u32);
+            said("CheckMultisampleQualityLevels", self.device.CheckMultisampleQualityLevels(format, samples as u32));
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: width as u32,
                 Height: height as u32,
@@ -718,12 +742,13 @@ impl Kgl {
                 MiscFlags: if mips != 1 { D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32 } else { 0 },
             };
             let mut texture = None;
-            let _ = self.device.CreateTexture2D(&desc, None, Some(&mut texture));
+            said("CreateTexture2D", self.device.CreateTexture2D(&desc, None, Some(&mut texture)));
             let mut rtv = None;
             let mut srv = None;
             if let Some(texture) = &texture {
-                let _ = self.device.CreateRenderTargetView(texture, None, Some(&mut rtv));
-                let _ = self.device.CreateShaderResourceView(texture, None, Some(&mut srv));
+                said("CreateRenderTargetView", self.device.CreateRenderTargetView(texture, None, Some(&mut rtv)));
+                poison(&self.context, &rtv);
+                said("CreateShaderResourceView", self.device.CreateShaderResourceView(texture, None, Some(&mut srv)));
             }
             if let (Some(r), Some(s)) = (com(&rtv), com(&srv)) {
                 let name = kgl_log::new_name(r, "rt");
@@ -737,11 +762,61 @@ impl Kgl {
     /// `kglCreateRenderTargetDepth` 0x1400197a0.
     pub fn create_render_target_depth(&self, width: i32, height: i32, samples: i32) -> Result<KglRenderTarget, String> {
         unsafe {
-            let _ = self.device.CheckMultisampleQualityLevels(DXGI_FORMAT_R32_TYPELESS, samples as u32);
+            said("CheckMultisampleQualityLevels", self.device.CheckMultisampleQualityLevels(DXGI_FORMAT_R32_TYPELESS, samples as u32));
             let mut target = self.depth_target(width, height, samples)?;
             target.samples = samples;
             kgl_log::line(format_args!("create_render_target_depth {width} {height} {samples} = {}", log_name(com(&target.depth_view))));
             Ok(target)
+        }
+    }
+
+    /// NOT AC: the graphics card, its driver and what it can do with the formats the world is
+    /// drawn into, in one line for the log (what a report of a wrong picture needs).
+    pub fn describe(&self) -> String {
+        unsafe {
+            let adapter = self.device.cast::<IDXGIDevice>().and_then(|d| d.GetAdapter());
+            let card = match &adapter {
+                Ok(adapter) => {
+                    let desc = adapter.GetDesc().unwrap_or_default();
+                    let length = desc.Description.iter().position(|c| *c == 0).unwrap_or(desc.Description.len());
+                    let driver = match adapter.CheckInterfaceSupport(&IDXGIDevice::IID) {
+                        Ok(v) => format!("{}.{}.{}.{}", (v >> 48) & 0xffff, (v >> 32) & 0xffff, (v >> 16) & 0xffff, v & 0xffff),
+                        Err(e) => format!("unknown ({e})"),
+                    };
+                    format!("{} ({:04x}:{:04x}), driver {driver}", String::from_utf16_lossy(&desc.Description[..length]), desc.VendorId, desc.DeviceId)
+                }
+                Err(e) => format!("an unknown adapter ({e})"),
+            };
+            let mut line = format!("Direct3D 11: {card}, feature level {:#x}", self.feature_level.0);
+            for (name, format) in [("RGBA16F", DXGI_FORMAT_R16G16B16A16_FLOAT), ("R11G11B10F", DXGI_FORMAT_R11G11B10_FLOAT), ("RGBA8", DXGI_FORMAT_R8G8B8A8_UNORM), ("D32F", DXGI_FORMAT_D32_FLOAT)] {
+                let support = self.device.CheckFormatSupport(format);
+                let (known, support) = (support.is_ok(), support.unwrap_or(0));
+                let can = |flag: D3D11_FORMAT_SUPPORT| if support & flag.0 as u32 != 0 { "yes" } else { "NO" };
+                let levels: Vec<String> = [2, 4, 8].into_iter().filter(|n| self.device.CheckMultisampleQualityLevels(format, *n).is_ok_and(|q| q != 0)).map(|n| n.to_string()).collect();
+                // (no resolve of the depth: the game resolves it with a shader of its own)
+                let (target, resolve) = if format == DXGI_FORMAT_D32_FLOAT { (can(D3D11_FORMAT_SUPPORT_DEPTH_STENCIL), "by shader") } else { (can(D3D11_FORMAT_SUPPORT_RENDER_TARGET), can(D3D11_FORMAT_SUPPORT_MULTISAMPLE_RESOLVE)) };
+                line += &format!("; {name}: {}target {target}, resolve {resolve}, MSAA {}", if known { "" } else { "UNKNOWN FORMAT, " }, if levels.is_empty() { "none".to_string() } else { levels.join("/") });
+            }
+            line
+        }
+    }
+
+    /// NOT AC: prints and empties the debug layer's messages (RUSTYAC_D3D_DEBUG=1; nothing without).
+    pub fn debug_messages(&self) {
+        let Ok(queue) = self.device.cast::<ID3D11InfoQueue>() else { return };
+        unsafe {
+            for i in 0..queue.GetNumStoredMessages() {
+                let mut len = 0;
+                let _ = queue.GetMessage(i, None, &mut len);
+                // u64s: the message's struct is aligned
+                let mut buffer = vec![0u64; len.div_ceil(8)];
+                let message = buffer.as_mut_ptr() as *mut D3D11_MESSAGE;
+                if queue.GetMessage(i, Some(message), &mut len).is_ok() {
+                    let text = std::slice::from_raw_parts((*message).pDescription, (*message).DescriptionByteLength.saturating_sub(1));
+                    eprintln!("D3D11 {:?} #{}: {}", (*message).Severity, (*message).ID.0, String::from_utf8_lossy(text));
+                }
+            }
+            queue.ClearStoredMessages();
         }
     }
 
@@ -754,6 +829,7 @@ impl Kgl {
                 if result.is_err() {
                     eprintln!("swapChain->Present failed");
                 }
+                said("Present", result.ok());
             }
         }
     }
@@ -878,13 +954,13 @@ impl Kgl {
                 CPUAccessFlags: 0,
                 MiscFlags: 0,
             };
-            let _ = self.device.CreateTexture2D(&depth_desc, None, Some(&mut cube.depth_texture));
+            said("CreateTexture2D", self.device.CreateTexture2D(&depth_desc, None, Some(&mut cube.depth_texture)));
             let mut dd: D3D11_DEPTH_STENCIL_VIEW_DESC = std::mem::zeroed();
             dd.Format = DXGI_FORMAT_D16_UNORM;
             dd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
             dd.Anonymous.Texture2D = D3D11_TEX2D_DSV { MipSlice: 0 };
             if let Some(texture) = &cube.depth_texture {
-                let _ = self.device.CreateDepthStencilView(texture, Some(&dd), Some(&mut cube.dsv_depth));
+                said("CreateDepthStencilView", self.device.CreateDepthStencilView(texture, Some(&dd), Some(&mut cube.dsv_depth)));
             }
             let format = if hdr { DXGI_FORMAT_R16G16B16A16_FLOAT } else { DXGI_FORMAT_R8G8B8A8_UNORM };
             let cube_desc = D3D11_TEXTURE2D_DESC {
@@ -899,20 +975,21 @@ impl Kgl {
                 CPUAccessFlags: 0,
                 MiscFlags: (D3D11_RESOURCE_MISC_GENERATE_MIPS.0 | D3D11_RESOURCE_MISC_TEXTURECUBE.0) as u32,
             };
-            let _ = self.device.CreateTexture2D(&cube_desc, None, Some(&mut cube.texture));
+            said("CreateTexture2D", self.device.CreateTexture2D(&cube_desc, None, Some(&mut cube.texture)));
             if let Some(texture) = &cube.texture {
                 for face in 0..6u32 {
                     let mut rd: D3D11_RENDER_TARGET_VIEW_DESC = std::mem::zeroed();
                     rd.Format = format;
                     rd.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
                     rd.Anonymous.Texture2DArray = D3D11_TEX2D_ARRAY_RTV { MipSlice: 0, FirstArraySlice: face, ArraySize: 1 };
-                    let _ = self.device.CreateRenderTargetView(texture, Some(&rd), Some(&mut cube.rtv_face[face as usize]));
+                    said("CreateRenderTargetView", self.device.CreateRenderTargetView(texture, Some(&rd), Some(&mut cube.rtv_face[face as usize])));
+                    poison(&self.context, &cube.rtv_face[face as usize]);
                 }
                 let mut sd: D3D11_SHADER_RESOURCE_VIEW_DESC = std::mem::zeroed();
                 sd.Format = format;
                 sd.ViewDimension = D3D_SRV_DIMENSION_TEXTURECUBE;
                 sd.Anonymous.TextureCube = D3D11_TEXCUBE_SRV { MostDetailedMip: 0, MipLevels: mips as u32 };
-                let _ = self.device.CreateShaderResourceView(texture, Some(&sd), Some(&mut cube.srv_cube));
+                said("CreateShaderResourceView", self.device.CreateShaderResourceView(texture, Some(&sd), Some(&mut cube.srv_cube)));
             }
         }
         let name = match com(&cube.srv_cube) {

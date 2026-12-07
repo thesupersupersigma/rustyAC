@@ -502,7 +502,7 @@ impl OculusTexture {
             let Some(buffer) = buffer(ovr, texture.chain, i) else { continue };
             let view = D3D11_RENDER_TARGET_VIEW_DESC { Format: DXGI_FORMAT(0x1c), ViewDimension: D3D11_RTV_DIMENSION_TEXTURE2D, Anonymous: D3D11_RENDER_TARGET_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_RTV { MipSlice: 0 } } };
             let mut rtv = None;
-            let _ = graphics.kgl.device.CreateRenderTargetView(&buffer, Some(&view), Some(&mut rtv));
+            crate::kgl::said("CreateRenderTargetView", graphics.kgl.device.CreateRenderTargetView(&buffer, Some(&view), Some(&mut rtv)));
             texture.rtv.extend(rtv);
             texture.textures.push(buffer);
         }

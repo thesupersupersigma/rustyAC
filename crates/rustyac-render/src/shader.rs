@@ -421,7 +421,7 @@ impl ShaderManager {
             _ => return None,
         };
         let mut layout = None;
-        let _ = kgl.device.CreateInputLayout(&elements, bytecode, Some(&mut layout));
+        crate::kgl::said("CreateInputLayout", kgl.device.CreateInputLayout(&elements, bytecode, Some(&mut layout)));
         if let Some(l) = &layout {
             let name = crate::kgl_log::new_name(l.as_raw() as usize, "layout");
             crate::kgl_log::line(format_args!("create_input_layout {} = {name}", elements.len()));

@@ -523,13 +523,19 @@ fn make_picture(options: &Options, width: u32, height: u32, info: &rustyac_game:
 
 #[cfg(windows)]
 fn make_picture(options: &Options, width: u32, height: u32, info: &rustyac_game::sim::CarInfo, others: &[rustyac_game::sim::CarInfo]) -> Result<Picture, String> {
+    let mut why = None;
     if !options.debug_view {
         match make_ac(options, width, height, info, others) {
             Ok(renderer) => return Ok(Picture::Ac(Box::new(renderer))),
-            Err(message) => eprintln!("WARNING: Assetto Corsa's renderer could not start ({message}); the debug view is drawn instead"),
+            Err(message) => why = Some(format!("Assetto Corsa's renderer can't draw {} at {} yet: {message}; drawing the simple view", options.car, options.track.as_deref().unwrap_or("the track"))),
         }
     }
+    // said here once and on the picture all the time (issue #4: a simple view with no reason)
+    if let Some(why) = &why {
+        eprintln!("WARNING: {why}");
+    }
     let mut renderer = DebugRenderer::new(width, height)?;
+    renderer.why = why;
     load_models(&mut renderer, options, info);
     Ok(Picture::Debug(Box::new(renderer)))
 }

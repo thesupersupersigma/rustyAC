@@ -610,6 +610,9 @@ mod device {
         };
         let mut rtv = None;
         err("CreateRenderTargetView", device.CreateRenderTargetView(&t, Some(&desc), Some(&mut rtv)))?;
+        if let Ok(context) = device.GetImmediateContext() {
+            crate::kgl::poison(&context, &rtv);
+        }
         Ok((Target { rtv: rtv.ok_or("yebis: no view")?, srv }, t))
     }
 

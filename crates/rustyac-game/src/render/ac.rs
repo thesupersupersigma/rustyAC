@@ -526,6 +526,16 @@ fn splits_of(camera: &DrivingCamera) -> [f32; 4] {
 /// A picture read back from the screen: width, height, RGBA (or why it could not be read).
 pub type ScreenShot = Result<(u32, u32, Vec<u8>), String>;
 
+/// The frame whose picture is checked for a black world (the exposure has settled by then).
+const BLACK_CHECK_FRAME: u64 = 10;
+
+/// The share of an RGBA picture's pixels that are black (every colour under 8 of 255).
+fn black_share(rgba: &[u8]) -> f32 {
+    let pixels = rgba.chunks_exact(4);
+    let count = pixels.len().max(1);
+    pixels.filter(|p| p[..3].iter().all(|c| *c < 8)).count() as f32 / count as f32
+}
+
 pub struct AcRenderer {
     graphics: Graphics,
     scene: Scene,
@@ -792,6 +802,9 @@ impl AcRenderer {
                 })
                 .unwrap_or_else(|_| "an unknown adapter".to_string())
         };
+        // NOT AC: the card, its driver and what it does with the world's formats, for a report
+        #[cfg(all(windows, not(feature = "wgpu")))]
+        eprintln!("{}", graphics.kgl.describe());
         // the loading screen's frame: the default state is there when the scene loads
         graphics.begin_scene();
         graphics.set_screen_space_mode();
@@ -1966,6 +1979,17 @@ FILTER=default
                 gui.add_message("Custom Shaders Patch", &msg);
             }
         }
+        // NOT AC: a world drawn black under a HUD that shows (issue #4) is said, once. Not while
+        // a call log is written: the read-back would be in it.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.frames == BLACK_CHECK_FRAME && !rustyac_render::kgl_log::on() && self.options.gpu_log.is_none() {
+            if let Ok((_, _, pixels)) = self.graphics.kgl.read_screen() {
+                let black = black_share(&pixels);
+                if black > 0.95 {
+                    eprintln!("WARNING: the world is drawn black ({:.0} % of the picture under the HUD is black): a bug of rustyAC or of the graphics driver; please send this log", black * 100.0);
+                }
+            }
+        }
         if self.gui.as_mut().is_some_and(|gui| gui.pre_gui()) {
             // (F8's picture: the page reads none back, the browser takes screenshots)
             #[cfg(not(target_arch = "wasm32"))]
@@ -2043,6 +2067,8 @@ FILTER=default
         let (width, height) = self.size();
         #[cfg(all(windows, not(feature = "wgpu")))]
         self.hud.draw(&self.graphics.kgl.context, &world[focus], info, width, height);
+        #[cfg(all(windows, not(feature = "wgpu")))]
+        self.graphics.kgl.debug_messages();
     }
 
     /// What the motion blur remembers of the last frame (`lastWorldMatrix`, `currentBlurAngle`).
@@ -2350,6 +2376,17 @@ impl rustyac_render::tyre_crew::CrewHost for CrewLink {
 fn saturation_step(s: f32, up: bool) -> (f32, String) {
     let s = if up { (s + 0.01).min(2.0) } else { (s - 0.01).max(0.0) };
     (s, format!("Saturation: {}%", (s * 100.0) as i32))
+}
+
+#[cfg(test)]
+mod black_tests {
+    #[test]
+    fn black_share_counts_pixels_dark_in_every_colour() {
+        // black, nearly black, a dark red (not black), white; alpha is not looked at
+        let picture = [0, 0, 0, 255, 7, 7, 7, 0, 200, 0, 0, 255, 255, 255, 255, 255];
+        assert_eq!(super::black_share(&picture), 0.5);
+        assert_eq!(super::black_share(&[]), 0.0);
+    }
 }
 
 #[cfg(test)]
