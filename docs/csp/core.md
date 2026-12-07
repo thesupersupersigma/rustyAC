@@ -2652,8 +2652,11 @@ are decoded at run time (+0x14080e0); its section and default are still to be tr
 **`run_all.sh --quick`, the csp area (owed by Resume 18, first, on d1c8435f + 9f08bec5):** 23m28s, 75 cases, 73
 identical, 2 different, 3 expected. The two are `refused off` / `refused csp` (Resume 16's install change,
 `vrc_rhp_showroom_model`, task K2's); the expected are the RSS 3, BDC S14 and tc_thermal rows, each pinned at step 0
-as before. `extension/internal/patch.lua` and `user.lua` were there. The other areas ran at the end of the session
-(below).
+as before. `extension/internal/patch.lua` and `user.lua` were there. The areas Resume 18's cut run never reached ran
+at the end of this session, on c31f2b72 + e9bc777f (1h21m, after waiting for the browser worktree's run): fresh 67/67,
+sound 4/4, gui 29/29, python 1/1, replays 6/6, browser 24/24, ai_page 10/10, launcher 2/2, all identical. Not run
+again: physics, dumps, render, shaders, net (identical on 9f08bec5 in Resume 18's run; this session's code is a module
+nothing calls yet, so it cannot change them). wasm clippy (`rustyac-physics`, both targets) clean.
 
 **G4 ported: `csp::tyre_post::post`** (rustyac-physics `src/csp/tyre_post.rs`). In order:
 - a contact at entry (r12b): height 0, nothing cast;
