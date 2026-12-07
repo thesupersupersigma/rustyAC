@@ -294,8 +294,10 @@ struct Ttl {
     /// live, shadow, the hinted body moved, the copy +0x27f91a5 flipped
     calls: [u64; 4],
     differ: [u64; 4],
-    /// calls where the port's body hint changed its contacts
+    /// calls where the port's body hint changed its contacts, and of them: no contact left, fewer
+    /// contacts, the same number (turned)
     turned: u64,
+    hint_split: [u64; 3],
     contacts: u64,
     shadow: usize,
     shadow_posr: usize,
@@ -341,7 +343,10 @@ pub(crate) unsafe fn ttl_hit(g1: usize, g2: usize, flags: u32, at: usize, origin
         let port = rustyac_ode::csp_ttl::collide_ttl(&a, &bounds(g1), &bm, &bounds(b), flags, g1, b, prefilter, edges, hint);
         if hint.is_some() {
             let plain = rustyac_ode::csp_ttl::collide_ttl(&a, &bounds(g1), &bm, &bounds(b), flags, g1, b, prefilter, edges, None);
-            t.turned += (plain.len() != port.len() || plain.iter().zip(&port).any(|(x, y)| bits(x) != bits(y))) as u64;
+            if plain.len() != port.len() || plain.iter().zip(&port).any(|(x, y)| bits(x) != bits(y)) {
+                t.turned += 1;
+                t.hint_split[if port.is_empty() { 0 } else if port.len() < plain.len() { 1 } else { 2 }] += 1;
+            }
         }
         buf.iter_mut().for_each(|x| *x = 0);
         let n = csp(g1, b, flags, buf.as_mut_ptr(), 96);
@@ -421,8 +426,8 @@ pub(crate) fn ttl_finish() -> String {
     let Some(t) = guard.as_ref() else { return String::new() };
     let mut s = format!("ttl live {} calls {} differ, shadow {} calls {} differ, {} contacts\n", t.calls[0], t.differ[0], t.calls[1], t.differ[1], t.contacts);
     s.pop();
-    s.push_str(&format!("; one body: moved {} calls {} differ, copy flipped {} calls {} differ, the hint changed {} results
-", t.calls[2], t.differ[2], t.calls[3], t.differ[3], t.turned));
+    s.push_str(&format!("; one body: moved {} calls {} differ, copy flipped {} calls {} differ, the hint changed {} results (no contact left {}, fewer {}, same number turned {})
+", t.calls[2], t.differ[2], t.calls[3], t.differ[3], t.turned, t.hint_split[0], t.hint_split[1], t.hint_split[2]));
     t.first.iter().for_each(|f| s.push_str(&format!("ttl first: {f}\n")));
     s
 }
