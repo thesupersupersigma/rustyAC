@@ -141,7 +141,7 @@ pub(crate) unsafe fn enter(world: usize, buf: usize, n: i32, g1: usize, rsp: usi
         }
     }
     let switches = switches(dll, &bodies);
-    let path = format!("classes {} {} bodies {} {} data {} {} tag {} {} cat {} {} sw {:?}", s1.class, s2.class, p1 != 0, p2 != 0, !s1.no_data, !s2.no_data, s1.tag.is_some(), s2.tag.is_some(), s1.category, s2.category, switches);
+    let path = format!("classes {} {} bodies {} {} data {} {} tag {} {} cat {} {} sw {:?} smooth now {} copy {}", s1.class, s2.class, p1 != 0, p2 != 0, !s1.no_data, !s2.no_data, s1.tag.is_some(), s2.tag.is_some(), s1.category, s2.category, switches, read::<u8>(dll + 0x280_3207), read::<u8>(dll + 0x27f_91a5));
     *st.paths.entry(path).or_default() += 1;
     let call = Call {
         hit: st.hits,

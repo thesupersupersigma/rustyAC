@@ -2552,3 +2552,45 @@ tc_thermal checks above rerun on that binary: unchanged. `extension/internal/pat
 port's own drive makes no car-mesh-on-track pair yet. The port's `Switches` stay at their defaults (all off), as
 before. Wiring sets `sooner`/`smooth` from CSP's config together with the hook (with the glue).
 
+
+### C5l Resume 18: the two proof questions, the smoothing's pair, the trimesh collider's body hint
+
+**`csp.sh` and its oracle.** `csp.sh` does build `csp_oracle` every run: `tool csp_oracle` (lib.sh) runs `cargo build
+--release --locked` on `tools/csp_oracle/Cargo.toml`, whose path dependencies are the port crates, and `run_all.sh`
+never names it in `PROOF_BUILT`. Checked: a build on an unchanged tree takes 1 s and keeps the binary; touching
+`joints.rs` relinks it (26 s). Every other area builds what it runs (`tool car_oracle` / `chassis_compare` /
+`render_oracle` / `audio_oracle` / `math_proof`, or `run_all.sh` before the areas; `render_wgpu.sh` its own cargo).
+Resume 17's reading was wrong: the three `core` cases differed because 58f6888a (Resume 16) added the d read to
+`joints::side` after Resume 16's own quick run, and no csp run happened between that commit and Resume 17's quick
+run. The hole is in the order of the checks, not the script: a change to `csp_oracle` that the `core` /
+`collision` cases share needs those cases run before its commit.
+
+**What 77a1570a dropped, and where it is still compared:**
+- **category** (+0x90): the oracle's kept `Geom.category` still holds the game's +0x90 for every geom, and
+  `describe` prints it (`cat`): the `core` cases compare it for every car-space geom at every world step
+  (`port.rs`, car spaces) and for every track geom at load (`loader_compare`). Only the copy in `Side` is 0; the
+  port fills that copy from `Geom.category` at the joint maker (`csp_collision::side`), and kind `j` reads it from
+  the geom on each call. Nothing is lost.
+- **d** (object +40): CSP has it only on a car mesh collider's object (+0x926430, a trimesh with a body); the joint
+  maker reads it only on the side with the body. The oracle reads it on every trimesh with a body and the `core`
+  cases compare it in `side` at every step (the port's 1.0 from `add_mesh_collider`, later `set_mesh_soft`). A
+  bodiless track trimesh's +40 belongs to another object (the track's mesh data), never read as d: 0 on both sides.
+
+**The smoothing's last pair (`collision.rs` shortcut closed).** CSP keeps a hash of the last pair's geom pointers
+(world +12916) and writes it only in the smoothing block, which only a trimesh with a body against one without
+reaches (+0x92ce22). The oracle's kind `q` state now hashes every such pair of the world, in both orders (it
+looked only among the kept pairs), and stops as not handled if two share the hash. `CSP_ORACLE_SMOOTH=1` turns
+the smoothing on at each collision step's entry (switch set, copy +0x27f91a5 clear). tc_thermal lap 4000 steps,
+`BRK=92c2b0q re/scratch/taskC5l/r18/q.sh`: natural 2305 joints, 0 differ (no stored pair: the copy is set on this
+install); smoothing on 2162 joints, 0 differ, a stored pair at 486 step entries, **381 of them not a kept pair**
+(the shortcut would have handed the port none there).
+
+**Found: the trimesh collider's body hint is not in the port.** Kind `j` now labels each call with the raw bytes:
+on this install `SMOOTH_COLLISIONS` is 1 and its copy +0x27f91a5 is 1 on all 917 calls. With the copy set,
+`dCollideTTL` (+0x16bc1b0) passes +0x16bce00 a hint when exactly one geom has a body (the car mesh on the track):
+the body's position (geom +312), ±1.0 (+1 when the first geom has it) and which side. +0x16bce00's tail then, when
+the deepest face found is that side's, depth ≥ 0 and contacts > 0: the contacts' mean against the body position,
+scaled by the sign, dotted with the normal; when `|dot| > 0.1·|offset|` and the dot is negative, it clips again with
+the normal reversed (+0x16bca70) and, at depth ≥ 0, takes that result with the normal turned. `csp_ttl::collide_ttl`
+has no hint. The tc_thermal lap never takes the turn (kind `q` 0 differ on its 351 car-mesh calls), but the wiring
+makes these pairs in the port's own drive, so it has to be ported (next).
