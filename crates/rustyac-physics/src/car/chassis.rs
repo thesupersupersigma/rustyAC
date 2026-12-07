@@ -3110,7 +3110,8 @@ pub struct CspHitOut {
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn csp_hit(f: &mut CspHitFields, i: &CspHitInput) -> Option<CspHitOut> {
     let speed = i.speed * i.scale;
-    if speed * 0.003 == 0.0 {
+    // `ucomiss`/`jz` without a parity check (+0x587dad): NaN counts as zero
+    if speed * 0.003 == 0.0 || speed.is_nan() {
         return None;
     }
     // shortcut: online CSP leaves a sleeping car asleep unless [ONLINE] CUSTOM_MOTION (byte
@@ -3383,7 +3384,7 @@ impl RollingChassis {
         let group = shape.map_or(0, |s| s.group);
         let input = CspHitInput {
             speed: c.speed,
-            scale: if other.is_some() { (theirs / mine).min(1.0) } else { 1.0 },
+            scale: c.scale * if other.is_some() { (theirs / mine).min(1.0) } else { 1.0 },
             group,
             with_car: other.is_some(),
             local,

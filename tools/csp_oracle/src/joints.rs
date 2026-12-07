@@ -6,17 +6,30 @@
 //! joints CSP added and compares them with `rustyac_ode::csp_collide::contact_joints` on the same
 //! inputs: count, kind, contact (surface, geometry, fdir1) bit for bit, bodies, reverse flag.
 //! Each entry also runs CSP's deep-contact softening (+0x91c520) and the port's on made-up
-//! inputs under both MXCSR settings.
+//! inputs under both MXCSR settings. The port's normal smoothing starts from CSP's world state at
+//! the entry (+12880..+12920) and is compared with it at the return (C5l Resume 17).
+//! CSP_ORACLE_JOINTS=1 turns the joint maker's smoothing on (`SMOOTH_COLLISIONS` set, its copy from
+//! the core's creation +0x27f91a5 clear) and forces, on every tenth call for a car mesh against the
+//! track, in turn what no lap reaches: a tagged track surface (every other time with the normals
+//! turned towards z), the track geom's category 2, `ENABLE_MESH_COLLIDER_SOONER` off, the world's
+//! last normal reversed, the mesh's d at 0.5 or NaN (that call's joints get the plain surface after
+//! the compare, so the drive goes on), the copy +0x27f91a5 set; and now and then (one of them a
+//! tagged call) hands the pair over the other way round ([`swap`]).
 
 use crate::read;
 use rustyac_ode::csp_btl::ContactGeom;
-use rustyac_ode::csp_collide::{contact_joints, soften, NewJoint, Side, Switches};
+use rustyac_ode::csp_collide::{contact_joints, soften, NewJoint, Side, Smooth, Switches};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 struct Call {
     hit: u64,
     world: usize,
+    dll: usize,
+    pair: (usize, usize),
+    smooth: Smooth,
+    /// what the forcing changed for this call only: (address, old value, bytes)
+    saved: Vec<(usize, u64, usize)>,
     head: usize,
     contacts: Vec<ContactGeom>,
     sides: [Side; 2],
@@ -40,6 +53,38 @@ struct State {
     rng: u64,
     soft: [(u64, u64); 2],
     open: HashMap<u32, Vec<Call>>,
+    mesh_calls: u64,
+    /// the mesh calls [`swap`] saw
+    swap_calls: u64,
+    /// the forced call with d NaN (its joints get the plain surface after the compare)
+    nan_call: bool,
+}
+
+/// A stand-in tagged surface object: floats +48..+56 its motion.
+static mut FAKE_TAG: [f32; 16] = [0.0; 16];
+
+/// CSP's hash of a geom pair (+0x92d01e: +0x1647300 of each pointer, then a boost-style combine).
+pub(crate) unsafe fn pair_hash(dll: usize, g1: usize, g2: usize) -> u32 {
+    let h: extern "C" fn(*const usize, usize) -> u64 = std::mem::transmute(dll + 0x164_7300);
+    let (a, b) = (h(&g1, 8), h(&g2, 8));
+    let x = ((a >> 2).wrapping_add(0x9e37_79b9).wrapping_add((a << 6).wrapping_add(b))) ^ a;
+    (x >> 32) as u32 ^ x as u32
+}
+
+/// The world's smoothing state (+12880..+12920) as the port keeps it: the pair is the first of
+/// `pairs` whose hash CSP holds.
+pub(crate) unsafe fn smooth_state(world: usize, dll: usize, mut pairs: impl Iterator<Item = (usize, usize)>) -> Smooth {
+    let v = |o: usize| [read::<f32>(world + o), read(world + o + 4), read(world + o + 8)];
+    let h = read::<u32>(world + 12916);
+    Smooth { pos: v(12880), last: v(12892), stored: v(12904), pair: pairs.find(|&(a, b)| pair_hash(dll, a, b) == h), on: read::<u8>(world + 12920) != 0 }
+}
+
+fn smooth_bits(s: &Smooth) -> ([u32; 9], Option<(usize, usize)>, bool) {
+    let mut b = [0; 9];
+    for (i, v) in s.pos.iter().chain(&s.last).chain(&s.stored).enumerate() {
+        b[i] = v.to_bits();
+    }
+    (b, s.pair, s.on)
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -65,7 +110,11 @@ pub(crate) unsafe fn side(geom: usize) -> (Side, usize) {
     let class = read::<i32>(geom + 8);
     // a car mesh collider's object +40 (d); the joint maker reads it only on the side with the body
     let d = if class == 8 && data != 0 && data & 1 == 0 { read::<f32>(data + 40) } else { 1.0 };
-    (Side { class, no_data: data == 0 || data & 1 != 0, body: None, grip, special, weight, d }, body)
+    let tag = (class == 8 && data & 1 != 0).then(|| {
+        let t = data & !1;
+        [read(t + 48), read(t + 52), read(t + 56)]
+    });
+    (Side { class, no_data: data == 0 || data & 1 != 0, body: None, grip, special, weight, d, tag, category: read(geom + 0x90) }, body)
 }
 
 /// The maker's entry: `rsp` is the stack pointer at the break (the fifth argument at +0x28).
@@ -74,6 +123,7 @@ pub(crate) unsafe fn enter(world: usize, buf: usize, n: i32, g1: usize, rsp: usi
     let mut guard = STATE.lock().unwrap();
     let st = guard.get_or_insert_with(Default::default);
     st.hits += 1;
+    let saved = if std::env::var_os("CSP_ORACLE_JOINTS").is_some() { force(st, world, buf, n, g1, g2, dll) } else { Vec::new() };
     let contacts = (0..n.max(0) as usize)
         .map(|i| {
             let c = buf + i * 96;
@@ -90,11 +140,15 @@ pub(crate) unsafe fn enter(world: usize, buf: usize, n: i32, g1: usize, rsp: usi
         }
     }
     let switches = switches(dll, &bodies);
-    let path = format!("classes {} {} bodies {} {} data {} {} sw {:?}", s1.class, s2.class, p1 != 0, p2 != 0, !s1.no_data, !s2.no_data, switches);
+    let path = format!("classes {} {} bodies {} {} data {} {} tag {} {} cat {} {} sw {:?}", s1.class, s2.class, p1 != 0, p2 != 0, !s1.no_data, !s2.no_data, s1.tag.is_some(), s2.tag.is_some(), s1.category, s2.category, switches);
     *st.paths.entry(path).or_default() += 1;
     let call = Call {
         hit: st.hits,
         world,
+        dll,
+        pair: (g1, g2),
+        smooth: smooth_state(world, dll, std::iter::once((g1, g2))),
+        saved,
         head: read::<usize>(read::<usize>(world + 0x10) + 0x30),
         contacts,
         sides: [s1, s2],
@@ -105,6 +159,105 @@ pub(crate) unsafe fn enter(world: usize, buf: usize, n: i32, g1: usize, rsp: usi
     };
     st.open.entry(thread).or_default().push(call);
     soft_check(st, dll);
+}
+
+/// CSP_ORACLE_JOINTS, at the maker's entry before [`enter`]: on some calls for a car mesh against
+/// the track the pair the other way round, as `dCollide` hands a reversed pair (the geoms swapped
+/// in `context`'s r9 and the stack, each contact's normal reversed and its geoms and sides
+/// swapped). Returns the first geom.
+pub(crate) unsafe fn swap(context: usize, buf: usize, n: i32, g1: usize, rsp: usize) -> usize {
+    if std::env::var_os("CSP_ORACLE_JOINTS").is_none() {
+        return g1;
+    }
+    let g2 = read::<usize>(rsp + 0x28);
+    let (b1, b2) = (read::<usize>(g1 + 0x18), read::<usize>(g2 + 0x18));
+    if read::<i32>(g1 + 8) != 8 || read::<i32>(g2 + 8) != 8 || (b1 != 0) == (b2 != 0) {
+        return g1;
+    }
+    let count = {
+        let mut guard = STATE.lock().unwrap();
+        let st = guard.get_or_insert_with(Default::default);
+        st.swap_calls += 1;
+        st.swap_calls
+    };
+    // 80 + 140j: the same call as force's tagged k = 8, 22, ..
+    if count % 140 != 80 && count % 25 != 3 {
+        return g1;
+    }
+    *((context + 0xc0) as *mut usize) = g2;
+    *((rsp + 0x28) as *mut usize) = g1;
+    for i in 0..n.max(0) as usize {
+        let c = buf + i * 96;
+        for o in [32, 40, 48] {
+            *((c + o) as *mut f64) = -read::<f64>(c + o);
+        }
+        let (a, b) = (read::<usize>(c + 72), read::<usize>(c + 80));
+        (*((c + 72) as *mut usize), *((c + 80) as *mut usize)) = (b, a);
+        let (a, b) = (read::<i32>(c + 88), read::<i32>(c + 92));
+        (*((c + 88) as *mut i32), *((c + 92) as *mut i32)) = (b, a);
+    }
+    g2
+}
+
+/// CSP_ORACLE_JOINTS: for a car mesh against the track, the next forced input (see the top).
+unsafe fn force(st: &mut State, world: usize, buf: usize, n: i32, g1: usize, g2: usize, dll: usize) -> Vec<(usize, u64, usize)> {
+    let mut saved = Vec::new();
+    let mut put = |at: usize, v: u64, size: usize| {
+        saved.push((at, read::<u64>(at), size));
+        std::ptr::copy_nonoverlapping(&v as *const u64 as *const u8, at as *mut u8, size);
+    };
+    *((dll + 0x280_3207) as *mut u8) = 1;
+    *((dll + 0x27f_91a5) as *mut u8) = 0;
+    let (b1, b2) = (read::<usize>(g1 + 0x18), read::<usize>(g2 + 0x18));
+    if read::<i32>(g1 + 8) != 8 || read::<i32>(g2 + 8) != 8 || (b1 != 0) == (b2 != 0) {
+        return saved;
+    }
+    st.mesh_calls += 1;
+    if !st.mesh_calls.is_multiple_of(10) {
+        return saved;
+    }
+    let k = st.mesh_calls / 10;
+    let (car, track) = if b1 != 0 { (g1, g2) } else { (g2, g1) };
+    match k % 7 {
+        1 => {
+            let r = st.rng.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ k;
+            st.rng = r | 1;
+            let t = &raw mut FAKE_TAG;
+            for i in 0..3 {
+                (*t)[12 + i] = if k % 21 == 1 { 0.0 } else { ((r >> (16 * i)) & 0xffff) as f32 / 65535.0 - 0.5 };
+            }
+            put(track + 0x10, t as usize as u64 | 1, 8);
+            if k % 14 == 8 {
+                // the contacts' normals turned towards z: the plane space's other branch
+                for i in 0..n.max(0) as usize {
+                    let c = buf + i * 96;
+                    // the largest component swapped into z
+                    let m = (0..3).max_by(|&a, &b| read::<f64>(c + 32 + 8 * a).abs().total_cmp(&read::<f64>(c + 32 + 8 * b).abs())).unwrap();
+                    let (v, z) = (read::<u64>(c + 32 + 8 * m), read::<u64>(c + 48));
+                    *((c + 32 + 8 * m) as *mut u64) = z;
+                    *((c + 48) as *mut u64) = v;
+                }
+                st.notes.push(format!("forced call {k}: {n} contacts, normals turned towards z, first {:?}", [read::<f64>(buf + 32), read::<f64>(buf + 40), read::<f64>(buf + 48)]));
+            }
+        }
+        2 => put(track + 0x90, 2, 4),
+        3 => put(dll + 0x280_320a, 0, 1),
+        4 => {
+            for o in [12892, 12896, 12900] {
+                *((world + o) as *mut f32) = -read::<f32>(world + o);
+            }
+        }
+        5 => {
+            let data = read::<usize>(car + 0x10);
+            if data != 0 && data & 1 == 0 {
+                put(data + 40, if k % 14 == 5 { f32::NAN } else { 0.5f32 }.to_bits() as u64, 4);
+                st.nan_call = k % 14 == 5;
+            }
+        }
+        6 => put(dll + 0x27f_91a5, 1, 1),
+        _ => {}
+    }
+    saved
 }
 
 /// CSP's softening (+0x91c520) and the port's on made-up inputs, both MXCSR settings.
@@ -167,6 +320,10 @@ pub(crate) unsafe fn leave(thread: u32) {
     let mut guard = STATE.lock().unwrap();
     let Some(st) = guard.as_mut() else { return };
     let Some(call) = st.open.get_mut(&thread).and_then(|v| v.pop()) else { return };
+    let nan = std::mem::take(&mut st.nan_call);
+    for &(at, v, size) in call.saved.iter().rev() {
+        std::ptr::copy_nonoverlapping(&v as *const u64 as *const u8, at as *mut u8, size);
+    }
     // the joints CSP added, oldest first
     let mut added = Vec::new();
     let mut j = read::<usize>(read::<usize>(call.world + 0x10) + 0x30);
@@ -181,7 +338,8 @@ pub(crate) unsafe fn leave(thread: u32) {
         return;
     }
     let bodies: Vec<_> = call.words.iter().map(|w| crate::island::body(w)).collect();
-    let port = match contact_joints(&call.contacts, &call.sides[0], &call.sides[1], &bodies, &call.switches) {
+    let mut smooth = call.smooth;
+    let port = match contact_joints(&call.contacts, &call.sides[0], &call.sides[1], &bodies, &call.switches, &mut smooth) {
         Ok(p) => p,
         Err(e) => {
             st.skipped += 1;
@@ -200,6 +358,31 @@ pub(crate) unsafe fn leave(thread: u32) {
         if let Some(d) = differs(k, j, p, &call.bodies) {
             bad.push(d);
         }
+    }
+    if nan {
+        for &j in &added {
+            for (o, v) in [(0xa8, 0x701c), (0xb0, 0.25f64.to_bits()), (0xd8, 0.01f64.to_bits()), (0xe8, 0.3f64.to_bits()), (0xf0, 0.0001f64.to_bits())] {
+                *((j + o) as *mut u64) = v;
+            }
+        }
+    }
+    let csp = smooth_state(call.world, call.dll, std::iter::once(call.pair));
+    if smooth_bits(&csp) != smooth_bits(&smooth) {
+        bad.push(format!("smoothing state csp {csp:?} port {smooth:?}"));
+    }
+    // what the mesh-on-track paths reached
+    let [a, b] = &call.sides;
+    if a.class == 8 && b.class == 8 && a.body.is_some() != b.body.is_some() {
+        let mut reached = |k: &str, n: usize| *st.paths.entry(format!("mesh on track: {k}")).or_default() += n as u64;
+        reached("calls", 1);
+        reached("reversed joints", port.iter().filter(|p| p.reverse).count());
+        reached("reversed tagged joints", port.iter().filter(|p| p.reverse && p.contact.mode == 0x70e6).count());
+        reached("tagged joints", port.iter().filter(|p| p.contact.mode == 0x70e6).count());
+        reached("tagged joints, |n.z| > sqrt 1/2", port.iter().filter(|p| p.contact.mode == 0x70e6 && p.geom.normal[2].abs() > std::f64::consts::FRAC_1_SQRT_2).count());
+        reached("soft joints", port.iter().filter(|p| p.scale != 1.0).count());
+        reached("smoothed normals", port.iter().filter(|p| p.contact.normal[..3] != p.geom.normal[..]).count());
+        reached("smoothing turned on", (!call.smooth.on && smooth.on) as usize);
+        reached("smoothing turned off", (call.smooth.on && !smooth.on) as usize);
     }
     if !bad.is_empty() {
         st.differ += 1;
@@ -254,6 +437,8 @@ pub(crate) unsafe fn switches(dll: usize, bodies: &[usize]) -> Switches {
         surface_mix: read::<u32>(dll + 0x26b_9e88) != 0,
         soft_deep: read::<u8>(dll + 0x280_3208 + 6) != 0,
         car_pairs: read::<u8>(dll + 0x280_3220 + 1) != 0 || flag200,
+        sooner: read::<u8>(dll + 0x280_320a) != 0,
+        smooth: read::<u8>(dll + 0x280_3207) != 0 && read::<u8>(dll + 0x27f_91a5) == 0,
     }
 }
 

@@ -1333,6 +1333,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         if dump == 'j' {
             // the joint maker's return site (a tail call's caller's): a break of its own, kind 'k'
             let rsp = read::<usize>(context + 0x98);
+            let r9 = crate::joints::swap(context, rdx, r8 as i32, r9, rsp);
             crate::joints::enter(rcx, rdx, r8 as i32, r9, rsp, DLL_BASE.load(Ordering::Relaxed), GetCurrentThreadId());
             let ret = read::<usize>(rsp);
             let mut breaks = BREAKS.lock().unwrap();

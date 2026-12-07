@@ -202,7 +202,11 @@ unsafe fn state(st: &mut State, dll: usize, w: usize, bodies: &[usize]) -> Resul
         }
     }
     let collider = std::mem::transmute::<usize, extern "C" fn() -> usize>(dll + 0x16c_b700)() + 0x4870;
+    // shortcut: the smoothing's last pair is looked for among the kept pairs only; look wider if a
+    // run with SMOOTH_COLLISIONS on differs here
+    let smooth = crate::joints::smooth_state(w, dll, pairs.iter().map(|&(a, b)| (ptrs[a], ptrs[b])));
     let col = Collision {
+        smooth,
         geoms,
         meshes: std::mem::take(&mut st.meshes).into_iter().map(std::sync::Arc::new).collect(),
         cars: car_spaces,

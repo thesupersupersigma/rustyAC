@@ -16,7 +16,7 @@
 //! track's hash space of trimeshes; anything else gives [`Unhandled`].
 
 use crate::csp_btl::{collide_btl, ContactGeom, Mesh};
-use crate::csp_collide::{contact_joints, NewJoint, Side, Switches, Unhandled};
+use crate::csp_collide::{contact_joints, NewJoint, Side, Smooth, Switches, Unhandled};
 use crate::csp_opcode::{aabb_test, BoxTc};
 use crate::csp_reduce::{reduce, Reduce};
 use crate::csp_space::{overlap, HashSpace};
@@ -131,9 +131,16 @@ pub struct Collision {
     pub aabb_limit: i32,
     pub full_box_box: bool,
     pub switches: Switches,
+    /// the joint maker's normal smoothing (world +12880..+12920)
+    pub smooth: Smooth,
 }
 
 const REDUCE: Reduce = Reduce { per_group: 4, groups: 1, total: 4, same_normal: 0.95 };
+
+/// The joint maker's view of a geom, with its category bits.
+fn side(g: &Geom) -> Side {
+    Side { category: g.category, ..g.side }
+}
 
 fn is_space(g: &Geom) -> bool {
     matches!(g.shape, Shape::Space { .. })
@@ -379,7 +386,7 @@ fn pair_joints(c: &mut Collision, bodies: &[Body<f64>], a: usize, b: usize, out:
     if n == 0 {
         return Err(Unhandled("a reduction keeping no contact"));
     }
-    out.extend(contact_joints(&contacts, &c.geoms[a].side, &c.geoms[b].side, bodies, &c.switches)?);
+    out.extend(contact_joints(&contacts, &side(&c.geoms[a]), &side(&c.geoms[b]), bodies, &c.switches, &mut c.smooth)?);
     Ok(true)
 }
 
@@ -422,7 +429,7 @@ fn car_geoms(c: &mut Collision, bodies: &[Body<f64>], a: usize, b: usize, out: &
     if reduce_by_load(&mut contacts, &mut c.load, w as f64, few) == 0 {
         return Err(Unhandled("a reduction keeping no contact"));
     }
-    out.extend(contact_joints(&contacts, &c.geoms[a].side, &c.geoms[b].side, bodies, &c.switches)?);
+    out.extend(contact_joints(&contacts, &side(&c.geoms[a]), &side(&c.geoms[b]), bodies, &c.switches, &mut c.smooth)?);
     c.car_pairs.push((a, b));
     Ok(())
 }

@@ -8,6 +8,7 @@
 
 use crate::read;
 use rustyac_physics::car::chassis::{csp_hit, CspHitFields, CspHitInput, CspHitOut};
+use rustyac_ode::csp_collide::soft_d2;
 use rustyac_physics::vecmath::Vec3f;
 use std::cell::RefCell;
 use std::sync::Mutex;
@@ -72,10 +73,15 @@ pub unsafe fn hit(at: usize, dll: usize, context: usize) -> Option<usize> {
         let to_local: extern "C" fn(usize, *mut [f32; 3], usize) = std::mem::transmute(read::<usize>(read::<usize>(body) + 0x58));
         let mut local = [0f32; 3];
         to_local(body, &mut local, pos);
-        // the contact maker's mass scale against the port's (on_csp_collision): the other body's
-        // mass over this car's (the wrappers' +176), at most 1
+        // the contact maker's mass scale against the port's (on_csp_collision): its own factor
+        // (d² on a mesh collider's soft track contact, the port's soft_d2 on this pair) times the
+        // other body's mass over this car's (the wrappers' +176), at most 1
         let mine = read::<f32>(read::<usize>(context + 0x88) + 176);
-        let scale = if other != 0 { (read::<f32>(other + 176) / mine).min(1.0) } else { 1.0 };
+        let (mut s1, b1) = crate::joints::side(read::<usize>(context + 0xc0));
+        let (mut s2, b2) = crate::joints::side(read::<usize>(arg(7)));
+        (s1.body, s2.body) = ((b1 != 0).then_some(0), (b2 != 0).then_some(1));
+        let d2 = soft_d2(&s1, &s2, &crate::joints::switches(dll, &[])).unwrap_or(1.0);
+        let scale = d2 * if other != 0 { (read::<f32>(other + 176) / mine).min(1.0) } else { 1.0 };
         if scale.to_bits() != read::<f32>(arg(12)).to_bits() {
             TALLY.lock().unwrap().wrong_scale += 1;
         }
