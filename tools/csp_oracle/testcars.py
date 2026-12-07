@@ -8,7 +8,7 @@ and a link to bmw_m3_e30 (csp_oracle's race.ini car). Each test car is ks_ferrar
 data.acd unpacked (tools/acd_extract.py) with its tyres.ini / car.ini edited, plus a copy of its
 collider. Nothing is ever written into the game install: it is only read, and links point at it.
 
-Usage: python tools/csp_oracle/testcars.py   (from the repo root; rebuilds content/cars/)
+Usage: python tools/csp_oracle/testcars.py [car...]   (from the repo root; rebuilds content/cars/, or only those cars)
 Then: csp_oracle.exe ignored/testcars/root <run> <cfg> --car tc_thermal
       --car-data ignored/testcars/root/content/cars/tc_thermal/data ...
 """
@@ -149,24 +149,40 @@ def own_rain(t, c):
         t.copy(f"THERMAL_{s}_1", f"THERMAL_{s}_2")
 
 
-CARS = {"tc_thermal": thermal, "tc_master": master, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain}
+def inertia(t, c):
+    """car.ini (Task K2): no [BASIC] INERTIA, an [EXPLICIT_INERTIA] section instead; VERSION stays 1
+    (a plain car, so a Vanilla run can drive it too)."""
+    f = c / "data/car.ini"
+    i = Ini(f.read_text(encoding="latin-1"))
+    i.drop("BASIC", "INERTIA")
+    i.set("EXPLICIT_INERTIA", "INERTIA", "1900,2150,470")
+    f.write_text(i.text(), encoding="latin-1", newline="")
+
+
+CARS = {"tc_thermal": thermal, "tc_master": master, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain, "tc_inertia": inertia}
+PLAIN = {"tc_inertia"}
 
 
 def main():
     base = root()
     cars = ROOT / "content/cars"
-    if os.path.lexists(cars) and Path(os.path.realpath(cars)) != cars:
+    # (ignored/ itself may be a link: a worktree's points at the main folder's)
+    if cars.is_symlink() or cars.is_junction():
         sys.exit(f"{cars} is not the test root's own folder")
     cars.mkdir(exist_ok=True)
+    # names given: only those cars are rebuilt, the others stay (a run may be using them)
+    names = sys.argv[1:] or list(CARS)
     for e in cars.iterdir():
         if e.is_junction():
-            os.rmdir(e)  # the link only, never what it points at
-        else:
+            if not sys.argv[1:]:
+                os.rmdir(e)  # the link only, never what it points at
+        elif e.name in names:
             shutil.rmtree(e)
     # CSP refuses to start a race whose race.ini car is missing (csp_oracle: MODEL=bmw_m3_e30)
-    junction(cars / "bmw_m3_e30", base.parent / "bmw_m3_e30")
-    for name, edit in CARS.items():
-        car = cars / name
+    if not os.path.lexists(cars / "bmw_m3_e30"):
+        junction(cars / "bmw_m3_e30", base.parent / "bmw_m3_e30")
+    for name in names:
+        edit, car = CARS[name], cars / name
         subprocess.run([sys.executable, "-I", str(REPO / "tools/acd_extract.py"), "--car", str(base), "--out", str(car / "data")], check=True, capture_output=True)
         for f in ["collider.kn5", "driver_base_pos.knh"]:
             shutil.copy(base / f, car / f)
@@ -176,7 +192,8 @@ def main():
         edit(t, car)
         (data / "tyres.ini").write_text(t.text(), encoding="latin-1", newline="")
         c = Ini((data / "car.ini").read_text(encoding="latin-1"))
-        c.set("HEADER", "VERSION", "extended-2")
+        if name not in PLAIN:
+            c.set("HEADER", "VERSION", "extended-2")
         (data / "car.ini").write_text(c.text(), encoding="latin-1", newline="")
         print(f"{name}: {car}")
 

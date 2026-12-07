@@ -64,6 +64,9 @@ for t in "$ac"/content/tracks/*/; do
         RENDER_ORACLE_OVERLAYS="$out/ov/${key//\//_}" "$RO" compare $args $view --frames 1 --set gate=0 --label "ov_${key//\//_}" --root "$root" --out "$out/frames" > "$file" 2>&1 < /dev/null
         if grep -q '^overlays .* IDENTICAL$' "$file" && grep -q '^command log: IDENTICAL' "$file" && grep -q '^pixels: IDENTICAL' "$file"; then
             verdict "$name" IDENTICAL "$(grep -m1 '^overlays' "$file" | sed 's/^overlays [^:]*: //')"
+        elif grep -q '^the ac side failed' "$file" && grep -q '^ERROR: Shader .* NOT FOUND, RETURNING NULL' "$file"; then
+            # Task K2: a track whose kn5 asks for a shader only Custom Shaders Patch has: the game exits there (expected_skips.txt lists the known ones)
+            skip "$name" "the game refuses the track: $(grep -m1 '^ERROR: Shader' "$file")"
         else
             verdict "$name" DIFFERENT "$(why "$file" '^overlays|DIFFERENT|rror|panic|failed')"
         fi

@@ -51,9 +51,12 @@ need re/csp/fakeac/dwrite.dll "the AC folder with CSP, a junction made by Task C
 # the cars CSP makes loadable (docs/csp/content_needs.md, acd_check), then plain cars (rss_formula_rss_3_v6 is plain since its reinstall of 2026-11-17)
 extended="bdc_streetspec_350z_v4 bdc_streetspec_ae86_v4 bdc_streetspec_altezza_v4 bdc_streetspec_aristo_v4
 bdc_streetspec_e36_v4 bdc_streetspec_miata_v4 bdc_streetspec_r32_v4 bdc_streetspec_rx7_v4 bdc_streetspec_s13_v4
-bdc_streetspec_s14_v4 rss_formula_2010 rss_formula_hybrid_2026 rss_formula_rss_3_v6_2026 vrc_formula_lithium_2023_csp"
+bdc_streetspec_s14_v4 pxw_sl_v4 rss_formula_2010 rss_formula_hybrid_2026 rss_formula_rss_3_v6_2026 vrc_formula_lithium_2023_csp"
 plain="ks_ferrari_f2004 bmw_m3_e30 bmw_z4_gt3 rss_formula_rss_3_v6"
 still_refused="urd_darche_992_23 vrc_formula_alpha_2025_csp vrc_formula_alpha_2026_csp vrc_formula_beta_2024_csp"
+# more cars refused in both modes, whose names no committed file may hold (rule 5: VRC, RSS, URD): one a
+# line in tools/proofs/csp_refused.local, git-ignored, kept on this PC
+still_refused="$still_refused $(grep -v '^#' tools/proofs/csp_refused.local 2>/dev/null | tr -d '\r' | tr '\n' ' ')"
 layouts="ks_barcelona/layout_moto_fa_2026 ks_red_bull_ring/layout_gp_fa_2026 ks_silverstone/gp_fa_2026
 montreal/montreal_fa_2026 monza/monza_fa_2026 spa/spa_fa_2026"
 
@@ -112,7 +115,7 @@ for car in $extended $plain; do
 done
 
 # refused off|csp: acd_check over the install; off refuses every extended car for its VERSION (as
-# acs.exe does), --csp only the COSMIC and CSP-encrypted ones, each with its reason. The lists follow the
+# acs.exe does) and the CSP-encrypted ones, --csp only the COSMIC and CSP-encrypted ones, each with its reason. The lists follow the
 # install (Task C5j): a listed car no longer installed is left out, a refused car not in the lists passes
 # when its reason is the expected one and the verdict names it (add it to the lists above)
 installed() { for c; do [ -d "$ac/content/cars/$c" ] && echo "$c"; done | sort | tr '\n' ' '; }
@@ -125,10 +128,10 @@ for mode in off csp; do
     names=$(echo "$got" | awk '{sub(":", "", $2); print $2}' | sort | tr '\n' ' ')
     if [ $mode = off ]; then
         want=$(installed $extended $still_refused)
-        bad=$(echo "$got" | grep -vc 'VERSION=extended')
+        bad=$(echo "$got" | grep -v 'VERSION=extended' | grep -vc 'encrypted for Custom Shaders Patch by its maker')
     else
         want=$(installed $still_refused)
-        bad=$(echo "$got" | grep -v 'urd_darche_992_23.*encrypted for Custom Shaders Patch by its maker' | grep -vc 'COSMIC suspension: a later rustyAC version')
+        bad=$(echo "$got" | grep -v 'encrypted for Custom Shaders Patch by its maker' | grep -vc 'COSMIC suspension: a later rustyAC version')
     fi
     new=$(minus "$names" "$want"); gone=$(minus "$want" "$names")
     changed=$(grep -o '^FAILED [^:]*: files differ' "$out/acd_$mode.txt" | awk '{sub(":", "", $2); print $2}' | sort -u | tr '\n' ' ')
@@ -460,7 +463,7 @@ done
 # (Task C5j: the road climbs ~19 cm there, at the spawn's height it started sunk; oracle_lift)
 # CSP_ORACLE_RECORD=1: RSS 3's record too (Task C5k; it holds the car on its Lua script, BDC S14's turns on CSP's own tyre contact, both pinned)
 view='actions_state|tyre_surface_def|last_ff_final|body_work_volume|time_stamp|ride_height|setup_state|gear_rpm_window|tyre_thermal_states|lock_controls_time|anti_squat|caster|ground_plane|normalized_spline_position|acc_g|wheel_angular_speed'
-for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "tc_thermal lap 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
+for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "tc_thermal lap 4000" "tc_inertia lap 4000" "tc_inertia vanilla 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
     set -- $row; car=$1; kind=$2; steps=$3
     keep "row $car $kind" || continue
     tape=$lap; [ $kind = wall ] && tape=oracle/game/collide_spa_wall_high.ryin
@@ -477,10 +480,13 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     [ $kind = two ] && { cars=2; more="$more\\nopponent=$car:parked\\noracle_gap=-5.5\\noracle_lift=0.2"; }
     # CSP_ORACLE_LOADER: the cars' own collider.kn5 as the port has, not the oracle's stand-in 0.6 m box
     # (Task C5j: with the box, the two row's cars met differently from step 620)
+    # Task K2: the vanilla row is the lap with neither side on CSP (csp_oracle --vanilla, no csp=1; no CSP callback to check)
+    van=; mode='\ncsp=1\ncsp_core=1'; [ $kind = vanilla ] && { van=--vanilla; mode=; }
     ( [ $kind = two ] && export CSP_ORACLE_PARK=last CSP_ORACLE_GAP=-5.5 CSP_ORACLE_LIFT=0.2
-      CSP_ROOT=$tc CSP_ORACLE_RECORD=1 CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=587cc0f oracle "row_${car}_$kind" --car $car ${tc:+--car-data $tc/content/cars/$car/data} --track "${tc:-$ac}/content/tracks/spa" --drive "$(cygpath -w "$tape")" --workers 0 --cars $cars --steps $steps )
-    # the tape for rustyac: this car (and the parked one), CSP mode on CSP's core, cut after its first $steps steps (40 bytes a step)
-    perl -0777 -pe "s/^car=.*\$/car=$car/m; s/\nend\n/$more\ncsp=1\ncsp_core=1\nend\n/" "$tape" > "$r.ryin.full"
+      [ -z "$van" ] && export CSP_ORACLE_RECORD=1 CSP_ORACLE_BREAK=587cc0f
+      CSP_ROOT=$tc CSP_ORACLE_LOADER=use oracle "row_${car}_$kind" --car $car ${tc:+--car-data $tc/content/cars/$car/data} --track "${tc:-$ac}/content/tracks/spa" --drive "$(cygpath -w "$tape")" --workers 0 --cars $cars --steps $steps $van )
+    # the tape for rustyac: this car (and the parked one), CSP mode on CSP's core unless vanilla, cut after its first $steps steps (40 bytes a step)
+    perl -0777 -pe "s/^car=.*\$/car=$car/m; s/\nend\n/$more$mode\nend\n/" "$tape" > "$r.ryin.full"
     head -c $((steps * 40 + $(perl -0777 -ne 'print index($_, "\nend\n") + 5' "$r.ryin.full"))) "$r.ryin.full" > "$r.ryin"
     ( [ -n "$tc" ] && export AC_ROOT=$(cygpath -w "$tc")
       rustyac target/release/rustyac.exe --replay "$r.ryin" --headless --no-shm --physics-threads 0 --state-hash --physics-states "$r.port.bin" > "$r.port.txt" 2>&1 )

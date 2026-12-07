@@ -38,3 +38,4 @@ tools/launcher_oracle/obj/
 
 # the server kit's real settings and passwords
 server/.env
+tools/proofs/csp_refused.local
