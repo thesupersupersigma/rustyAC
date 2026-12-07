@@ -2607,4 +2607,5 @@ uncompressed on Windows (`compact /u /s /a /i /q` in AC's folder, about 15 GB mo
 - **For the Windows follow-up** (`re/scratch/taskP3e/windows_followup.md`): Linux build and tests in WSL (the shared
   cfg), clippy on Windows, `run_all.sh --quick`; `THIRD_PARTY_NOTICES.txt` again with cargo-about (two new crates:
   `objc2-core-graphics`, `objc2-io-surface`); whether Linux piles up a hidden window's frames (23.2); the wheel tape
-  for `wheel_check` (made fresh by `car_oracle wheel-micro`).
+  for `wheel_check`: kept as `re/gold/wheel/wheel.tape` (`car_oracle wheel-micro --seed 1`, 20,000 calls in 40
+  settings, IDENTICAL on Windows, `--fault` DIFFERENT; `re/gold/README.md` says how to remake it).
