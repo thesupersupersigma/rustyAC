@@ -93,6 +93,24 @@ struct App {
     log: Option<std::fs::File>,
     /// 1 once the script failed.
     exit_code: i32,
+    /// The line under the page that says a page error happened ([`App::page_error`]), hidden until then.
+    note: HWND,
+}
+
+/// The note's height, in the window's pixels.
+const NOTE_H: i32 = 22;
+
+/// The page fills the window, less the note's line at the bottom once it shows.
+fn layout(hwnd: HWND, controller: &ICoreWebView2Controller, note: HWND) {
+    unsafe {
+        let mut rect = RECT::default();
+        let _ = GetClientRect(hwnd, &mut rect);
+        if IsWindowVisible(note).as_bool() {
+            rect.bottom -= NOTE_H;
+            let _ = MoveWindow(note, 4, rect.bottom + 2, rect.right - 8, NOTE_H - 4, true);
+        }
+        let _ = controller.SetBounds(rect);
+    }
 }
 
 const TIMER_PING: usize = 1;
@@ -117,6 +135,20 @@ impl App {
         if let Some(file) = &mut self.log {
             let _ = writeln!(file, "{line}");
         }
+    }
+
+    /// A page that threw or failed to load: never silent, as on Linux (shell_gtk.rs). One line
+    /// under the page, the whole of it on stderr and the log.
+    fn page_error(&mut self, what: &str) {
+        eprintln!("rustyac-launcher: page error: {what}");
+        self.log(&format!("page error: {what}"));
+        let first = what.lines().next().unwrap_or_default();
+        let text = format!("The launcher's page failed: {first}. The launcher's log has the rest.");
+        unsafe {
+            let _ = SetWindowTextW(self.note, &HSTRING::from(text));
+            let _ = ShowWindow(self.note, SW_SHOWNOACTIVATE);
+        }
+        layout(self.hwnd, &self.controller, self.note);
     }
 
     fn exec(&self, script: &str) {
@@ -382,17 +414,14 @@ impl App {
 /// Reports script errors and console lines back to the shell, for the log.
 const REPORT_JS: &str = "(function(){var post=function(k,m){try{window.chrome.webview.postMessage(k+' '+m)}catch(e){}};window.__acReport=post;\
 window.addEventListener('error',function(e){post('error',e.message+' @ '+e.filename+':'+e.lineno)});\
+window.addEventListener('error',function(e){var t=e.target;if(t&&t.tagName=='SCRIPT')post('error',t.src+' was not found')},true);\
 window.addEventListener('unhandledrejection',function(e){post('error','unhandled rejection '+e.reason)});\
 ['log','warn','error'].forEach(function(l){var o=console[l];console[l]=function(){post('console.'+l,Array.prototype.map.call(arguments,String).join(' '));return o.apply(console,arguments)}});})();";
 
 extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_SIZE => {
-            with_app(|app| unsafe {
-                let mut rect = RECT::default();
-                let _ = GetClientRect(hwnd, &mut rect);
-                let _ = app.controller.SetBounds(rect);
-            });
+            with_app(|app| layout(hwnd, &app.controller, app.note));
             LRESULT(0)
         }
         WM_TIMER => {
@@ -557,7 +586,7 @@ pub fn run(options: Options) -> Result<i32, String> {
     let launcher_ini = IniFile::new(format!("{}launcher.ini", folders.user_config_dir));
     let theme = current_theme(&folders, &launcher_ini);
 
-    let hwnd = unsafe {
+    let (hwnd, note) = unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
         let class = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
@@ -576,8 +605,9 @@ pub fn run(options: Options) -> Result<i32, String> {
         };
         let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("rustyACLauncher"), w!("Assetto Corsa Launcher"), WS_OVERLAPPEDWINDOW, x, y, w, h, None, None, Some(instance.into()), None)
             .map_err(|e| e.to_string())?;
+        let note = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_CHILD, 0, 0, 0, 0, Some(hwnd), None, Some(instance.into()), None).map_err(|e| e.to_string())?;
         let _ = ShowWindow(hwnd, show);
-        hwnd
+        (hwnd, note)
     };
 
     // CEF's settings: file pages may read files and call ac://, no web security
@@ -678,6 +708,7 @@ pub fn run(options: Options) -> Result<i32, String> {
             running: Running::Idle,
             log,
             exit_code: 0,
+            note,
         })
     });
 
@@ -692,8 +723,21 @@ pub fn run(options: Options) -> Result<i32, String> {
             Ok(())
         }));
         webview.add_WebResourceRequested(&handler, &mut token).map_err(|e| e.to_string())?;
-        let handler = NavigationCompletedEventHandler::create(Box::new(|_, _| {
-            with_app(App::load_ended);
+        let handler = NavigationCompletedEventHandler::create(Box::new(|_, args| {
+            let mut ok = true.into();
+            let mut status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+            if let Some(args) = args {
+                let _ = args.IsSuccess(&mut ok);
+                let _ = args.WebErrorStatus(&mut status);
+            }
+            with_app(|app| {
+                // a navigation the page replaced by another one is no failure
+                if !ok.as_bool() && status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                    let url = { let mut uri = PWSTR::null(); app.webview.Source(&mut uri).map(|_| take_pwstr(uri)).unwrap_or_default() };
+                    app.page_error(&format!("{url} did not load (WebView2 error {})", status.0));
+                }
+                app.load_ended();
+            });
             Ok(())
         }));
         webview.add_NavigationCompleted(&handler, &mut token).map_err(|e| e.to_string())?;
@@ -702,7 +746,11 @@ pub fn run(options: Options) -> Result<i32, String> {
                 let mut text = PWSTR::null();
                 if args.TryGetWebMessageAsString(&mut text).is_ok() {
                     let text = take_pwstr(text);
-                    with_app(|app| app.log(&text));
+                    // a throw (not a bridge request's status: the theme asks for things that may be missing)
+                    with_app(|app| match text.strip_prefix("error ").filter(|e| !e.starts_with("XMLHttpRequest ")) {
+                        Some(e) => app.page_error(e),
+                        None => app.log(&text),
+                    });
                 }
             }
             Ok(())

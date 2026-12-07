@@ -1257,7 +1257,10 @@ unset, `HOME` in the run's folder, no Steam, no `LD_LIBRARY_PATH`):
    the disk's letter case: Start did nothing on Steam's lower-case `modules/profile/` (issue #5;
    the tester round drove the pack, so `acfile://`). Now every theme page is `acfile://`; a page or
    script of the theme that is not there, or a throw, is one line under the page (the rest on stderr
-   and in `--log`).
+   and in `--log`); on Windows too since the P3e follow-up (a page WebView2 could not load, a throw, a
+   `<script>` not found; proved with a theme copy whose `ui.js` throws, and no line on the real one:
+   `re/scratch/taskP3eW/pageerr.sh`, `pageok.sh`). The theme's sounds and videos stay `file://`: every
+   name the page asks for (`audio/*.wav`, `career/start.ogv`, `seriesN/start.ogv`) is lower case on disk.
 3. **Drive's check refused every race:** AC writes `[CAR_0] MODEL=-` (the player's car is
    `[RACE] MODEL`), and the check took `-` for a car ("the car - is not there"). It never ran in the
    proofs: the dev build has no `required/` beside it. Now `-` means `[RACE] MODEL`, as the game reads it.
