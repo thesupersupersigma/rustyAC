@@ -2180,7 +2180,7 @@ cause (CSP's record tyre step, not the spawn) and added the `row tc_thermal lap`
 (rule 32, below). Next: port the rest of the record tyre step +0x6a0570 (the block between the cast and
 addGroundContact, the airborne branch), then row 8 (+0x6a84a0 with SCTM::solve +0x68fd60, the layered thermal
 +0x8eed90), then wire rows 1-8 into the game's step behind `--csp-core` for the BDC S14 and tc_thermal rows.
-Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts: see "C5l Resume 15" below; next is the soft-contact port, then the glue.
+Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts: see "C5l Resume 15" below; next is the soft-contact port (+0x58dc00, sized 1-1.5 sessions), then the glue.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2390,20 +2390,36 @@ The f2004 / RSS 3 / BDC rows ran this time (no Spa load crash).
   writes `run_all.sh`'s exit, which comes from the same `summary`. Proven: the row alone exits 0.
 - `turbo_boost_level` filled from `Engine::getTurboBoostLevel` (3eabe49a): the tc_thermal and BDC S14 rows no longer
   differ in it (BDC's is 100 on both sides).
-- **Soft track contacts (+0x92c9f0), surveyed, not ported.** The branch (+0x92d376) is reached only when **both geoms
-  are trimeshes (class 8) and exactly one has a body** (a car's mesh collider on the track): `if (class1 != 8 ||
-  class2 != 8 || both or neither have a body) goto` the box path. Then: a tagged data pointer on the bodiless side
-  takes the 28902 path (mu 0.05, bounce 0.1, the frame from the tagged object's +48); else, unless qword 0x2803200's
-  high byte is 0 or byte 0x27f91a5 is set, the normal smoothing (world +12880..+12920, 0.95 blend, a hash of both
-  geoms) runs first; then, with qword 0x2803208 byte 2, the bodiless geom's **+144 is ODE's `category_bits`** (after
-  the six AABB doubles; the port gives every track geom category 1) and its **data (+16) float +40** is `d`. It is
-  neither a `CollisionMeshODE` (+0x28 is its `SurfaceDef*`) nor a `SurfaceDef` (+0x28 lies in the sound name), so
-  it is CSP's own per-mesh object, values 0.22-0.98 on Spa. With d < 1: mode 28700, mu `d²*0.25`, bounce `d²*0.01`,
-  cfm `f32(1/(d²*7000 + d²*3000))`, erp `d²*3000 * cfm`, the callback's scale `d²` times the mass ratio, and the
-  jump to +0x92d8fe **skips** the up-axis drop, the grip bit, surface mixing and soft-deep. Otherwise the normal path
-  (+0x92d43f). The port refuses this pair outright (`csp_collide::contact_joints`, "trimesh against trimesh"), so
-  rustyAC's own drive of the 488 never makes these joints. Porting it means the trimesh-against-track joint path
-  as a whole, not only the scale.
-- Next: find CSP's object behind the track geom's data (who calls dGeomSetData on CSP's track trimeshes, or an
-  oracle break at +0x92d39f printing the data pointer, its vtable and +40), then port the path above with a joints
-  check; then the glue, the wiring, row 8 as Resume 15 lists.
+- **Soft track contacts (+0x92c9f0), surveyed, not ported (rule 32: about 1-1.5 sessions, not the half planned).**
+  - **Where:** the branch (+0x92d376) runs only for **two trimeshes, exactly one with a body** (a car's mesh collider on
+    the track; a car box takes the plain path). Before it: a tagged data pointer on the bodiless side takes the 28902
+    path (mu 0.05, bounce 0.1, frame from the tagged object's +48); unless qword 0x2803200's high byte is 0 or byte
+    0x27f91a5 is set, the normal smoothing (world +12880..+12920, 0.95 blend, a hash of both geoms) runs first.
+  - **The test:** with qword 0x2803208 byte 2, the geom on the side **without** the body's +144 (ODE's
+    `category_bits`; every track geom is 1) == 1, and `d` = the float +40 of the data (+16) of the geom on the side
+    **with** the body. That is the car's mesh collider, not the track (the decompile's `v79 = v16 ? v235 : v236`).
+  - **The object:** made by +0x926430 (vtable +0x23052c8, the dynamic collider's mesh data; +32/+36 its two args,
+    +40 = 1.0, a dxConvex at +16 when qword 0x2803208 byte 5). Its +40 is written only by +0x933730 (slot +296 of the
+    rigid body wrapper's second interface, vtables +0x2305330 / +0x2304b70): it takes the body's first mesh collider
+    (list +0x28/+0x30), sets its geom's collide bits |= 1 (+0x94: the track now collides with it) and stores xmm1 at +40.
+  - **Who calls it:** CSP's car collider status detour **+0x58dc00** (`ENABLE_MESH_COLLIDER_SOONER`, qword 0x2803208
+    byte 2, car flag +15796 bit 0x200 clear, the car's CSP config via +0x3e9c), once a step:
+    - with any wheel's load (car +3744/+5880/+8016/+10152) below 1e-4, slot +296 with 1.0;
+    - else a byte counter at car +15917 (0x3e2d), moved by the four tyres' bytes at +4298/+6434/+8570/+10706: +1, or
+      +10 with two of them above 30, when not (three below 3, or a front and a rear side at most 10); -3 with three
+      below 3, -1 with three below 5; below 30 it resets to 0. Above 30 it calls slot +296 with
+      `max(clamp((cfg+0x4dc - 0.7) * -3.3333333, 0, 1), clamp((counter - 30) * (1/90), 0, 1))` (f32; the constants
+      0.7 0x3f333333, -3.3333333 0xc0555556, 30, 0x3c360b61). Stored clamped to 0..255;
+    - then always slot +304 (dl 1, r8 = the unloaded-wheel bool); at entry the body's flags through +320/+304 (& ~0xc
+      with car +15796 bit 2, | 0xc with car +15976 and byte 1 of global +0x28176b0).
+    Probed on tc_thermal's lap (oracle at the callback, a hardware write watch on +40): `d` 0.22222222 = (50-30)/90 at
+    the first soft call, the only writer +0x933730 (step 3514 seen); scales 0.049 to 0.96 = d².
+  - **With d < 1:** mode 28700, mu `d²*0.25`, bounce `d²*0.01`, cfm `f32(1/(d²*7000 + d²*3000))`, erp
+    `d²*3000 * cfm`, the callback's scale `d²` (times the mass ratio, 1 for the track); the jump to +0x92d8fe skips
+    the up-axis drop, the grip bit, surface mixing and soft-deep. With d = 1 the plain path (+0x92d43f).
+  - **Not in the port:** +0x58dc00 and slot +296/+304 are not called, so the 488's mesh collider never gets track
+    collision, and `csp_collide::contact_joints` refuses that pair anyway ("trimesh against trimesh"). To port: the
+    detour (+ who writes the tyre bytes +4298.., what cfg+0x4dc is), slots +296/+304, then the mesh-on-track joints
+    with the smoothing block and the soft branch, proven with a joints check (kind `j`) and the tc_thermal row's
+    callback pin. Probe kept in `re/scratch/taskC5l/r15/probe_hit.diff` (apply to tools/csp_oracle/src/hit.rs).
+- Next: the soft-contact port above (1-1.5 sessions), the glue (2-3), the wiring and rows (1), row 8 (2-3).
