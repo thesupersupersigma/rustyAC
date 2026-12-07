@@ -75,6 +75,8 @@ pub struct RenderState {
     pub blister: [f32; 4],
     pub water: f32,
     pub turbo_boost: f32,
+    /// `Engine::getTurboBoostLevel` 0x140285dc0: the first turbo's cockpit boost level (0 without a turbo)
+    pub turbo_boost_level: f32,
     pub turbo_bov: f32,
     pub drivetrain_speed: f32,
     pub is_gear_grinding: bool,
@@ -561,6 +563,7 @@ impl CarView {
             suspension_travel: r.suspension_travel,
             drivetrain_speed: r.drivetrain_speed,
             turbo_boost: r.turbo_boost,
+            turbo_boost_level: r.turbo_boost_level,
             turbo_bov: r.turbo_bov,
             is_gear_grinding: r.is_gear_grinding,
             tyre_virtual_km: r.virtual_km,
@@ -901,6 +904,7 @@ impl CarView {
             view.engine_life = drivetrain.engine().base().life_left as f32;
             let engine = drivetrain.engine();
             view.render.turbo_boost = engine.base().status.turbo_boost;
+            view.render.turbo_boost_level = engine.get_turbo_boost_level();
             view.render.turbo_bov = engine.base().bov;
             view.render.drivetrain_speed = (drivetrain.base().drive.velocity as f32).abs();
             view.render.is_gear_grinding = drivetrain.base().is_gear_grinding;
