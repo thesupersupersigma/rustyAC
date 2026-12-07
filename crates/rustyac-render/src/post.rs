@@ -370,7 +370,7 @@ impl CameraForwardYebis {
             // NOT AC (differences.md, issue #4): a frame YEBIS fails on (a filter file that is not
             // there or lacks a key: the game crashes) was left black under the HUD. It is drawn
             // without YEBIS (below, with the light levels of that) and said once, on screen too
-            graphics.video.ldr_levels = failed.is_some();
+            graphics.set_ldr_levels(failed.is_some());
             let Some(e) = failed else {
                 graphics.trigger_query("YEBIS");
                 self.yebis_rt_ms = Some(ms);

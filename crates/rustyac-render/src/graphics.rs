@@ -124,6 +124,8 @@ pub struct Graphics {
     pub shadow_cache: Option<std::path::PathBuf>,
     pub kgl: Kgl,
     pub game_folder: PathBuf,
+    /// The weather [`Graphics::apply_custom_weather`] loaded last (for [`Graphics::set_ldr_levels`]).
+    pub weather: String,
     pub use_custom_sun_direction: bool,
     pub exposure_multiplier: f32,
     pub video: VideoSettings,
@@ -235,6 +237,7 @@ impl Graphics {
             shadow_cache: None,
             kgl,
             game_folder: game_folder.to_path_buf(),
+            weather: String::new(),
             use_custom_sun_direction: false,
             exposure_multiplier: 1.0,
             video,
@@ -544,6 +547,20 @@ impl Graphics {
     /// 0.3): the game's flag, unless [`VideoSettings::ldr_levels`] keeps them at "off".
     pub fn hdr_levels(&self) -> bool {
         self.video.pp_hdr_enabled && !self.video.ldr_levels
+    }
+
+    /// NOT AC (issue #4): [`VideoSettings::ldr_levels`] changed while driving (YEBIS failed a
+    /// frame, or works again). The weather's lights were read at the other levels
+    /// (`HDR_OFF_MULT`), so they are read again; without it the picture is washed out.
+    /// shortcut: what was made at load (the reflection picture, the cars' lights, the flames)
+    /// keeps its levels, make those again if a fallback picture has to equal "off".
+    pub fn set_ldr_levels(&mut self, on: bool) {
+        if self.video.ldr_levels != on {
+            self.video.ldr_levels = on;
+            if !self.weather.is_empty() {
+                self.apply_custom_weather(&self.weather.clone());
+            }
+        }
     }
 
     /// `GraphicsManager::setScreenRenderTargets` 0x140204880.
