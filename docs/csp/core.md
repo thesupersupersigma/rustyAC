@@ -2180,7 +2180,7 @@ cause (CSP's record tyre step, not the spawn) and added the `row tc_thermal lap`
 (rule 32, below). Next: port the rest of the record tyre step +0x6a0570 (the block between the cast and
 addGroundContact, the airborne branch), then row 8 (+0x6a84a0 with SCTM::solve +0x68fd60, the layered thermal
 +0x8eed90), then wire rows 1-8 into the game's step behind `--csp-core` for the BDC S14 and tc_thermal rows.
-Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts: see "C5l Resume 15" below; next is the soft-contact port (+0x58dc00, sized 1-1.5 sessions), then the glue.
+Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts. Resume 16 ran the quick run owed, ported and proved CSP's collider-status hook +0x58dc00 and its slots (`csp::collider`, `Core::set_mesh_soft`), not wired (its inputs come from the glue and the record step), and surveyed the joint maker's car-mesh-on-track path: see "C5l Resume 16" below. Next: that joints path with the callback's d² (about 1 session), then the glue (2-3), the wiring and rows (1), row 8 (2-3).
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2423,3 +2423,59 @@ The f2004 / RSS 3 / BDC rows ran this time (no Spa load crash).
     with the smoothing block and the soft branch, proven with a joints check (kind `j`) and the tc_thermal row's
     callback pin. Probe kept in `re/scratch/taskC5l/r15/probe_hit.diff` (apply to tools/csp_oracle/src/hit.rs).
 - Next: the soft-contact port above (1-1.5 sessions), the glue (2-3), the wiring and rows (1), row 8 (2-3).
+
+### C5l Resume 16: the quick run owed, CSP's collider-status hook and its slots
+
+**`run_all.sh --quick` (owed by Resume 15):** 1h07m, every area identical but csp: 75 cases, 73 identical, 2 different, 3 expected (RSS 3, BDC S14, tc_thermal). The two differences are `refused off` / `refused csp`: `vrc_rhp_showroom_model` is in the install since 2026-12-04 17:29 (the `content/cars` folder's time; its files keep their old dates), refused by the port for `[BASIC] INERTIA` missing (the game would treat it as `[EXPLICIT_INERTIA]`, not ported; that refusal is from October), a reason the cases' lists don't have. An install change, not code. (`pxw_sl_v4` stays a named new refused car.) 3eabe49a's `turbo_boost_level` changed no render, gui or shared-memory case. `extension/internal/patch.lua` and `user.lua` were there (CM, 2026-12-04 22:19). The farm and the `lib.sh` fix (6e36de0d): an area the
+VM runs writes its `.bad` from the same `summary` (the VM runs the synced `run_all.sh` → `run_area` → `<area>.sh`),
+a sharded area merged on the PC fails only on different + errors (`run_all.sh` merge), and csp is PC-only (F4). So
+the farm agrees: a pinned-only area passes there too.
+
+**+0x58dc00, CSP's `Car::updateColliderStatus` detour** (acs's original first, through qword +0x2812808), ported as
+`csp::collider::status` (rustyac-physics `src/csp/collider.rs`). In order:
+- Car+0x3db4 bit 0x2: mesh 0's collide bits (first interface slot +320 = +0x9336b0 get, +304 = +0x933750 set; geom
+  +0x94) lose 0xc; else with Car+0x3e68 and byte 1 of `*(+0x28176b0)` they gain 0xc. (Resume 15's doc and
+  physics_car_core.md said "category": it is the collide bits.) Writers of bit 0x2, Car+0x3e68 and the +0x28176b0
+  object are outside this hook: inputs.
+- `unloaded`: any tyre load (Car+0xea0 + 0x858·w, TyreStatus load; tyres at Car+0xb28) below 1e-4 (`comiss`, NaN not).
+- With `ENABLE_MESH_COLLIDER_SOONER` (qword +0x2803208 byte 2 = +0x280320a), Car+0x3db4 bit 0x200 clear (the mesh
+  clamp failed) and the car's record (the loading context's +0xe0 while cars load, else list +0x28213f0 at
+  Car+0x3e9c; none: nothing more):
+  - unloaded: slot +296 with 1.0;
+  - else the counter Car+0x3e2d from the four tyres' **Tyre+0x5a2**. That byte is the wheel's height off the ground in
+    cm: `clamp((|v| - Tyre+0x338) * 100, 0, 254)` after a hit (+0x6a4146), 255 when the downward probe after it finds nothing, 0 or 255 on the glue's other paths (+0x6a4296 / +0x6a429b), written by the
+    record tyre step's glue at +0x6a4468 (0 at the Tyre hook +0x69de90). Falling (three wheels below 3 cm, or a
+    front and a rear wheel at most 10): under 30 the counter goes to 0, else -3 with three below 3, -1 with three
+    below 5; rising: +10 with two wheels above 30 cm, else +1. Above 30, slot +296 with
+    `max(clamp((up - 0.7) * -3.3333333, 0, 1), clamp((counter - 30) / 90, 0, 1))`; stored clamped to 0..255.
+  - **`up` = the record's +0x4dc**: the record step +0x5897d0 stores the body's `getWorldMatrix` (IRigidBody +0x48) at
+    record +0x4c8..+0x507 each step (+0x58a6cd..+0x58a6ee), so +0x4dc is row 1's y, the up axis's height. The term is
+    1 from up 0.4 (tipped ~66°) and 0 from 0.7.
+- Then always slot +304 of the second interface (+0x933710, already `Core::set_user_bits`) with bit 0 = unloaded:
+  the body's grip bit that the box joints read (friction 0.4 instead of 0.1).
+
+**Slots:** +296 = +0x933730 (both secondary vtables +0x2305330 / +0x2304b70, at wrapper +8; primary
++0x2305480): the wrapper's first mesh collider (list +48, 16 bytes an entry) gets collide |= 1 and its object's +40
+(d). Ported as `Core::set_mesh_soft`, with `Core::mesh_collide` (+0x9336b0); `Side::d` is the object's +40 (1.0 as
++0x926430 makes it). Nothing calls them yet (below).
+
+**Proofs (break kind `M`, `tools/csp_oracle/src/collider.rs`):** `BRK=58dc23M,58df1dM` (`re/scratch/taskC5l/r14/row.sh`; test cars with ROOT/CARDATA/TRACK and AC_ROOT). tc_thermal lap 4000 calls, 0 differ (rising 141, +10 86, falling to 0 3634, -3 124, -1 12, soft 68, clamped at 255 129); BDC S14 lap 4000, 0 differ (on the ground but for one rising step); BDC with `REC=0` 600, 0 differ (no record). Forced, `CSP_ORACLE_COLLIDER=1` (step by step in turn: a wheel without load, heights and counter around 30, the record's up 0.5, flag 0x2, Car+0x3e68 with a stand-in rules object, flag 0x200; put back at the second break): tc_thermal 600 and BDC 600, 0 differ, every branch reached (unloaded 60, up term wins 60, 0xc off 60, 0xc on 60). Unit test `csp::collider::tests::branches`.
+
+**Not wired (on purpose):** two of the hook's inputs come from CSP code that is not ported yet: Tyre+0x5a2 from the
+record tyre step's glue, the record's +0x4dc from the record step. Wiring the hook alone would give a counter of 0
+every step. It goes in with the glue (Resume 15's step 4).
+
+**Step 4 surveyed (not ported): the car mesh on the track in the joint maker +0x92c9f0.** For two trimeshes with
+exactly one body (+0x92ce22): (a) a tagged data pointer on the bodiless side (+0x92ce37) takes mode 28902, mu 0.05
+(0x3fa999999999999a), bounce 0.1, erp/cfm from `si128` (+0x2390fe0), and a contact frame from the tagged object's
++48..+56 floats with the normal split by |n.z| ≤ √½ (+0x92ce73), sign by which side has the body; (b) unless qword
++0x2803200's high byte is 0 or byte +0x27f91a5 is set, the normal smoothing: a hash of the pair (+0x355760 of g1,
++0x1647300 of g2, boost-style combine) against world +12916 and +0x304e90 (the point near world +12880): on a match
+the stored normal (+12904..) starts as the last normal (+12892..) when flag +12920 is clear and the dot is below 0.1,
+is turned to face away from the body's position (geom +312..+328 doubles), the contact normal flipped to agree, then
+`stored += n * 0.95` and the contact normal = its normalisation (+0x2be110); no match clears +12920; the point, normal
+and hash are kept (+12880..+12916); (c) the soft branch (+0x92d376) as Resume 15 found; (d) else the plain path
+(+0x92d43f, already ported for boxes). All of these jump to +0x92d6xx/LABEL_151 (the joint and the callback with the
+d² mass scale), not surveyed yet. The pair hash is of heap pointers: only its equality matters, so the port can key
+it by the geom pair. Estimate: about 1 session with the joints check (kind `j` for the pair, CSP_ORACLE forcing for
+the tagged path) and the callback pin.

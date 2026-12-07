@@ -62,7 +62,10 @@ pub(crate) unsafe fn side(geom: usize) -> (Side, usize) {
     } else {
         0.0
     };
-    (Side { class: read::<i32>(geom + 8), no_data: data == 0 || data & 1 != 0, body: None, grip, special, weight }, body)
+    let class = read::<i32>(geom + 8);
+    // a car mesh collider's object +40 (d); the joint maker reads it only on the side with the body
+    let d = if class == 8 && data != 0 && data & 1 == 0 { read::<f32>(data + 40) } else { 1.0 };
+    (Side { class, no_data: data == 0 || data & 1 != 0, body: None, grip, special, weight, d }, body)
 }
 
 /// The maker's entry: `rsp` is the stack pointer at the break (the fifth argument at +0x28).

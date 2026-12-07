@@ -26,6 +26,9 @@ pub struct Side {
     pub special: bool,
     /// the reduction weight of +0x92b9d0: user data byte +159 bit 1 gives 1.0, else bit 2 0.3
     pub weight: f32,
+    /// a car mesh collider's d (its object's +40: 1.0 as +0x926430 makes it, set by slot +296
+    /// +0x933730); CSP's soft track contacts while below 1 (C5l Resume 16, not in the joints yet)
+    pub d: f32,
 }
 
 /// CSP switches the joint maker reads; the port handles them all off.
