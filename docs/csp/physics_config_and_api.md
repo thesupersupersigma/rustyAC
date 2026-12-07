@@ -398,7 +398,7 @@ installed car shows it). **None of these names exist in plain `acs.exe`** (prior
 | `[CONTROLS]` `POWER_STEERING_SETTING`, `STEER_STRENGTH`, `POWER_STEERING_INPUT_MULT`, `POWER_STEERING_MAX_TORQUE` | - | power-steering map (log "POWER STEERING MAP LOADED") | [dll 0x22445a8..0x2244600] |
 | `FFB_LOW_PASS_HZ` | - | steering FFB low-pass | [dll 0x22446e0] |
 | `CG_REF`, `CG_SHIFT`, `CG_OFFSET_DEFAULT`, `BALLAST_MASS` | - | centre-of-gravity shift and movable ballast (VRC `setup_cg_shift.lut`) | [dll 0x22438dc..0x2243910], [interp] file |
-| `TOTALMASS`, `EXPLICIT_INERTIA`, `REAL_MASS_ONLINE`, `BODY_` ... | - | read near `[BASIC]`; online uses the car's real mass | [dll 0x221f068..0x221f1d0] |
+| `TOTALMASS`, `EXPLICIT_INERTIA`, `REAL_MASS_ONLINE`, `BODY_` ... | - | read near `[BASIC]`; online uses the car's real mass; `[EXPLICIT_INERTIA]` goes through CSP's own `setMassExplicitInertia` (+0x935430, the real diagonal as f64, ported in `csp_core.rs`, Task K2); unproven: the remote cars' REAL_MASS_ONLINE / EXPLICIT_INERTIA body mass (+0x61da90, on NetCarStateProvider's body), not ported | [dll 0x221f068..0x221f1d0] |
 
 #### 3.2.3 `suspensions.ini` (COSMIC, DWB2, links, flex)
 
