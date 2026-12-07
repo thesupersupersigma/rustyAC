@@ -96,7 +96,18 @@ list=$(timeout --kill-after=10 300 ./rustyac --list-tracks 2>&1)
 cat "$o/tracks.txt"
 
 step "the launcher: choose the game files if it asks, then Drive a short race (any car and track), drive a bit, quit the race and close the launcher"
-./rustyac-launcher --log "$o/launcher_full.log" > "$o/launcher.txt" 2>&1
+# Steam's own folder when it is there, as a player has it (a pack or a zip is read by the launcher
+# itself, which ignores letter case; a plain folder was read by WebKit: issue #5)
+steam_ac=$(for s in ~/.local/share/Steam ~/.steam/steam ~/.var/app/com.valvesoftware.Steam/.local/share/Steam; do
+    { echo "$s"; grep -o '"path"[[:space:]]*"[^"]*"' "$s/steamapps/libraryfolders.vdf" 2> /dev/null | cut -d'"' -f4; } |
+        while read -r l; do [[ -d $l/steamapps/common/assettocorsa/content ]] && echo "$l/steamapps/common/assettocorsa"; done
+done | head -n 1)
+echo "game files: ${steam_ac:+the Steam folder}${steam_ac:-the pack or the remembered choice}" > "$o/launcher.txt"
+if [[ -n $steam_ac ]]; then
+    env -u RUSTYAC_GAME_FILES AC_ROOT="$steam_ac" ./rustyac-launcher --log "$o/launcher_full.log" >> "$o/launcher.txt" 2>&1
+else
+    ./rustyac-launcher --log "$o/launcher_full.log" >> "$o/launcher.txt" 2>&1
+fi
 echo "exit $?" >> "$o/launcher.txt"
 # the requests without their values (they can hold your driver name)
 sed -E 's/\?[^ ]*//; s/ POST .* ->/ POST ->/' "$o/launcher_full.log" > "$o/launcher.log" 2> /dev/null
