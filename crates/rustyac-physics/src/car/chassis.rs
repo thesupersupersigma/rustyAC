@@ -713,6 +713,8 @@ pub struct RollingChassis {
     pub flat_spot_phase: f32,
     /// `Car::bodyInertia`: the box of `[BASIC] INERTIA`, m
     pub body_inertia: Vec3f,
+    /// `Car::explicitInertia` (+0x3da8): `[EXPLICIT_INERTIA] INERTIA`, zero without the section
+    pub explicit_inertia: Vec3f,
     /// `Car::fuel`, litres
     pub fuel: f64,
     /// `Car::fuelConsumptionK`
@@ -1043,24 +1045,17 @@ impl RollingChassis {
         // Car::initCarData @ 0x140272b30
         let ini = IniReader::load(&data_path.join("car.ini"))?;
         let mass = ini.get_float("BASIC", "TOTALMASS")?;
+        // `Car::Car` zeroes both; with the section `[BASIC] INERTIA` is not read at all
+        let (mut body_inertia, mut explicit_inertia) = (Vec3f::new(0.0, 0.0, 0.0), Vec3f::new(0.0, 0.0, 0.0));
         if ini.has_section("EXPLICIT_INERTIA") {
-            return Err(format!(
-                "{}: [EXPLICIT_INERTIA] is not ported (no car in cardata has it)",
-                data_path.join("car.ini").display()
-            ));
+            let e = ini.get_float3("EXPLICIT_INERTIA", "INERTIA")?;
+            explicit_inertia = Vec3f::new(e[0], e[1], e[2]);
+            core.set_mass_explicit_inertia(body, mass, e[0], e[1], e[2]);
+        } else {
+            let b = ini.get_float3("BASIC", "INERTIA")?;
+            body_inertia = Vec3f::new(b[0], b[1], b[2]);
+            core.set_mass_box(body, mass, b[0], b[1], b[2]);
         }
-        let inertia = ini.get_float3("BASIC", "INERTIA")?;
-        let body_inertia = Vec3f::new(inertia[0], inertia[1], inertia[2]);
-        // `Car::updateBodyMass` takes its "explicit inertia" path whenever the box is (0,0,0)
-        // (three `ucomiss` + `jne`: also for NaNs), with or without that section
-        if !ordered_nonzero(body_inertia.x) && !ordered_nonzero(body_inertia.y) && !ordered_nonzero(body_inertia.z) {
-            return Err(format!(
-                "{}: [BASIC] INERTIA is missing or all zero: the game then treats the car like one with \
-                 [EXPLICIT_INERTIA], which is not ported",
-                data_path.join("car.ini").display()
-            ));
-        }
-        core.set_mass_box(body, mass, body_inertia.x, body_inertia.y, body_inertia.z);
         let mut fuel_kg = 0.74;
         if ini.has_section("FUEL_EXT") {
             fuel_kg = ini.get_float("FUEL_EXT", "KG_PER_LITER")?;
@@ -1206,6 +1201,7 @@ impl RollingChassis {
             last_steer_position: 0.0,
             flat_spot_phase: 0.0,
             body_inertia,
+            explicit_inertia,
             fuel,
             fuel_consumption_k,
             max_fuel,
@@ -1587,8 +1583,16 @@ impl RollingChassis {
         if !(self.physics_time - self.last_body_mass_update_time > 1000.0) {
             return;
         }
-        let mass = self.calc_body_mass();
-        self.core.set_mass_box(self.body, mass, self.body_inertia.x, self.body_inertia.y, self.body_inertia.z);
+        let b = self.body_inertia;
+        // three `ucomiss` + `jne`: a NaN counts as zero; this path takes `TOTALMASS` as it is
+        // (no hubs, no ballast) and the game prints "explicit" each time (stdout, not ported)
+        if !ordered_nonzero(b.x) && !ordered_nonzero(b.y) && !ordered_nonzero(b.z) {
+            let e = self.explicit_inertia;
+            self.core.set_mass_explicit_inertia(self.body, self.mass, e.x, e.y, e.z);
+        } else {
+            let mass = self.calc_body_mass();
+            self.core.set_mass_box(self.body, mass, b.x, b.y, b.z);
+        }
         let fuel_mass = (self.fuel_kg as f64 * self.fuel) as f32;
         // `comiss` + `cmovbe`: 0.1 unless the fuel weighs more
         let tank = if fuel_mass > 0.1 { fuel_mass } else { 0.1 };

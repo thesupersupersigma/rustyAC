@@ -502,7 +502,7 @@ impl OculusTexture {
             let Some(buffer) = buffer(ovr, texture.chain, i) else { continue };
             let view = D3D11_RENDER_TARGET_VIEW_DESC { Format: DXGI_FORMAT(0x1c), ViewDimension: D3D11_RTV_DIMENSION_TEXTURE2D, Anonymous: D3D11_RENDER_TARGET_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_RTV { MipSlice: 0 } } };
             let mut rtv = None;
-            let _ = graphics.kgl.device.CreateRenderTargetView(&buffer, Some(&view), Some(&mut rtv));
+            crate::kgl::said("CreateRenderTargetView", graphics.kgl.device.CreateRenderTargetView(&buffer, Some(&view), Some(&mut rtv)));
             texture.rtv.extend(rtv);
             texture.textures.push(buffer);
         }
@@ -727,14 +727,32 @@ impl StereoCameraForward {
         forward.base.camera.matrix = saved;
         forward.base.camera.fov = 45.0;
         graphics.stats.is_in_main_render_pass = true;
-        if self.yebis.is_some() {
-            self.render_yebis(forward, graphics, scene, root, dt);
-        } else {
+        let mut done = Ok(());
+        if self.yebis.is_none() {
             self.render_no_pp(forward, graphics, scene, root);
+        } else if let Some(e) = self.render_yebis(forward, graphics, scene, root, dt) {
+            done = self.without_yebis(e, forward, graphics, scene, root);
         }
         graphics.stats.is_in_main_render_pass = false;
         graphics.set_viewport(0, 0, graphics.video.width, graphics.video.height);
         forward.base.camera.exposure = exposure;
+        done
+    }
+
+    /// NOT AC (differences.md, issue #4): a frame YEBIS failed on left the eyes unwritten, every
+    /// frame. It is said once and YEBIS is let go: this frame and the later ones are drawn the
+    /// game's way without post-processing (whose target is made here: the compared start makes
+    /// none when post-processing is on).
+    /// Each chain is committed twice in that one frame: the headset shows the later one.
+    fn without_yebis(&mut self, e: String, forward: &mut CameraForward, graphics: &mut Graphics, scene: &mut Scene, root: NodeId) -> Result<(), String> {
+        crate::yebis_cb::refuse(format!("post-processing failed ({e})"));
+        self.yebis = None;
+        graphics.set_ldr_levels(true);
+        let (v, aa) = (self.eye_render_viewport[0], graphics.video.aa_samples);
+        if aa > 1 {
+            self.rt_temp_aa = Some(RenderTarget { kid_color: Some(graphics.kgl.create_render_target(FORMAT_RGBA8, v.w, v.h, aa, 1)), kid_depth: Some(graphics.kgl.create_render_target_depth(v.w, v.h, aa)?), width: v.w, height: v.h });
+        }
+        self.render_no_pp(forward, graphics, scene, root);
         Ok(())
     }
 
@@ -766,8 +784,11 @@ impl StereoCameraForward {
 
     /// `StereoCameraForward::renderYebis` 0x140213b10: each eye into the HDR target, then the one
     /// YEBIS into the chain's current texture (through FXAA's target when FXAA is on), committed.
-    fn render_yebis(&mut self, forward: &mut CameraForward, graphics: &mut Graphics, scene: &mut Scene, root: NodeId, dt: f32) {
-        let Some(target) = self.rt_yebis_target.take() else { return };
+    /// The first error of YEBIS is returned (the frame is finished all the same: the device's
+    /// states are put back).
+    fn render_yebis(&mut self, forward: &mut CameraForward, graphics: &mut Graphics, scene: &mut Scene, root: NodeId, dt: f32) -> Option<String> {
+        let target = self.rt_yebis_target.take()?;
+        let mut failed = None;
         self.ovr.hmd_desc(); // (the game asks for it and does not use it)
         for eye in 0..2 {
             graphics.kgl.set_render_targets(target.kid_color.as_ref(), target.kid_depth.as_ref());
@@ -801,7 +822,7 @@ impl StereoCameraForward {
             };
             if let (Some(yebis), Some(scene_srv), Some(depth_srv), Some(destination)) = (&mut self.yebis, scene_srv, depth_srv, destination) {
                 if let Err(e) = yebis.render(&depth_srv, &scene_srv, &destination, &camera, None) {
-                    eprintln!("{e}");
+                    failed.get_or_insert(e);
                 }
             }
             if let Some(fxaa) = fxaa {
@@ -828,6 +849,7 @@ impl StereoCameraForward {
             }
         }
         self.rt_yebis_target = Some(target);
+        failed
     }
 
     /// `StereoCameraForward::oculusRenderPass` 0x140213230: one eye from its pose, with the

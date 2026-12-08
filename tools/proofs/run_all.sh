@@ -166,7 +166,8 @@ row() {
         c=$(echo "$2" | sed -E 's/.*cases=([0-9]+).*/\1/'); i=$(echo "$2" | sed -E 's/.*identical=([0-9]+).*/\1/'); d=$(echo "$2" | sed -E 's/.*different=([0-9]+).*/\1/')
         e=$(echo "$2" | sed -nE 's/.*errors=([0-9]+).*/\1/p'); k=$(echo "$2" | sed -nE 's/.*skipped=([0-9]+).*/\1/p'); x=$(echo "$2" | sed -nE 's/.*expected=([0-9]+).*/\1/p')
     else
-        c=-; i=-; d="did not run ($(tail -n 1 "$out/$1.log"))"; e=-; k=-; x=-
+        # an area that did not run (its program does not build, it crashed): an error, never a skip
+        c=-; i=-; d="did not run ($(tail -n 1 "$out/$1.log"))"; e=1; k=-; x=-; : > "$out/rows/$1.bad"
     fi
     printf '| %s | %s | %s | %s | %s | %s | %s | %dm%02ds |\n' "$1" "$c" "$i" "$d" "${e:-0}" "${k:-0}" "${x:-0}" $(($3 / 60)) $(($3 % 60)) | tee "$out/rows/$1.row"
 }
@@ -336,7 +337,10 @@ else
 fi
 echo; cat "$table"
 # every ERROR case (red): a crash, out of memory or an error exit, still there when run alone
-for a in $areas; do grep -h '^ERROR ' "$out/$a/cases.log" 2> /dev/null | sed "s/^ERROR /$a /"; done > "$out/errors.txt"
+for a in $areas; do
+    grep -h '^ERROR ' "$out/$a/cases.log" 2> /dev/null | sed "s/^ERROR /$a /"
+    grep -o 'did not run ([^|]*)' "$out/rows/$a.row" 2> /dev/null | sed "s/^/$a (the whole area) /"
+done > "$out/errors.txt"
 n=$(grep -c '' "$out/errors.txt")
 if [ "$n" -gt 0 ]; then printf '\n\033[31m%s cases ERROR\033[0m (%s):\n' "$n" "$out/errors.txt"; sed 's/^/  /' "$out/errors.txt"
 else printf '\n0 cases ERROR\n'; fi

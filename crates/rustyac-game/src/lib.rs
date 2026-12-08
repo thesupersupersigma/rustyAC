@@ -13,14 +13,15 @@
 //! and the session's values and reads its state.
 
 // The window, Direct3D, the devices, the physics thread and the shared memory are Windows;
-// Linux with `wgpu` has the window (SDL3), the physics thread and AC's renderer on wgpu too.
+// Linux and macOS with `wgpu` (`sdl_native`, build.rs) have the window (SDL3), the physics thread
+// and AC's renderer on wgpu too.
 // What is left on another target (wasm: the browser build `rustyac-web`, and the replay check
 // under WASI) is the simulation, the replay files, AC's keyboard and pad classes and the scene
 // maths, and in the browser the sound (FMOD's HTML5 build, see `rustyac-audio`'s `fmod::web`).
 #[cfg(any(not(target_arch = "wasm32"), target_os = "unknown"))]
 pub mod audio;
 pub mod ac_replay;
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 pub mod ai_record;
 pub mod ghost;
 pub mod telemetry;
@@ -47,9 +48,9 @@ pub mod input_file;
 pub mod join;
 pub mod online;
 pub mod race_cars;
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 pub mod mouse_hider;
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 pub mod physics_thread;
 pub mod referee;
 #[cfg(all(windows, not(feature = "wgpu")))]
@@ -73,23 +74,25 @@ pub mod render {
     #[cfg(any(all(target_arch = "wasm32", target_os = "unknown"), feature = "wgpu"))]
     pub mod hud;
     pub mod onboard_free;
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    #[cfg(sdl_native)]
     pub mod picture;
-    #[cfg(all(target_os = "linux", feature = "wgpu"))]
+    #[cfg(sdl_native)]
     pub use picture::{box_downscale, write_png, Picture};
     pub mod scene;
     pub mod track_camera;
 }
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 pub mod shm;
 pub mod sim;
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 #[cfg_attr(not(windows), path = "timer_unix.rs")]
 pub mod timer;
 pub mod view;
+#[cfg(all(sdl_native, target_os = "macos"))]
+pub mod app_nap;
 #[cfg(windows)]
 pub mod window;
-#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[cfg(sdl_native)]
 #[path = "window_sdl.rs"]
 pub mod window;
 

@@ -9,7 +9,7 @@
 //! `cargo run --release -p rustyac-game --example wheel_check -- <tape> [--fault]`
 //! - `--fault`: the gears in `[SHIFTER]`'s order in the file (reverse last), which must be caught
 
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 fn main() {
     use rustyac_game::input::dinput::DiState;
     use rustyac_game::input::ini::ControlsIni;
@@ -102,7 +102,7 @@ fn main() {
     println!("  automatic gearbox switched on {} and off {} times", aid[1], aid[0]);
 }
 
-#[cfg(not(any(windows, all(target_os = "linux", feature = "wgpu"))))]
+#[cfg(not(any(windows, sdl_native)))]
 fn main() {
     println!("wheel_check: no wheel class in this build");
 }

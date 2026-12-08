@@ -17,7 +17,7 @@ use windows::Win32::Foundation::{HINSTANCE, HWND};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
 
-use super::wheel::{damper_condition, DamperState, WheelDevice};
+use super::wheel::{damper_condition, g27_wheel_data, DamperState, G27Leds, WheelDevice};
 
 /// `InputDeviceState`: the 8 axes as -1..1, the POV hats, the buttons.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,6 +57,7 @@ pub struct DiDevice {
     last_magnitude: i32,
     damper: Option<IDirectInputEffect>,
     damper_state: DamperState,
+    leds: G27Leds,
 }
 
 pub struct DirectInput {
@@ -168,6 +169,7 @@ impl DirectInput {
                     last_magnitude: 0,
                     damper: None,
                     damper_state: DamperState::default(),
+                    leds: G27Leds::default(),
                 };
                 let mut device = None;
                 if di.CreateDevice(&entry.found.instance, &mut device, None).is_ok() {
@@ -391,6 +393,17 @@ impl DirectInput {
         Ok(Some(magnitude))
     }
 
+    /// `InputDevice::setG27Leds` 0x14023fb80: the rev lights, one call in 52. `Err`: the
+    /// device's driver refused (only Logitech's takes it; the game does not look).
+    pub fn set_g27_leds(&mut self, joy: i32, rpm: f32, first: f32, red_line: f32) -> Result<(), String> {
+        let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return Ok(()) };
+        if !entry.leds.due(entry.device.is_some()) {
+            return Ok(());
+        }
+        let device = entry.device.as_ref().expect("due only with a device");
+        g27_escape(device, (rpm, first, red_line)).map_err(|e| format!("{} does not take Logitech's escape ({e}); only Logitech's driver does", entry.name))
+    }
+
     /// `InputDevice::sendFF`'s damper (0x14023fa90): its coefficients the damper x 10000, sent
     /// the first time (starting it) and then when the value changed. A device without one: nothing.
     pub fn send_damper(&mut self, joy: i32, damper: f32) -> Result<(), String> {
@@ -423,6 +436,21 @@ impl DirectInput {
     }
 }
 
+/// The escape of `InputDevice::setG27Leds` 0x14023fb80: Logitech's driver lights the rev
+/// lights from it.
+fn g27_escape(device: &IDirectInputDevice8W, (rpm, first, red_line): (f32, f32, f32)) -> windows::core::Result<()> {
+    let mut data = g27_wheel_data(rpm, first, red_line);
+    let mut escape = DIEFFESCAPE {
+        dwSize: std::mem::size_of::<DIEFFESCAPE>() as u32,
+        dwCommand: 0,
+        lpvInBuffer: data.as_mut_ptr().cast(),
+        cbInBuffer: data.len() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a live device; the buffer outlives the call
+    unsafe { device.Escape(&mut escape) }
+}
+
 /// `InputDevice::sendFF`'s magnitude: the force in ten-thousandths, within +-10000; not a
 /// number gives 0.
 pub fn magnitude(ff: f32) -> i32 {
@@ -437,6 +465,10 @@ pub fn magnitude(ff: f32) -> i32 {
 impl Drop for DirectInput {
     fn drop(&mut self) {
         for entry in &mut self.devices {
+            // `~InputDevice`: the rev lights out first
+            if let Some(device) = &entry.device {
+                let _ = g27_escape(device, G27Leds::OFF);
+            }
             // SAFETY: COM calls on objects this struct owns.
             unsafe {
                 if let Some(effect) = entry.effect.take() {

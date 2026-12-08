@@ -523,13 +523,19 @@ fn make_picture(options: &Options, width: u32, height: u32, info: &rustyac_game:
 
 #[cfg(windows)]
 fn make_picture(options: &Options, width: u32, height: u32, info: &rustyac_game::sim::CarInfo, others: &[rustyac_game::sim::CarInfo]) -> Result<Picture, String> {
+    let mut why = None;
     if !options.debug_view {
         match make_ac(options, width, height, info, others) {
             Ok(renderer) => return Ok(Picture::Ac(Box::new(renderer))),
-            Err(message) => eprintln!("WARNING: Assetto Corsa's renderer could not start ({message}); the debug view is drawn instead"),
+            Err(message) => why = Some(format!("Assetto Corsa's renderer can't draw {} at {} yet: {message}; drawing the simple view", options.car, options.track.as_deref().unwrap_or("the track"))),
         }
     }
+    // said here once and on the picture all the time (issue #4: a simple view with no reason)
+    if let Some(why) = &why {
+        eprintln!("WARNING: {why}");
+    }
     let mut renderer = DebugRenderer::new(width, height)?;
+    renderer.why = why;
     load_models(&mut renderer, options, info);
     Ok(Picture::Debug(Box::new(renderer)))
 }
@@ -978,7 +984,7 @@ fn sinks(options: &Options, setup: &SimSetup, feed: &Option<Arc<Mutex<Feed>>>, r
             Ok(memory) => {
                 println!(
                     "shared memory: publishing {}acpmf_physics, acpmf_graphics, acpmf_static{}",
-                    if cfg!(windows) { "Local\\" } else { "/dev/shm/" },
+                    if cfg!(windows) { "Local\\" } else if cfg!(target_os = "macos") { "/" } else { "/dev/shm/" },
                     if memory.reused() { " (the pages were still held open by a reader of an earlier session)" } else { "" }
                 );
                 sinks.push(Box::new(ShmSink::new(memory)));
@@ -1532,6 +1538,9 @@ fn run_window(options: &Options) -> Result<(), String> {
     // SAFETY: a plain request to the power manager, taken back at the end of this function.
     #[cfg(windows)]
     unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED) };
+    // macOS: no App Nap while the drive runs (it would stretch the physics thread's waits)
+    #[cfg(target_os = "macos")]
+    let _no_nap = rustyac_game::app_nap::Activity::begin("rustyAC: driving");
     // a Ctrl key that is itself a driving key (AC's files put gear-down on Left Ctrl) does not
     // make a Ctrl+letter command: the other Ctrl key does, and Alt (`[RUSTYAC] COMMAND_MODIFIER`)
     let keyboard = KeyboardCarControl::from_ini(&bindings.ini);

@@ -9,6 +9,10 @@
 //! 3. every Steam library: Steam's own folder (from the registry, else the usual places) and
 //!    the folders its `steamapps\libraryfolders.vdf` lists (a game installed on another
 //!    drive is in one of those), each with `steamapps\common\assettocorsa`.
+//!
+//! On macOS there is no Steam AC: Mac players keep a Windows Steam in a Wine bottle of
+//! CrossOver or Whisky, so step 3 looks for Steam in each bottle's `drive_c` and reads the
+//! Windows paths of its `libraryfolders.vdf` through the bottle's `dosdevices` (Task P3e).
 
 use std::path::{Path, PathBuf};
 
@@ -50,10 +54,21 @@ pub fn documents() -> Option<PathBuf> {
 
 /// The user's own `Documents\Assetto Corsa`, whatever [`set_documents`] says. Off Windows: the
 /// one in Proton's prefix beside the Steam library AC is in, else `~/Documents/Assetto Corsa`.
+/// macOS: the one of the Wine bottle AC is in (the first user of its `drive_c/users` that has
+/// one), else `~/Documents/Assetto Corsa`.
 pub fn user_documents() -> Option<PathBuf> {
     #[cfg(windows)]
     return Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join("Documents").join("Assetto Corsa"));
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let in_bottle = ac_root().and_then(|root| wine_prefix_of(&root)).and_then(|prefix| {
+            let mut users: Vec<PathBuf> = std::fs::read_dir(prefix.join("drive_c/users")).ok()?.flatten().map(|e| e.path()).collect();
+            users.sort();
+            users.into_iter().map(|user| user.join("Documents/Assetto Corsa")).find(|folder| folder.is_dir())
+        });
+        in_bottle.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join("Documents/Assetto Corsa")))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         // ac_root is <library>/steamapps/common/assettocorsa; 244210 is AC's Steam app id
         let proton = ac_root().and_then(|root| Some(root.parent()?.parent()?.join("compatdata/244210/pfx/drive_c/users/steamuser/Documents/Assetto Corsa")));
@@ -75,7 +90,7 @@ pub fn ac_root() -> Option<PathBuf> {
         return Some(usual);
     }
     for steam in steam_folders() {
-        for library in std::iter::once(steam.clone()).chain(libraries_of(&steam)) {
+        for library in std::iter::once(steam.clone()).chain(libraries_of(&steam).into_iter().map(|library| library_folder(&steam, library))) {
             // one part at a time: a backslash is no separator off Windows
             let root = library.join("steamapps").join("common").join("assettocorsa");
             if is_ac_root(&root) {
@@ -90,6 +105,7 @@ pub fn ac_root() -> Option<PathBuf> {
 pub fn not_found_hint() -> String {
     match std::env::var_os("AC_ROOT") {
         Some(root) => format!("AC_ROOT is set to {}, which is not Assetto Corsa's folder (no content and system folders in it)", PathBuf::from(root).display()),
+        None if cfg!(target_os = "macos") => "Assetto Corsa was not found in the Steam of a CrossOver or Whisky bottle; set the environment variable AC_ROOT to its folder (the one with content and system in it)".to_string(),
         None => "Assetto Corsa was not found in Steam's usual place or in any Steam library; set the environment variable AC_ROOT to its folder (the one with content and system in it)".to_string(),
     }
 }
@@ -111,6 +127,38 @@ fn steam_folders() -> Vec<PathBuf> {
         }
     }
     folders
+}
+
+/// A library as `libraryfolders.vdf` names it, as a path of this system: on macOS a bottle's
+/// Steam names Windows paths (`D:\\Games`), read through the bottle ([`wine_path`]); elsewhere
+/// it is one already.
+fn library_folder(steam: &Path, library: PathBuf) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    if let Some(path) = wine_prefix_of(steam).and_then(|prefix| wine_path(&prefix, &library.to_string_lossy())) {
+        return path;
+    }
+    let _ = steam;
+    library
+}
+
+/// The Wine prefix (a CrossOver or Whisky bottle) a path is in: the folder above its `drive_c`.
+pub fn wine_prefix_of(path: &Path) -> Option<PathBuf> {
+    path.ancestors().find(|a| a.file_name().is_some_and(|n| n == "drive_c")).and_then(Path::parent).map(Path::to_path_buf)
+}
+
+/// A Windows path (`C:\\Program Files (x86)\\Steam`) inside the Wine prefix `prefix`: the drive
+/// letter through `dosdevices/<letter>:` (Wine's own link from each letter to its folder; `c:`
+/// is `../drive_c`), the rest one part at a time. `None`: not a drive-letter path.
+pub fn wine_path(prefix: &Path, windows: &str) -> Option<PathBuf> {
+    let bytes = windows.as_bytes();
+    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
+        return None;
+    }
+    let mut path = prefix.join("dosdevices").join(format!("{}:", (bytes[0] as char).to_ascii_lowercase()));
+    for part in windows[2..].split(['\\', '/']).filter(|p| !p.is_empty()) {
+        path.push(part);
+    }
+    Some(path)
 }
 
 /// The library folders a Steam install lists in `steamapps\libraryfolders.vdf` (or the older
@@ -207,7 +255,32 @@ mod registry {
     }
 }
 
-#[cfg(not(windows))]
+/// macOS (Task P3e): Steam's folder in every CrossOver or Whisky bottle. Where the bottles
+/// are, from each project's own documentation (read 2026-12-06):
+/// - CrossOver: "The default user bottle directory is `~/Library/Application
+///   Support/CrossOver/Bottles`", and "the default location to make the bottle available to all
+///   users is `/Library/Application Support/CrossOver/Bottles`"
+///   (support.codeweavers.com/advanced-crossover-mac-configuration). A `BottleDir` changed with
+///   `defaults write` is not read: the chooser finds such a bottle.
+/// - Whisky: "Bottles: `~/Library/Containers/com.isaacmarovitz.Whisky/Bottles`"
+///   (docs.getwhisky.app/paths.html). A bottle made outside that folder: the chooser.
+#[cfg(target_os = "macos")]
+mod registry {
+    use std::path::PathBuf;
+
+    pub fn steam_paths() -> Vec<PathBuf> {
+        let mut folders: Vec<PathBuf> = std::env::var_os("HOME").map(PathBuf::from).into_iter()
+            .flat_map(|home| ["Library/Application Support/CrossOver/Bottles", "Library/Containers/com.isaacmarovitz.Whisky/Bottles"].map(|p| home.join(p)))
+            .collect();
+        folders.push(PathBuf::from("/Library/Application Support/CrossOver/Bottles"));
+        let mut bottles: Vec<PathBuf> = folders.iter().filter_map(|folder| std::fs::read_dir(folder).ok()).flat_map(|dir| dir.flatten().map(|e| e.path())).collect();
+        bottles.sort();
+        // Steam's two Windows defaults in each bottle's C: drive
+        bottles.iter().flat_map(|bottle| ["Program Files (x86)", "Program Files"].map(|p| bottle.join("drive_c").join(p).join("Steam"))).collect()
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod registry {
     /// No registry: Steam's usual folders (native, the old `~/.steam` link, Flatpak).
     pub fn steam_paths() -> Vec<std::path::PathBuf> {
@@ -228,6 +301,18 @@ mod tests {
         assert_eq!(library_paths(old), [PathBuf::from(r"E:\Games")]);
         let linux = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/home/me/.local/share/Steam\"\n\t}\n}\n";
         assert_eq!(library_paths(linux), [PathBuf::from("/home/me/.local/share/Steam")]);
+    }
+
+    #[test]
+    fn a_bottles_windows_paths_through_its_drive_letters() {
+        let prefix = Path::new("/Users/me/Library/Application Support/CrossOver/Bottles/Steam");
+        assert_eq!(wine_path(prefix, r"C:\Program Files (x86)\Steam"), Some(prefix.join("dosdevices/c:/Program Files (x86)/Steam")));
+        assert_eq!(wine_path(prefix, "d:/Games"), Some(prefix.join("dosdevices/d:/Games")));
+        assert_eq!(wine_path(prefix, r"\\server\share"), None);
+        assert_eq!(wine_path(prefix, "/Volumes/Games"), None);
+        let root = prefix.join("drive_c/Program Files (x86)/Steam/steamapps/common/assettocorsa");
+        assert_eq!(wine_prefix_of(&root).as_deref(), Some(prefix));
+        assert_eq!(wine_prefix_of(Path::new("/Volumes/BOOTCAMP/Program Files (x86)")), None);
     }
 
     #[test]

@@ -12,6 +12,7 @@ pub mod ghost;
 pub mod telemetry;
 pub mod camera;
 pub mod clutch;
+pub mod fanatec;
 pub mod ffb;
 pub mod mouse;
 pub mod multi;
@@ -969,7 +970,10 @@ extern "C" fn device_set_vibrations(_this: *mut u8, def: *const u8) {
         unsafe { ffb::note_vibrations(std::array::from_fn(|k| *(def as *const f32).add(k))) };
     }
 }
-extern "C" fn device_set_engine_rpm(_this: *mut u8, _rpm: f32, _limiter: f32) {}
+/// `setEngineRPM(rpm, first light, red line)`: Task F3's rev lights.
+extern "C" fn device_set_engine_rpm(_this: *mut u8, rpm: f32, first: f32, red_line: f32) {
+    ffb::record_rpm(rpm, first, red_line);
+}
 
 // --- function wrappers -----------------------------------------------------------------------
 

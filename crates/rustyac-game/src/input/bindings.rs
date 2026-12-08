@@ -297,8 +297,8 @@ pub fn effective(source: &ControlsIni) -> ControlsIni {
             ini.set(section, &key, source.get_string(section, &key));
         }
     }
-    // Linux finds `JOY` n's device by `[CONTROLLERS] PGUIDn` (input/dinput_sdl.rs)
-    #[cfg(target_os = "linux")]
+    // Linux and macOS find `JOY` n's device by `[CONTROLLERS] PGUIDn` (input/dinput_sdl.rs)
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     for key in source.keys("CONTROLLERS") {
         ini.set("CONTROLLERS", &key, source.get_string("CONTROLLERS", &key));
     }

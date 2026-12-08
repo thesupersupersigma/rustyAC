@@ -4,3 +4,5 @@
 physics oracle/t34/mp_fault/pit_mouse.mcrec | a deliberate fault of Task 34 (a development recording), not a proof
 render ry5a_01 | left the quick list on purpose in Task Y5b (ry5b_01 took its place); still in the full set
 render ry5b_01 | left the quick list on purpose in Task Y5c (ry5c_07 took its place); still in the full set
+render drawn timeattack launcher | one case since Task B1 Resume 1: "drawn timeattack" (compared with the game)
+render drawn timeattack no_filter | one case since Task B1 Resume 1: "drawn timeattack" (compared with the game)

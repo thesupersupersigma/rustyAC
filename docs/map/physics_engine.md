@@ -412,7 +412,8 @@ car, `[CAR_0]`; the other cars keep ERP 0.3 at all speeds).
    other cars use different joint softness below 1 m/s.
 9. **`[EXPLICIT_INERTIA]`** gives a broken inertia (3.5). No shipped car uses it, so it was not
    measured in a running game; mods that use it would behave as described only if ODE's fallback
-   is really reached, which is read from `dBodySetMass` but not run.
+   is really reached, which is read from `dBodySetMass` but not run. Task K2 ported it; the csp area's
+   row `tc_inertia vanilla` drives it against acs.exe and splits from step 2 (a known difference, pinned).
 10. **Not verifiable from the local index:** the solution configuration name and the 90-object
     count were re-read straight from `acs.pdb` (read-only); the import-table count (25 DLLs) was
     re-read from `acs.exe` (read-only). All three hold.

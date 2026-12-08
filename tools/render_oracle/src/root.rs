@@ -137,7 +137,7 @@ pub const HEAT_TEST: &str = "rustyac_heat_x100";
 /// `rustyac_star1` / `_star5` / `_star12`, other star streak counts (12 with half-length odd streaks);
 /// `rustyac_blur0` / `_blur05`, the glare's result blur off and halved.
 /// Task L1: `rustyac_caoff`, chromatic aberration off on a flat camera (no init flag 0x40000, no draws 2 and 6).
-const TEST_FILTERS: [(&str, &[(&str, &str)]); 12] = [
+const TEST_FILTERS: [(&str, &[(&str, &str)]); 16] = [
     (HEAT_TEST, &[("HEAT_PARTICLE_SHIMMER=0.004", "HEAT_PARTICLE_SHIMMER=0.4")]),
     ("rustyac_bloom", &[("SHAPE_GHOST_LUMINANCE=0.15", "SHAPE_GHOST_LUMINANCE=0"), ("SHAPE_STAR_LUMINANCE=0.025", "SHAPE_STAR_LUMINANCE=0")]),
     ("rustyac_star", &[("SHAPE_GHOST_LUMINANCE=0.15", "SHAPE_GHOST_LUMINANCE=0")]),
@@ -150,7 +150,16 @@ const TEST_FILTERS: [(&str, &[(&str, &str)]); 12] = [
     ("rustyac_f4", &[("APERTURE_F_NUMBER=12", "APERTURE_F_NUMBER=4")]),
     ("rustyac_f2", &[("APERTURE_F_NUMBER=12", "APERTURE_F_NUMBER=2")]),
     ("rustyac_caoff", &[("[CHROMATIC_ABERRATION]\r\nENABLED=1", "[CHROMATIC_ABERRATION]\r\nENABLED=0")]),
+    // Task B1 (issue #4), what a player's install can hold: no [TONEMAPPING] (and no ghost, so that it
+    // is not the default); no [VIGNETTING] STRENGTH; one number where two belong (the game reads
+    // through a null pointer); a filter that is only in Documents. A name with no file needs no entry
+    ("rustyac_nosec", &[("[TONEMAPPING]", "[B1_TONEMAPPING]"), ("SHAPE_GHOST_LUMINANCE=0.15", "SHAPE_GHOST_LUMINANCE=0")]),
+    ("rustyac_nokey", &[("\nSTRENGTH=0.035", "\nB1_STRENGTH=0.035")]),
+    ("rustyac_short2", &[("LATERAL_DISPERSION=0.005,0.005", "LATERAL_DISPERSION=0.005")]),
+    (DOCUMENTS_TEST, &[("SHAPE_GHOST_LUMINANCE=0.15", "SHAPE_GHOST_LUMINANCE=0")]),
 ];
+/// Written to the Documents folder's `cfg/ppfilters`, where `readPPSetOptions` 0x140026150 looks second.
+const DOCUMENTS_TEST: &str = "rustyac_docs";
 
 #[allow(non_snake_case)] // the names are video.ini's keys, captured by the format string
 pub fn video_ini(width: u32, height: u32) -> String {
@@ -262,6 +271,8 @@ pub fn prepare(args: &Args) -> Result<(), String> {
             }
             text = text.replacen(from, to, 1);
         }
+        let dir = if *name == DOCUMENTS_TEST { documents().join("cfg/ppfilters") } else { dir };
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         if std::fs::read_to_string(dir.join(format!("{name}.ini"))).ok() != Some(text.clone()) {
             std::fs::write(dir.join(format!("{name}.ini")), text).map_err(|e| e.to_string())?;
         }

@@ -443,6 +443,8 @@ impl Kgl {
         d.backends = match options.adapter {
             Adapter::SwiftShader => wgpu::Backends::VULKAN,
             _ if cfg!(windows) => wgpu::Backends::DX12,
+            // (Task P3e)
+            _ if cfg!(target_os = "macos") => wgpu::Backends::METAL,
             _ => wgpu::Backends::VULKAN,
         };
         d.flags = d.flags.with_env();

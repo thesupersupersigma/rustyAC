@@ -510,6 +510,19 @@ impl PhysicsCore {
         self.world.body_set_mass(body.id, &m);
     }
 
+    /// `RigidBodyODE::setMassExplicitInertia` @ 0x1402ce910 (vtable slot 0): `dMassSetZero`,
+    /// the mass, and x, y, z written to `I[0]`, `I[4]`, `I[8]`: the first column, not the
+    /// diagonal (CSP's +0x935430 writes the diagonal), then `dBodySetMass`.
+    pub fn set_mass_explicit_inertia(&mut self, body: RigidBody, mass: f32, x: f32, y: f32, z: f32) {
+        if let Some(c) = &mut self.csp { return c.core.set_mass_explicit_inertia(body.id.0 as usize, mass, x, y, z); }
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| println!("unproven: [EXPLICIT_INERTIA] without Custom Shaders Patch: the mass is the game's, but the drive splits from the game's at step 2 (proofs: csp row tc_inertia vanilla)"));
+        let mut m = Mass::zero();
+        m.mass = mass;
+        (m.i[0], m.i[4], m.i[8]) = (x, y, z);
+        self.world.body_set_mass(body.id, &m);
+    }
+
     /// `RigidBodyODE::stop` @ 0x1402cead0 (its argument is ignored): linear velocity,
     /// angular velocity, force and torque to zero.
     pub fn stop(&mut self, body: RigidBody) {

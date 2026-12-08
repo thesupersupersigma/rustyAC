@@ -208,6 +208,15 @@ impl IniReader {
         }
     }
 
+    /// The sections this file lacks, taken from `earlier`: a file the game loads over another
+    /// with readers that skip a missing section (the post-processing filters, over `default`).
+    pub fn inherit_sections(&mut self, earlier: &IniReader) {
+        for (name, keys) in &earlier.sections {
+            self.sections.entry(name.clone()).or_insert_with(|| keys.clone());
+        }
+        self.ready |= earlier.ready;
+    }
+
     /// `INIReader::hasSection` @ 0x1402370b0
     pub fn has_section(&self, section: &str) -> bool {
         self.sections.contains_key(section)
@@ -422,9 +431,11 @@ impl IniReader {
     }
 
     fn error(&self, section: &str, key: &str, value: &str, what: &str) -> String {
+        // (a file that is not there reads as one without keys: say so, not only the key)
         format!(
-            "{}: [{section}] {key}={value}: {what}",
-            self.filename.display()
+            "{}{}: [{section}] {key}={value}: {what}",
+            self.filename.display(),
+            if self.ready { "" } else { " (no such file)" }
         )
     }
 }
@@ -432,6 +443,15 @@ impl IniReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_inherits_only_the_sections_it_lacks() {
+        let default = IniReader::from_text(Path::new("default.ini"), "[A]\nX=1\nY=2\n[B]\nZ=3\n");
+        let mut filter = IniReader::from_text(Path::new("mine.ini"), "[A]\nX=9\n");
+        filter.inherit_sections(&default);
+        // [A] is the filter's own, whole (its missing Y is not filled in); [B] is the default's
+        assert_eq!((filter.get_string("A", "X"), filter.get_string("A", "Y"), filter.get_string("B", "Z")), ("9".to_string(), String::new(), "3".to_string()));
+    }
 
     fn ini(code: &str) -> IniReader {
         IniReader::from_text(Path::new("mem/test.ini"), code)

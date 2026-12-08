@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `dinput.rs` on Linux: the game controllers SDL3 lists (wheels, pedals, other pads), in the
+//! `dinput.rs` on Linux and macOS (Task P3e): the game controllers SDL3 lists (wheels, pedals, other pads), in the
 //! shape Windows' DirectInput gives them to AC's wheel class ([`super::wheel`]), and one
 //! constant force and a damper through SDL's haptic API for force feedback.
 //!
@@ -20,6 +20,8 @@
 //!   `DICONDITION` the same way (`SDL_HAPTIC_DAMPER`, the kernel's `FF_DAMPER`).
 //!
 //! As on Windows: an Xbox-layout pad is listed but read through [`super::pad`]'s `XInput`.
+//! macOS has no evdev: a device's axes are SDL's numbers (IOKit's order) and it has no rev lights
+//! here (docs/platform_differences.md, the G29 on macOS).
 //! Not as on Windows: no exclusive access (evdev has none for force feedback), and a device
 //! unplugged and plugged in again is not found until the next start.
 
@@ -32,7 +34,7 @@ use sdl3::sys::joystick::*;
 use sdl3::sys::stdinc::SDL_free;
 
 use super::ini::ControlsIni;
-use super::wheel::{damper_condition, DamperState, WheelDevice};
+use super::wheel::{damper_condition, lg4ff_leds, DamperState, G27Leds, WheelDevice};
 
 /// `InputDeviceState`, as in `dinput.rs`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -205,6 +207,11 @@ pub struct DiDevice {
     /// The damper (-1: none).
     damper: SDL_HapticEffectID,
     damper_state: DamperState,
+    /// `InputDevice::lightCounter`, the five `RPM1..5` brightness files (none: no such
+    /// lights) and the lights last written.
+    leds: G27Leds,
+    rpm_leds: Vec<std::path::PathBuf>,
+    lit: Option<u8>,
 }
 
 pub struct DirectInput {
@@ -234,8 +241,11 @@ impl DirectInput {
         // SAFETY: SDL counts its subsystems; its list is read within its count and freed;
         // names are copied before the next SDL call
         unsafe {
-            // Logitech wheels through the kernel's evdev node (its axis codes, its force
-            // feedback), never SDL's own HIDAPI driver for them, which numbers axes its own way
+            // Linux: Logitech wheels through the kernel's evdev node (its axis codes, its force
+            // feedback), never SDL's own HIDAPI driver for them, which numbers axes its own way.
+            // macOS has no such node: SDL picks (its HIDAPI driver, or IOKit's, whose force
+            // feedback needs the wheel maker's driver)
+            #[cfg(target_os = "linux")]
             sdl3::sys::hints::SDL_SetHint(sdl3::sys::hints::SDL_HINT_JOYSTICK_HIDAPI_LG4FF, c"0".as_ptr());
             if !SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC) {
                 return Err(format!("SDL's joysticks: {}", sdl3::get_error()));
@@ -266,18 +276,27 @@ impl DirectInput {
                     last_magnitude: 0,
                     damper: SDL_HapticEffectID(-1),
                     damper_state: DamperState::default(),
+                    leds: G27Leds::default(),
+                    rpm_leds: Vec::new(),
+                    lit: None,
                 };
                 if !entry.is_xinput {
                     let joystick = SDL_OpenJoystick(id);
                     if !joystick.is_null() {
                         let path = SDL_GetJoystickPath(joystick);
-                        entry.slots = match (!path.is_null()).then(|| evdev_axes(CStr::from_ptr(path))).flatten() {
+                        entry.slots = match (cfg!(target_os = "linux") && !path.is_null()).then(|| evdev_axes(CStr::from_ptr(path))).flatten() {
                             Some(axes) => axes,
-                            // not an evdev node (SDL's own drivers): SDL's numbers, a 16-bit range
+                            // not an evdev node (SDL's own drivers; macOS's IOKit, Task P3e): SDL's
+                            // numbers, a 16-bit range
                             None => (0..SDL_GetNumJoystickAxes(joystick).max(0) as usize).map(|k| (k < 8).then_some((k, -32768, 32767))).collect(),
                         };
                         entry.has_ff = SDL_IsJoystickHaptic(joystick);
+                        if cfg!(target_os = "linux") && !path.is_null() {
+                            entry.rpm_leds = rpm_leds(std::path::Path::new("/sys/class/input"), &CStr::from_ptr(path).to_string_lossy());
+                        }
                         entry.joystick = joystick;
+                        #[cfg(target_os = "macos")]
+                        unproven_on_macos();
                     }
                 }
                 devices.push(entry);
@@ -440,7 +459,7 @@ impl DirectInput {
                 let error = sdl3::get_error();
                 // SDL opens the evdev node read-write; its message does not say so
                 let path = SDL_GetJoystickPath(entry.joystick);
-                if !path.is_null() && sdl3::libc::access(path, sdl3::libc::W_OK) != 0 {
+                if cfg!(target_os = "linux") && !path.is_null() && sdl3::libc::access(path, sdl3::libc::W_OK) != 0 {
                     let path = CStr::from_ptr(path).to_string_lossy();
                     return Err(format!("{path} can be read but not written, and force feedback is written to it (a udev rule giving your user access to the wheel, or the input group, allows it)"));
                 }
@@ -506,6 +525,33 @@ impl DirectInput {
         Ok(Some(magnitude))
     }
 
+    /// `InputDevice::setG27Leds` 0x14023fb80, one call in 52: Logitech's escape has no evdev
+    /// twin; `hid-lg4ff`'s five rev lights are lit from the same values instead (`lg4ff_leds`),
+    /// when they changed. `Err`: no such lights, or they could not be written.
+    pub fn set_g27_leds(&mut self, joy: i32, rpm: f32, first: f32, red_line: f32) -> Result<(), String> {
+        let Some(entry) = usize::try_from(joy).ok().and_then(|k| self.devices.get_mut(k)) else { return Ok(()) };
+        if !entry.leds.due(!entry.joystick.is_null()) {
+            return Ok(());
+        }
+        if entry.rpm_leds.is_empty() {
+            #[cfg(target_os = "macos")]
+            return Err(format!("{} has no rev lights macOS can drive (Logitech's escape and Linux's hid-lg4ff lights have no twin there)", entry.name));
+            #[cfg(not(target_os = "macos"))]
+            return Err(format!("{} has no rev lights Linux can drive (hid-lg4ff makes them for a G27 / G29)", entry.name));
+        }
+        let mask = lg4ff_leds(rpm, first, red_line);
+        if entry.lit == Some(mask) {
+            return Ok(());
+        }
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| println!("unproven: the rev lights on Linux: hid-lg4ff's RPM1..5 lit evenly from the first light's rpm to the red line (Logitech's Windows driver does its own sums)"));
+        write_leds(&entry.rpm_leds, mask).map_err(|e| {
+            format!("{}'s lights could not be written ({e}: {}): the udev rule {LEDS_UDEV_RULE} in /etc/udev/rules.d/99-rustyac-leds.rules lets a normal user write them", entry.name, entry.rpm_leds[0].display())
+        })?;
+        entry.lit = Some(mask);
+        Ok(())
+    }
+
     /// `InputDevice::sendFF`'s damper, as `dinput.rs`: sent the first time (run then) and when
     /// the value changed.
     pub fn send_damper(&mut self, joy: i32, damper: f32) -> Result<(), String> {
@@ -547,14 +593,55 @@ fn placeholder(pguid: String) -> DiDevice {
         last_magnitude: 0,
         damper: SDL_HapticEffectID(-1),
         damper_state: DamperState::default(),
+        leds: G27Leds::default(),
+        rpm_leds: Vec::new(),
+        lit: None,
     }
 }
+
+/// macOS (Task P3e): the wheel path has not met a real wheel (no wheel at hand): SDL's axis
+/// numbers (IOKit's or its HIDAPI driver's order, where Linux reads the evdev codes) through
+/// AC's `AXLE` slots, and force feedback through SDL's haptic API (the wheel maker's driver, or
+/// SDL's own HIDAPI one). One line the first time a controller other than an Xbox pad opens.
+#[cfg(target_os = "macos")]
+fn unproven_on_macos() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| println!("unproven: wheels on macOS: a controller's axes are SDL's numbers (no evdev codes) and its force feedback goes through SDL's haptic API; no real wheel has been tried on macOS yet"));
+}
+
+/// The brightness files of the `RPM1..5` lights `hid-lg4ff` makes for a G27 / G29, found from
+/// the device's evdev node (`<sys>/<eventN>/device/device/leds/<hid name>::RPM<k>`). None
+/// unless all five are there.
+fn rpm_leds(sys: &std::path::Path, node: &str) -> Vec<std::path::PathBuf> {
+    let Some(event) = node.rsplit('/').next().filter(|e| e.starts_with("event")) else { return Vec::new() };
+    let leds = sys.join(event).join("device/device/leds");
+    let Ok(dir) = std::fs::read_dir(&leds) else { return Vec::new() };
+    let names: Vec<String> = dir.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+    let files: Vec<_> = (1..=5).filter_map(|k| names.iter().find(|n| n.ends_with(&format!("::RPM{k}"))).map(|n| leds.join(n).join("brightness"))).collect();
+    if files.len() == 5 {
+        files
+    } else {
+        Vec::new()
+    }
+}
+
+/// The lights of `mask` (bit k = `RPM<k+1>`) into their brightness files.
+fn write_leds(files: &[std::path::PathBuf], mask: u8) -> std::io::Result<()> {
+    files.iter().enumerate().try_for_each(|(k, file)| std::fs::write(file, if mask & 1 << k != 0 { "1" } else { "0" }))
+}
+
+/// The udev rule that lets a normal user write the lights (they belong to root).
+pub const LEDS_UDEV_RULE: &str = r#"ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*::RPM[1-5]", RUN+="/bin/chmod a+w /sys%p/brightness""#;
 
 impl Drop for DirectInput {
     fn drop(&mut self) {
         // SAFETY: SDL objects this struct owns; balances its `SDL_InitSubSystem`
         unsafe {
             for entry in &mut self.devices {
+                // `~InputDevice`: the rev lights out first
+                if !entry.joystick.is_null() && !entry.rpm_leds.is_empty() {
+                    let _ = write_leds(&entry.rpm_leds, lg4ff_leds(G27Leds::OFF.0, G27Leds::OFF.1, G27Leds::OFF.2));
+                }
                 if !entry.haptic.is_null() {
                     SDL_StopHapticEffects(entry.haptic);
                     SDL_CloseHaptic(entry.haptic);
@@ -626,6 +713,31 @@ mod tests {
         assert_eq!(axis_slots(bits), vec![Some(0), Some(2), Some(5), Some(6), None]);
         assert_eq!(product_guid(0x046d, 0xc24f), "C24F046D-0000-0000-0000-504944564944");
         assert_eq!((pov(0), pov(0x01), pov(0x06), pov(0x09)), (u32::MAX, 0, 13500, 31500));
+    }
+
+    #[test]
+    fn rev_lights_are_found_from_the_evdev_node() {
+        let sys = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/f3_sys_class_input");
+        let _ = std::fs::remove_dir_all(&sys);
+        let leds = sys.join("event7/device/device/leds");
+        for k in [3, 1, 5, 2, 4] {
+            std::fs::create_dir_all(leds.join(format!("0003:046D:C24F.0005::RPM{k}"))).unwrap();
+        }
+        std::fs::create_dir_all(leds.join("input12::capslock")).unwrap();
+        let files = rpm_leds(&sys, "/dev/input/event7");
+        assert_eq!(files.len(), 5);
+        for (k, file) in files.iter().enumerate() {
+            assert!(file.ends_with(format!("0003:046D:C24F.0005::RPM{}/brightness", k + 1)), "{}", file.display());
+        }
+        write_leds(&files, 0b00101).unwrap();
+        let lit: Vec<String> = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
+        assert_eq!(lit, ["1", "0", "1", "0", "0"]);
+        // another node, or a wheel with four lights: none
+        assert!(rpm_leds(&sys, "/dev/input/event8").is_empty());
+        assert!(rpm_leds(&sys, "/dev/input/js0").is_empty());
+        std::fs::remove_dir_all(leds.join("0003:046D:C24F.0005::RPM5")).unwrap();
+        assert!(rpm_leds(&sys, "/dev/input/event7").is_empty());
+        std::fs::remove_dir_all(&sys).unwrap();
     }
 
     #[test]

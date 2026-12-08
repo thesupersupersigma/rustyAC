@@ -25,9 +25,9 @@ use rustyac_audio::track::{cache_surface_sounds, Scene, TrackAudio};
 use rustyac_physics::data::ini::{append_path, IniReader};
 use rustyac_physics::vecmath::xm_matrix_multiply;
 
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 use crate::input_file::StepInput;
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 use crate::physics_thread::StepSink;
 use crate::render::scene::{CarShape, DrivingCamera};
 use crate::sim::GameSim;
@@ -279,20 +279,20 @@ impl Feed {
 }
 
 /// The physics thread's end: after every step the sound's inputs go into the feed.
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 pub struct AudioSink {
     feed: Arc<Mutex<Feed>>,
     sticky: Vec<[StickySurface; 4]>,
 }
 
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 impl AudioSink {
     pub fn new(feed: Arc<Mutex<Feed>>) -> AudioSink {
         AudioSink { feed, sticky: Default::default() }
     }
 }
 
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 impl StepSink for AudioSink {
     fn after_step(&mut self, sim: &GameSim, _input: &StepInput) -> Result<(), String> {
         // the copy is made outside the lock; the lock is held for a move
@@ -734,7 +734,7 @@ impl GameAudio {
     /// when the camera mode last changed (`ACCameraManager::setAudioDistanceScale` is not
     /// called for a change of the focus).
     /// The sound as the Audio app reads it.
-    #[cfg(any(not(feature = "wgpu"), target_os = "linux"))]
+    #[cfg(any(not(feature = "wgpu"), sdl_native))]
     /// The player's car's skid sounds: volumes, pitches.
     pub fn skids(&self) -> Option<[[f32; 4]; 2]> {
         self.world.cars.first().and_then(|car| car.audio.as_ref()).map(|audio| audio.skids())

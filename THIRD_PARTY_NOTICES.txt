@@ -1,12 +1,12 @@
 Third-party notices for rustyAC
 
-rustyAC builds on these 366 crates (Rust libraries) from the lock files of its
+rustyAC builds on these 369 crates (Rust libraries) from the lock files of its
 repository; not every one is in every program. Below, each license text comes after the
 list of crates it covers, as the crate itself ships it (with its copyright lines). Made
 by tools/notices.py with cargo-about. See LICENSING.md for rustyAC's own licenses.
 
-The lock files also name 13 optional dependencies that no rustyAC build turns on, so
-they are never compiled or shipped: dispatch2 0.3.1, sdl3-image-src 3.4.8, sdl3-image-sys 0.7.1+SDL-image-3.4.8, sdl3-mixer-src 3.2.4, sdl3-mixer-sys 0.7.0+SDL-mixer-3.2.4, sdl3-ttf-src 3.2.3, sdl3-ttf-sys 0.7.1+SDL-ttf-3.2.2, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, termcolor 1.4.1, toml_writer 1.2.0+spec-1.1.0, zlib-rs 0.6.8.
+The lock files also name 14 optional dependencies that no rustyAC build turns on, so
+they are never compiled or shipped: dispatch2 0.3.1, objc2-io-surface 0.3.2, sdl3-image-src 3.4.8, sdl3-image-sys 0.7.1+SDL-image-3.4.8, sdl3-mixer-src 3.2.4, sdl3-mixer-sys 0.7.0+SDL-mixer-3.2.4, sdl3-ttf-src 3.2.3, sdl3-ttf-sys 0.7.1+SDL-ttf-3.2.2, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, termcolor 1.4.1, toml_writer 1.2.0+spec-1.1.0, zlib-rs 0.6.8.
 
 ====================================================================================================
 Apache-2.0, used by: codespan-reporting 0.13.1
@@ -2518,7 +2518,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-MIT, used by: block2 0.6.2, cesu8 1.1.0, dpi 0.1.2, jni-sys-macros 0.4.1, libm 0.2.16, ndk 0.9.0, ndk-sys 0.6.0+11769913, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-ui-kit 0.3.2, objc2-web-kit 0.3.2, profiling 1.0.18, webview2-com 0.39.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.45.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.42.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_gnullvm 0.42.2, windows_aarch64_gnullvm 0.52.6, windows_aarch64_msvc 0.42.2, windows_aarch64_msvc 0.52.6, windows_i686_gnu 0.42.2, windows_i686_gnu 0.52.6, windows_i686_gnullvm 0.52.6, windows_i686_msvc 0.42.2, windows_i686_msvc 0.52.6, windows_x86_64_gnu 0.42.2, windows_x86_64_gnu 0.52.6, windows_x86_64_gnullvm 0.42.2, windows_x86_64_gnullvm 0.52.6, windows_x86_64_msvc 0.42.2, windows_x86_64_msvc 0.52.6
+MIT, used by: block2 0.6.2, cesu8 1.1.0, dpi 0.1.2, jni-sys-macros 0.4.1, libm 0.2.16, ndk 0.9.0, ndk-sys 0.6.0+11769913, objc2 0.6.5, objc2-app-kit 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-encode 4.1.0, objc2-exception-helper 0.1.1, objc2-foundation 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2-ui-kit 0.3.2, objc2-web-kit 0.3.2, profiling 1.0.18, webview2-com 0.39.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.45.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.42.2, windows-targets 0.52.6, windows-threading 0.2.1, windows-version 0.1.7, windows_aarch64_gnullvm 0.42.2, windows_aarch64_gnullvm 0.52.6, windows_aarch64_msvc 0.42.2, windows_aarch64_msvc 0.52.6, windows_i686_gnu 0.42.2, windows_i686_gnu 0.52.6, windows_i686_gnullvm 0.52.6, windows_i686_msvc 0.42.2, windows_i686_msvc 0.52.6, windows_x86_64_gnu 0.42.2, windows_x86_64_gnu 0.52.6, windows_x86_64_gnullvm 0.42.2, windows_x86_64_gnullvm 0.52.6, windows_x86_64_msvc 0.42.2, windows_x86_64_msvc 0.52.6
 ====================================================================================================
 
 MIT License
@@ -4241,7 +4241,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ====================================================================================================
-MIT, used by: naga 30.0.1, naga-types 30.0.1, wgpu 30.0.1, wgpu-core 30.0.1, wgpu-core-deps-emscripten 30.0.2, wgpu-core-deps-wasm 30.0.1, wgpu-core-deps-windows-linux-android 30.0.1, wgpu-hal 30.0.1, wgpu-naga-bridge 30.0.1, wgpu-types 30.0.1
+MIT, used by: naga 30.0.1, naga-types 30.0.1, wgpu 30.0.1, wgpu-core 30.0.1, wgpu-core-deps-apple 30.0.1, wgpu-core-deps-apple 30.0.2, wgpu-core-deps-emscripten 30.0.2, wgpu-core-deps-wasm 30.0.1, wgpu-core-deps-windows-linux-android 30.0.1, wgpu-hal 30.0.1, wgpu-naga-bridge 30.0.1, wgpu-types 30.0.1
 ====================================================================================================
 
 MIT License
@@ -4614,7 +4614,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-MIT, used by: rustls 0.23.45
+MIT, used by: rustls 0.23.46
 ====================================================================================================
 
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>

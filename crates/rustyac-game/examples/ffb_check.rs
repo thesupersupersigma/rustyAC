@@ -10,15 +10,20 @@
 //! parameters must be the same; the first group is the drive itself with a wheel as AC's controls
 //! window leaves it, and its largest force and damper are printed.
 //!
-//! `cargo run --release -p rustyac-game --example ffb_check -- <tape> [--fault [post|damper]]`
+//! Task F3: the tape's `led` lines (the drive's `setEngineRPM` calls through the game's
+//! `InputDevice::setG27Leds`) and `off` (its destructor) against `G27Leds` and `g27_wheel_data`
+//! as `dinput.rs` sends them; the lights Linux's `lg4ff_leds` makes of each escape are counted.
+//!
+//! `cargo run --release -p rustyac-game --example ffb_check -- <tape> [--fault [post|damper|leds]]`
 //! - `--fault`: the old 30 % cap put back; `--fault post`: no post-processor; `--fault damper`:
-//!   the damper's gain read as 1 whatever the keys say. Each must be caught.
+//!   the damper's gain read as 1 whatever the keys say; `--fault leds`: the lights' counter one
+//!   call ahead. Each must be caught.
 
-#[cfg(any(windows, all(target_os = "linux", feature = "wgpu")))]
+#[cfg(any(windows, sdl_native))]
 fn main() {
     use rustyac_game::input::dinput::{magnitude, DiState};
     use rustyac_game::input::ini::ControlsIni;
-    use rustyac_game::input::wheel::{damper_condition, damper_keys, DamperState, DiCarControl, FfPostProcessor};
+    use rustyac_game::input::wheel::{damper_condition, damper_keys, g27_wheel_data, lg4ff_leds, DamperState, DiCarControl, FfPostProcessor, G27Leds};
     use rustyac_game::input::Extra;
     use rustyac_physics::car::chassis::device_damper;
     use rustyac_physics::car::feed::CarControls;
@@ -27,7 +32,7 @@ fn main() {
     use std::path::Path;
 
     let args: Vec<String> = std::env::args().collect();
-    let path = args.get(1).expect("usage: ffb_check <tape> [--fault [post|damper]]");
+    let path = args.get(1).expect("usage: ffb_check <tape> [--fault [post|damper|leds]]");
     let fault = args.iter().position(|a| a == "--fault").map(|k| args.get(k + 1).map_or("cap", |s| s.as_str()));
     let cap = if fault == Some("cap") { 0.3 } else { 1.0 };
     let tape = std::fs::read_to_string(path).expect("the tape");
@@ -39,9 +44,28 @@ fn main() {
     // the drive's (first group's) largest magnitude, how many were past the old 30 % cap, its
     // damper updates and largest coefficient
     let (mut largest, mut past_cap, mut drive_dampers, mut largest_damper) = (0, 0, 0, 0);
+    // the rev lights: a new device's counter, the escapes sent, how often Linux lights 0..5
+    let mut leds = G27Leds { counter: (fault == Some("leds")) as i32 };
+    let (mut led_calls, mut escapes, mut linux) = (0, 0, [0u32; 6]);
+    // what dinput.rs hands Escape: DIEFFESCAPE size 40, command 0, 20 bytes in, nothing out
+    let escape = |(rpm, first, red): (f32, f32, f32)| format!("esc 40 0 20 0 0 {}", g27_wheel_data(rpm, first, red).iter().map(|b| format!("{b:02x}")).collect::<String>());
     for (n, text) in tape.lines().enumerate() {
         let (given, want) = text.split_once(" -> ").expect("a line of the tape");
-        let got = if let Some(rest) = given.strip_prefix("drive ") {
+        let got = if let Some(rest) = given.strip_prefix("led ") {
+            let x: Vec<f32> = rest.split(' ').map(|h| f32::from_bits(u32::from_str_radix(h, 16).expect("hex"))).collect();
+            led_calls += 1;
+            if leds.due(true) {
+                escapes += 1;
+                linux[lg4ff_leds(x[0], x[1], x[2]).count_ones() as usize] += 1;
+                escape((x[0], x[1], x[2]))
+            } else {
+                "-".to_string()
+            }
+        } else if given == "off" {
+            let mut end = G27Leds { counter: 100 };
+            assert!(end.due(true));
+            escape(G27Leds::OFF)
+        } else if let Some(rest) = given.strip_prefix("drive ") {
             // PhysicsEngine's reading of the drive's system file
             let (min, gain) = rest.split_once(' ').expect("drive <min> <gain>");
             let system = IniReader::from_text(Path::new("system/cfg/assetto_corsa.ini"), &format!("[FF_EXPERIMENTAL]\r\nDAMPER_MIN_LEVEL={min}\r\nDAMPER_GAIN={gain}\r\n"));
@@ -117,9 +141,11 @@ fn main() {
     let (min, gain) = keys.unwrap_or_default();
     println!("ffb: IDENTICAL ({calls} calls of the game in {groups} settings, {sent} forces sent, {dampers} damper updates, {soft} settings with the soft lock, {post} with the post-processor on; DAMPER_MIN_LEVEL {min}, DAMPER_GAIN {gain})");
     println!("  the drive: largest magnitude {largest} ({} % of the wheel's strength), {past_cap} forces past the old 30 % cap, {drive_dampers} damper updates, largest coefficient {largest_damper}", largest as f32 / 100.0);
+    println!("leds: IDENTICAL ({led_calls} setEngineRPM calls of the drive, {escapes} escapes and the destructor's)");
+    println!("  Linux (hid-lg4ff RPM1..5) at those escapes: {}", (0..6).map(|n| format!("{n} lit {}", linux[n])).collect::<Vec<_>>().join(", "));
 }
 
-#[cfg(not(any(windows, all(target_os = "linux", feature = "wgpu"))))]
+#[cfg(not(any(windows, sdl_native)))]
 fn main() {
     println!("ffb_check: no wheel class in this build");
 }

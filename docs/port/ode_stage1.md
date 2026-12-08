@@ -98,7 +98,7 @@ The mass helpers the task mentions (`dMassTranslate`, `dMassRotate`, `dMassAdjus
 linked into `acs.exe`. The game makes box masses (`dMassSetBoxTotal`) or, for a car with
 `[EXPLICIT_INERTIA]` in its files (none of the extracted cars in `cardata` has it), writes the fields of
 a `dMass` itself (`RigidBodyODE::setMassExplicitInertia` 0x1402ce910); a caller of the crate
-does the same with the public fields of `Mass`.
+does the same with the public fields of `Mass` (`CarBody::set_mass_explicit_inertia`, Task K2).
 
 ### 2.3 Left out
 

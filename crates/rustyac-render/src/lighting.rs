@@ -250,6 +250,7 @@ impl Graphics {
     /// and `colorCurves.ini`.
     pub fn apply_custom_weather(&mut self, name: &str) {
         println!("Loading custom weather: {name}");
+        self.weather = name.to_string();
         let folder = self.game_folder.join("content/weather").join(name);
         let weather_ini = folder.join("weather.ini");
         let curves_ini = folder.join("colorCurves.ini");

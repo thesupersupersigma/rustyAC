@@ -610,6 +610,9 @@ mod device {
         };
         let mut rtv = None;
         err("CreateRenderTargetView", device.CreateRenderTargetView(&t, Some(&desc), Some(&mut rtv)))?;
+        if let Ok(context) = device.GetImmediateContext() {
+            crate::kgl::poison(&context, &rtv);
+        }
         Ok((Target { rtv: rtv.ok_or("yebis: no view")?, srv }, t))
     }
 
@@ -2560,6 +2563,7 @@ mod tests {
 
     /// The TrimCircle's hash after its upload in the game's logs (the gpulog texture hash: level 0, then the rows).
     #[test]
+    #[cfg(windows)] // the gpulog hash is Windows' only (its command log)
     fn trim_circle_equals_the_games() {
         let mut h = crate::gpulog::Fnv::new();
         h.u32(0);

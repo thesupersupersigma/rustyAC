@@ -668,14 +668,29 @@ impl StereoCameraVive {
         forward.base.camera.matrix = saved;
         forward.base.camera.fov = 55.0;
         graphics.stats.is_in_main_render_pass = true;
-        if self.yebis.is_some() {
-            self.render_yebis(forward, graphics, scene, root, dt);
-        } else {
+        let mut done = Ok(());
+        if self.yebis.is_none() {
             self.render_no_pp(forward, graphics, scene, root);
+        } else if let Some(e) = self.render_yebis(forward, graphics, scene, root, dt) {
+            done = self.without_yebis(e, forward, graphics, scene, root);
         }
         graphics.stats.is_in_main_render_pass = false;
         graphics.set_viewport(0, 0, graphics.video.width, graphics.video.height);
         forward.base.camera.exposure = exposure;
+        done
+    }
+
+    /// NOT AC (differences.md, issue #4): a frame YEBIS failed on left the eyes unwritten, every
+    /// frame. It is said once and YEBIS is let go: this frame and the later ones are drawn the
+    /// game's way without post-processing (whose target is made here: the compared start makes
+    /// none when post-processing is on).
+    fn without_yebis(&mut self, e: String, forward: &mut CameraForward, graphics: &mut Graphics, scene: &mut Scene, root: NodeId) -> Result<(), String> {
+        crate::yebis_cb::refuse(format!("post-processing failed ({e})"));
+        self.yebis = None;
+        graphics.set_ldr_levels(true);
+        let (w, h, aa) = (self.render_width as i32, self.render_height as i32, graphics.video.aa_samples);
+        self.rt_temp = RenderTarget { kid_color: Some(graphics.kgl.create_render_target(FORMAT_RGBA8, w, h, aa, 1)), kid_depth: Some(graphics.kgl.create_render_target_depth(w, h, aa)?), width: w, height: h };
+        self.render_no_pp(forward, graphics, scene, root);
         Ok(())
     }
 
@@ -694,9 +709,11 @@ impl StereoCameraVive {
     }
 
     /// `StereoCameraVive::renderYebis` 0x140223f60: each eye into the HDR target, then the one
-    /// YEBIS into the eye's texture (through FXAA's target when FXAA is on).
-    fn render_yebis(&mut self, forward: &mut CameraForward, graphics: &mut Graphics, scene: &mut Scene, root: NodeId, dt: f32) {
+    /// YEBIS into the eye's texture (through FXAA's target when FXAA is on). The first error of
+    /// YEBIS is returned (the frame is finished all the same: the device's states are put back).
+    fn render_yebis(&mut self, forward: &mut CameraForward, graphics: &mut Graphics, scene: &mut Scene, root: NodeId, dt: f32) -> Option<String> {
         let (w, h) = (self.render_width as i32, self.render_height as i32);
+        let mut failed = None;
         for eye in 0..2 {
             let target = &self.rt_yebis_target;
             graphics.kgl.set_render_targets(target.kid_color.as_ref(), target.kid_depth.as_ref());
@@ -726,7 +743,7 @@ impl StereoCameraVive {
             let destination = fxaa.unwrap_or(&self.render_eye[eye]).kid_color.as_ref().and_then(|c| c.render_target_view.clone());
             if let (Some(yebis), Some(scene_srv), Some(depth_srv), Some(destination)) = (&mut self.yebis, scene_srv, depth_srv, destination) {
                 if let Err(e) = yebis.render(&depth_srv, &scene_srv, &destination, &camera, None) {
-                    eprintln!("{e}");
+                    failed.get_or_insert(e);
                 }
             }
             if let Some(fxaa) = fxaa {
@@ -748,6 +765,7 @@ impl StereoCameraVive {
                 graphics.set_shadow_map_matrix(i as i32, &forward.base.shadow_matrices[i]);
             }
         }
+        failed
     }
 
     /// `StereoCameraVive::renderNoPP` 0x140223aa0: each eye from the head's pose into the

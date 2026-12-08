@@ -52,6 +52,10 @@ does something else on purpose, each with its reason and the report that has the
 
 ## Launcher and page
 
+- **The game's log**: the launcher keeps what the game prints in `logs\rustyac_log.txt` of the
+  player folder (the game's own `logs\log.txt` is left alone); the game has no such file. The
+  log starts with the graphics card, its driver and what it can draw into, names every Direct3D
+  call that failed (once each), and warns when the world is drawn black under the HUD.
 - Start writes race.ini and the other cfg files into rustyAC's `cfg\` and reads `out\race_out.json`
   back. On first start the cfg files it lacks are copied from Documents' cfg (only read).
   (launcher.md, web_launcher.md)
@@ -73,6 +77,22 @@ does something else on purpose, each with its reason and the report that has the
 
 ## Crashes and stops the game has that rustyAC avoids
 
+- **A post-processing filter with fewer numbers than a key takes** (video.ini `[POST_PROCESS]
+  FILTER`, issue #4): the game crashes at start on a filter key that should hold two numbers and
+  holds fewer (`INIReader::getVector2` reads a null token; render row `rb1_06` is that crash, an
+  expected skip); rustyAC draws that session without YEBIS and says so once, on screen and in the
+  log. The filter's other cases are the game's own rules, each a render row against the game: a
+  section the filter lacks keeps the default filter's values (`rb1_01`), a single-number key it
+  lacks is 0 (`rb1_02`), a filter only in `Documents/cfg/ppfilters` is read from there (`rb1_03`),
+  a name with no file leaves the default filter on (`rb1_04`; rustyAC also says so on screen, the
+  game only in its log), no name and `NONE` are the default (`rb1_05`). Before v1.1.8 a lacking
+  section and a missing file drew a black world under the HUD. A frame YEBIS fails on is drawn
+  without post-processing and said once: the flat screen tries YEBIS again the next frame, a
+  headset (OpenVR, Oculus; their filter is always `default.ini`) lets YEBIS go for the session
+  (before, its eyes stayed black). The weather's lights are read again at the levels of no
+  post-processing (before, the flat screen's fallback was washed out); what was made while the
+  session loaded (the reflection picture, the cars' lights) keeps the levels it was made at.
+  (yebis.md)
 - **Triple screens without a full `cfg/triple_screen.ini`** (video.ini `[CAMERA] MODE=TRIPLE`): the
   game crashes on a missing file or a point with fewer than two numbers (`INIReader::getVector2`
   reads a null token); rustyAC stops with a message naming the file (the page's Full mode

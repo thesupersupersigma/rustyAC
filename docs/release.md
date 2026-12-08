@@ -26,6 +26,13 @@
    for m in tools/*/Cargo.toml; do cargo build --release --manifest-path $m; done
    ```
 
+   Then check that no lock file is stale (a dependency change elsewhere, such as v1.1.8's macOS
+   crates, can leave a tool's lock behind, and a proof area that builds it with `--locked` stops):
+
+   ```
+   for m in Cargo.toml tools/*/Cargo.toml; do cargo metadata --locked --offline --format-version 1 --manifest-path $m > /dev/null || echo "stale: $m"; done
+   ```
+
    If a lock file changed, make `THIRD_PARTY_NOTICES.txt` again (`python tools/notices.py`, with
    cargo-about 0.9.3 installed: see LICENSING.md); `packaging/package.ps1` and `web/build.py` ship it.
 

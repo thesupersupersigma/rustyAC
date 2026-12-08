@@ -279,6 +279,9 @@ struct Targets {
 }
 
 pub struct DebugRenderer {
+    /// Why this view is drawn in place of Assetto Corsa's renderer, when nobody asked for it:
+    /// shown on the picture (top left, under the numbers).
+    pub why: Option<String>,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     samples: u32,
@@ -599,6 +602,7 @@ impl DebugRenderer {
             let corner = |x: f32, z: f32| Vertex { position: [x, 0.0, z], normal: up };
             let quad = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)];
             Ok(DebugRenderer {
+                why: None,
                 samples,
                 targets: targets(&device, width, height, samples)?,
                 mesh_vs: mesh_vs.ok_or("no shader")?,
@@ -812,6 +816,16 @@ impl DebugRenderer {
 
     /// Draws one frame into the off-screen picture.
     pub fn draw(&mut self, view: &CarView, shape: &CarShape, camera: &CameraFrame, info: &HudInfo) {
+        let noted;
+        let info = match &self.why {
+            // (in lines the picture is wide enough for)
+            Some(why) => {
+                let letters: Vec<char> = why.chars().collect();
+                noted = HudInfo { notes: letters.chunks(100).map(|l| l.iter().collect()).chain(info.notes.iter().cloned()).collect(), ..info.clone() };
+                &noted
+            }
+            None => info,
+        };
         let (width, height) = self.size();
         let projection = perspective_reversed(camera.fov, width as f32 / height as f32, camera.near.max(0.02), FAR);
         let view_matrix = view_matrix(&camera.matrix);

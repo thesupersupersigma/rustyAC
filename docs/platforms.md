@@ -52,6 +52,12 @@ and the plan: [platform_differences.md](platform_differences.md).
   the release (CI's file proved on a new `rustyac-2204`, kept). Done. **Next for wheels:** the rev LEDs (Logitech's
   escape in `InputDevice::setG27Leds` 0x14023fb80, every 51st call; `FanatecUpdater` 0x140099f70 / 0x14009a610 over
   Fanatec's SDK), their own task.
+- **F3 (branch `web`), section 22:** the rev lights. Logitech done (22.1: the escape on Windows, `hid-lg4ff`'s
+  lights on Linux; one call in 52, not every 51st). Fanatec's `FanatecUpdater` ported and proven against the game on a
+  stand-in SDK (22.2). **Resume at 22.3:** the SDK's own side, then Linux, then the game making the updater.
+- **P3e (branch `macos`), section 23:** macOS on Super's Intel MacBook Pro. Part 0 (23.1: AC's folder on the
+  Windows partition is WOF-compressed, unreadable here; the tester's pack instead) and Part 1 (23.2: the game on
+  Metal with sound, Retina, shared memory, no App Nap, CrossOver / Whisky bottles) done. **Resume at 23.3.**
 
 ## 1. Plain-English summary
 
@@ -1073,7 +1079,19 @@ the path's own `/` is the third). Requests on WSL's `/mnt/c` that still take lon
 spelled is looked for again ignoring ASCII case, one folder at a time from the deepest folder that
 is there, each folder listed once and its names kept; two names that differ only in case: the
 smaller. The game (every `vfs` call), the launcher (`files::Disk`) and the imports' folders and
-disk fallbacks use it; the zip reader already ignored case. **Cost:** nothing for a path found as
+disk fallbacks use it; the zip reader already ignored case. The launcher's theme pages go through it
+too since v1.1.8 (`acfile://`, 13.6 item 2): through `file://` WebKit opened them itself, with the
+disk's case, and a plain Steam folder (`modules/profile/profile.html`, the theme asks for
+`modules/Profile/Profile.html`) left Start doing nothing (issue #5). What else opens a game file by
+name, not through `vfs`: FMOD's banks (`studio_load_bank_file` falls back to `vfs::read`: covered);
+CSP's `[USE: x.lua]` (`luaL_loadfilex` on a path `inipp::resolve_file` found with `std::fs`: CSP is a
+Windows DLL, so Windows only today); Python apps' own `open()` and `import` (names the app wrote, not
+covered: an app that spells its own files in another case than on disk fails here, not under
+Proton); the theme's sounds and videos (GStreamer opens them: WebKitGTK gives it a custom scheme's
+media as is, and GStreamer knows no `acfile://`, so the shell rewrites a media `src` to `file://`:
+exact case, as in v1.1.7; the six click sounds match Steam's names, the videos are asked for
+by their exact names, whether they play is not proven). SDL opens no game file. `tools/proofs/launcher_linux.sh`
+drives every click script on such a folder. **Cost:** nothing for a path found as
 spelled (the call is tried first); a path not there as spelled costs one more `lstat`, one per
 folder up to the deepest one that is there, and a look-up in each kept listing below it (a folder
 is listed once: about 50 bytes a name kept). A probe for a file that really is missing (the
@@ -1235,7 +1253,14 @@ unset, `HOME` in the run's folder, no Steam, no `LD_LIBRARY_PATH`):
    a zip (an error page, "The operation is insecure"). When the game files are laid (a zip, extra
    roots) the theme now comes from `acfile://game/<path>`, served from the layers and registered as
    local, secure and CORS-enabled (what `file://` may do); the bridge's absolute paths in the page
-   resolve to the same scheme. A plain folder keeps `file://`.
+   resolve to the same scheme. A plain folder kept `file://` until v1.1.8, and WebKit read it with
+   the disk's letter case: Start did nothing on Steam's lower-case `modules/profile/` (issue #5;
+   the tester round drove the pack, so `acfile://`). Now every theme page is `acfile://`; a page or
+   script of the theme that is not there, or a throw, is one line under the page (the rest on stderr
+   and in `--log`); on Windows too since the P3e follow-up (a page WebView2 could not load, a throw, a
+   `<script>` not found; proved with a theme copy whose `ui.js` throws, and no line on the real one:
+   `re/scratch/taskP3eW/pageerr.sh`, `pageok.sh`). The theme's sounds and videos stay `file://`: every
+   name the page asks for (`audio/*.wav`, `career/start.ogv`, `seriesN/start.ogv`) is lower case on disk.
 3. **Drive's check refused every race:** AC writes `[CAR_0] MODEL=-` (the player's car is
    `[RACE] MODEL`), and the check took `-` for a car ("the car - is not there"). It never ran in the
    proofs: the dev build has no `required/` beside it. Now `-` means `[RACE] MODEL`, as the game reads it.
@@ -2379,3 +2404,208 @@ for later Linux releases** (Super, 2026-12-04).
 re/scratch/taskR3/ci`; `wsl -d rustyac-2204 -u root bash .../re/scratch/taskR3/ci_pack.sh`; `MSYS_NO_PATHCONV=1 wsl
 -d rustyac-2204 -u root env FILE=<the r4 file> bash .../re/scratch/taskP3d/g22_e2e_home.sh <run name>` (results in
 `re/scratch/taskP3/r5/run/<run name>`).
+
+## 22. The rev lights (Task F3)
+
+AC drives a wheel's rev lights in two ways; Task F3 ports both.
+
+### 22.1 Logitech: `setG27Leds`
+
+`Car::pollControls` 0x140274e70 hands the driver's device `setEngineRPM(rpm, limiter x 0.75, limiter x 0.95)` every
+physics step (`(0, 1000, limiter)` while the controls are locked); `DICarControl::setEngineRPM` 0x140081000 passes it
+to the steering device's `InputDevice::setG27Leds` 0x14023fb80. That one sends only when the device is open and its
+`lightCounter` (+0xd8, 0 from the constructor) is above 50; the send sets the counter to 0 without counting itself, so
+it is **one call in 52** (the 52nd, 104th ...), not every 51st as R3's note said. What it sends is
+`IDirectInputDevice8::Escape` (vtable slot 24) with a `DIEFFESCAPE` of size 40, command 0, 20 bytes in, nothing out: the
+`LogitechSteeringWheel::WheelData` size 20, version 1, the rpm, the first light's rpm, the red line. The game ignores the
+answer. `~InputDevice` 0x14023f4a0 sets the counter to 100 and sends `(0, 10, 20)`: every open device's lights go out.
+
+- **Windows** (`input/dinput.rs`): the same escape on the steering device (`DirectInput::set_g27_leds`), the off
+  escape on every open device in `Drop`. A driver that refuses it (every wheel but Logitech's) is said once:
+  "rev lights: ... does not take Logitech's escape".
+- **Linux** (`input/dinput_sdl.rs`): there is no evdev escape. Linux's `hid-lg4ff` gives a G27 / G29 five LED-class
+  lights, found from the wheel's evdev node: `/sys/class/input/eventN/device/device/leds/<hid name>::RPM1..5`. At
+  the same calls, `lg4ff_leds` lights them from the same three values: the first at the first light's rpm, one more
+  each quarter of the way, all five at the red line. **unproven:** Logitech's Windows driver turns the escape into
+  lights in its own code, which is not ours to read; the first use writes one line saying so. Only a change is
+  written. The files belong to root: a refusal is said once with the udev rule that opens them
+  (`ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*::RPM[1-5]", RUN+="/bin/chmod a+w /sys%p/brightness"`).
+- The shared part is in `input/wheel.rs`: `g27_wheel_data`, `G27Leds` (the counter), `lg4ff_leds`.
+
+| Proof | Result |
+|---|---|
+| **The game's own chain**: the drive (`CAR_ORACLE_FF`, F2004 at Spa, `spa_lap --steps 42001`, 126 s along the AI line) now records every `setEngineRPM` the game's `Car::pollControls` makes (`rpm` lines); `car_oracle ff-micro` hands them to the game's `DICarControl::setEngineRPM` on its stand-in wheel, whose `Escape` logs the `DIEFFESCAPE` and its bytes, then calls the game's `~InputDevice`; `ffb_check` holds `G27Leds` and `g27_wheel_data` to it | **IDENTICAL: 42,001 calls, 807 escapes and the destructor's**, byte for byte. Fault (`--fault leds`, the counter one call ahead): DIFFERENT at the first escape |
+| The same with the default 20,001 steps (as `fresh` runs it) | IDENTICAL: 384 escapes and the destructor's |
+| **Linux's lights for the lap's escapes** (`ffb_check`, `lg4ff_leds` on each) | 0 lit 378, 1 lit 44, 2 lit 58, 3 lit 88, 4 lit 143, 5 lit 96 |
+| Unit tests: `rev_lights_as_set_g27_leds` (the bytes, the 52nd / 104th / 156th call, a closed device only counts, the destructor's send, the mapping's edges, NaN, a red line at or below the first light), `rev_lights_are_found_from_the_evdev_node` (Linux: a fake `/sys/class/input`, the order RPM1..5, another node, a wheel with four lights) | pass (Windows; Linux in WSL) |
+
+No Logitech wheel or `hid-lg4ff` here (WSL's kernel has no `LOGIWHEELS_FF`): the lights themselves are not seen.
+In `fresh`, part `ffb` (each of its three drives). **Rerun:** `bash re/scratch/taskF3/leds/lap.sh` (`STEPS=42001` for
+the long drive); `MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/.../re/scratch/taskF3/leds/lb.sh` for Linux.
+
+### 22.2 Fanatec: `FanatecUpdater`
+
+`Sim`'s constructor makes a `FanatecUpdater` 0x140099f70 for the player's car and keeps it only when it found a wheel
+(`IsConnected`); the game then calls its `update` 0x14009a610 every frame, and its destructor 0x14009a520 at the end.
+Ported in `input/fanatec.rs`, the SDK behind a trait (`FanatecSdk`: `enumerate`, `caps`, `query`, `led_count`, and the
+calls that answer nothing, `Cmd`):
+
+- **Constructor:** `system/cfg/fanatec.ini [SETTINGS]` (AC ships `ENABLED=1`, `BLINK_MAX_TIME=0.1`,
+  `MESSAGE_MAX_TIME=1.0`, `GEAR_MAX_TIME=1.0`, `SHOW_NEXT_GEAR=0`): `ENABLED` 0 stops there; no file keeps the
+  defaults (0.1, 1, 1, off) and goes on. Then `FSDeviceEnumerator::EnumerateInstance(0, 1, ...)` until a device's
+  `GetDeviceInfo` name is `FSDeviceWheelPorsche`, `...CSR`, `...CSW` or `...CSL` (each other one is released). Caps bit
+  0x10: the rim's rev lights (`QueryInterface` 5), else the base's (6); bit 4: the display (4); always the wheel (8),
+  whose autocentre is switched off.
+- **update(dt):** the bounds `limiter x 0.75` / `x 0.95` (made again while either is 0 or NaN). A gear change starts the
+  gear timer; revs over the limiter start the "message": the lights then blink all together every `BLINK_MAX_TIME`,
+  else light one by one from `min + 10` rpm in `(max - min) / (count - 1)` steps, `count + 1` calls from index
+  `count` down to 0 (one past the last light, as the game does). The display shows the speed (km/h, or mph with
+  `Speed::useMPH`, truncated as `cvttss2si`) from 5 km/h once the gear has shown for `GEAR_MAX_TIME`, else "r", "n" or
+  the gear's number in the middle digit (the next gear while blinking with `SHOW_NEXT_GEAR`), with the game's fixed
+  segments on the outer two digits. Without rev lights the gear timer never starts, as in the game.
+- **Destructor:** lights off, display 0 and off, the interfaces destroyed, the device released.
+
+| Proof | Result |
+|---|---|
+| **The game's own `FanatecUpdater`** (`car_oracle fanatec-micro`): `EnumerateInstance` patched to hand out stand-in devices whose `IFSDevice`, `IFSCmdLedRevs`, `IFSCmdLedSevenSegmentDisplayThreeDigits` and `IFSCmdWheel` log every call; 60 cases (each of 9 `fanatec.ini` files: AC's, `SHOW_NEXT_GEAR=1`, `ENABLED=0`, none, odd times, keys missing, `ENABLED=` empty, another section, negative values; then random device lists with other names, caps 0 / 4 / 0x10 / 0x14 / 0xff, interfaces refused, 16 / 10 / 6 / 4 / 2 / 1 / 0 lights, mph), 400 frames each of a made-up car (limiters 0 / 7250 / 8000 / 18000, revs over the limiter, gear changes, slow speeds, NaN revs and speeds, dt 0 to 0.4 s), then the destructor; `fanatec_check` plays it through the port | **IDENTICAL: 60 cases (33 with a wheel), 13,200 frames, 69,295 SDK calls** and the updater's fields after every frame (2,712 frames blinking, 1,457 showing the speed; "r" 58, "n" 299, a gear number 3,379 times). Faults: `--fault display` (a segment flipped), `--fault blink` (the blink timer): DIFFERENT at the first frame |
+| clippy `-D warnings --all-targets` (rustyac-game, car_oracle) | clean |
+
+In `fresh`, part `ffb`. **Rerun:** `car_oracle fanatec-micro --root <dir>`, then `cargo run --release -p rustyac-game
+--example fanatec_check -- <dir>/fanatec.tape`.
+
+**Not done yet (22.3):** what is behind the SDK. The updater is ported and proven, but the game does not make one yet:
+nothing answers `FanatecSdk` until Fanatec's SDK itself is ported (below), and no Fanatec wheel is here to show it.
+
+### 22.3 Resume here: Fanatec's SDK, Linux, the game
+
+Sized after reading the SDK's entry points: about 49 KB of acs's code (0x1401dde00 to 0x1401ea000). **1 to 1.5
+sessions for (a) and (b), 0.5 for (c) and (d).**
+
+- **(a) The SDK's Windows side**, as acs links it, behind `FanatecSdk`: `FWDeviceEnumeratorImpl::_GetInstance`
+  0x1401de180 (SetupAPI through `DSWinSetupApiDeviceInfoSet` 0x1401dea00 to 0x1401ded50; `_isFanatecDevice`
+  0x1401de350: vendor 0x0EB7, wheels PID 0x0197, 0x0011, 0x038E, 0x0001, 0x0004 col01, 0x0E03, 0x0005 / 0x0006 /
+  0x0007 col01; add-ons 0x1839, 0x183B, 0x6204, 0x1A95, 0x1A92, 0x1A93), `FWDeviceWheel` 0x1401df440 /
+  `FWDeviceAddOn` 0x1401df860 (their `GetDeviceInfo`, `GetDeviceCaps`, `QueryInterface`, `Release`),
+  `FSCmdLedRevsWheelRim` 0x1401e1870 / `...WheelBase` 0x1401e1940 over `FSCmdLedRevsBase` 0x1401e8b40 to 0x1401e9990
+  (`ItemSetOn/Off`, `SubmitToDevice`, `InternalSendCmdLeds`, `...RevsWithChanges`, `...LedColorChange`,
+  `InternalRp1LedCmdTranslate`, `SyncRevLedsCmdSend`), the display's class (from `FWDeviceWheel`'s `QueryInterface`
+  kind 4), `FSCmnCmdWheel::SetAutocenter` 0x1401e3440, `FSWinCmdUsbHid` 0x1401e3610 to 0x1401e3ab0 (`Open`, `Write`,
+  `HidSendCommand`), `FSWinCmdWheelConfig` 0x1401e3ac0 (the rim type from the registry), `FWThreadOutputHandler::Start`
+  0x1401e9cc0 (the output thread).
+- **(b) The proof:** the HID reports can be proven after all, in process: car_oracle stands in for the device at the
+  Windows calls the SDK makes (SetupAPI's lists, `CreateFileW`, `WriteFile` / `HidD_SetOutputReport`, the registry
+  key), runs `FanatecUpdater` over the real SDK, and logs every report; the port's reports must match byte for byte.
+  Only what Windows' HID stack and the wheel do with them stays unproven (no Fanatec wheel here).
+- **(c) Linux:** which of `hid-fanatecff`'s files (LED-class rev lights, the display) exist, driven from the same
+  `Cmd`s; else listed in `platform_differences.md`. Needs the driver's source or README (not on this PC).
+- **(d) The game:** make the updater at the session's start for the player's car (`IsConnected` decides whether it
+  stays), `update(frame dt)` every frame from `CarPhysicsState` (`engine_rpm`, `gear`, `speed`, `limiter_rpm`) and the
+  car's `max_gear`, the destructor at the end; the first use of each unproven piece writes its one log line.
+
+## 23. Task P3e: macOS (M1 and X1), on Super's Intel MacBook Pro
+
+### 23.1 Where it runs (Part 0)
+
+Super's MacBook Pro 16" 2019 under macOS (the Windows PC's own machine, Boot Camp): i9-9980HK, 32 GB, an AMD
+Radeon Pro 5500M (4 GB) and an Intel UHD 630, both **Metal 3**; the built-in Retina screen (3072 x 1920, shown as
+1792 x 1120 points, 2 pixels a point) and an external 1920 x 1080 one at 120 Hz (the main screen, 1 pixel a point).
+**macOS 26.6.2** (25G83), the Command Line Tools (`/Library/Developer/CommandLineTools`, no Xcode.app: enough for
+SDL3's CMake build and the frameworks), rustc 1.97.0, CMake 4.5.1. The clone is `~/Desktop/project4/rustyAC`
+(branch `macos`), scratch `re/scratch/taskP3e/`. FMOD Engine 2.03.15 for macOS: `ignored/fmod/fmodstudioapi20315mac/`
+(universal `libfmod.dylib`, `libfmodstudio.dylib`, macOS 10.13 and up).
+
+**AC's folder on the Windows partition cannot be read here.** The partition mounts read only (macOS 26's own NTFS
+driver), but Windows has compressed the install (CompactOS / WOF: **16,281 of its 41,353 files**, 17.8 GB as
+stored, every large `.kn5` among them). macOS shows such a file at its full size with only zeros in it, the data
+sitting in a `WofCompressedData` stream it cannot unpack (`ls -l@`). The kept recordings (`re/gold`) and
+`Documents\Assetto Corsa` are not compressed. Part 1 therefore drives from P3c's tester's pack
+(`re/scratch/taskP3/tp/rustyAC-test-pack.zip` on the Windows partition: Kunos' `bmw_m3_e30` at `ks_laguna_seca`),
+read in place as the launcher names a chosen zip (`RUSTYAC_GAME_FILES`). **Super's answer:** the install is
+uncompressed on Windows (`compact /u /s /a /i /q` in AC's folder, about 15 GB more on C:) before Part 3.
+
+### 23.2 Part 1: the game on Intel macOS (built, committed)
+
+- **One condition for the native SDL build:** `rustyac-game`'s `build.rs` sets `sdl_native` for Linux or macOS
+  with the `wgpu` feature; the 40 `all(target_os = "linux", feature = "wgpu")` sites became it (the window, the
+  loop, the timer, the devices, the physics thread, the shared memory, the renderer's surface). Kept Linux only:
+  `linux_input_check` (uinput), the evdev axis codes, lg4ff's sysfs rev lights and the write-access hint, the
+  HIDAPI-lg4ff hint, `/dev/shm`, Proton's and Flatpak's Steam folders. `[CONTROLLERS]` is kept on both. Not `unix`
+  (it takes in the BSDs and WASI). Linux's lines are unchanged.
+- **SDL3 3.4.20 built from source and linked statically** on macOS too (Cocoa); **wgpu 30 on Metal**
+  (`Backends::METAL`, also for kgl's own device off screen). `adapter_info` (a new `rustyac-render` example) lists
+  both GPUs with every feature kgl asks for: BC textures, filterable and blendable 32-bit floats, line polygons
+  (`re/scratch/taskP3e/adapter_info.txt`: 96 sampled textures and 16 samplers a stage, 8 bind groups, 16384 2D). The
+  surface is `Bgra8Unorm`, opaque.
+- **Retina:** the window asks for the screen's pixels (`high_pixel_density`); SDL's points become pixels
+  (`DENSITY`) for the window's place and size, the mouse and the cursor warps; `video.ini`'s size is pixels, so on
+  a Retina screen the window is half as many points. Moved to a screen of another density, a window keeps AC's
+  pixel size (else its picture doubled while AC's GUI kept its size: the mouse and the GUI disagreed and the app bar
+  flickered, found by Super). Full screen uses the screen's own pixels.
+- **FMOD 2.03:** `libfmod.dylib` / `libfmodstudio.dylib` from the app's `Contents/Frameworks`, else beside the
+  program, else the loader's paths. Firelight's dylibs are Developer ID signed but **not notarised**, and the .dmg
+  left Safari's quarantine on them: the first `dlopen` waited on macOS's "not opened" prompt (the first release
+  drive "hung" there), and each library must be allowed once (Privacy & Security). The proofs use unquarantined
+  copies in `target/`; the app (Part 4) must cover them with its own signature.
+- **Shared memory:** `shm_open("/acpmf_physics")` etc. with the same layouts; names under 31 characters; the size
+  set once; the names removed at the drive's end (`shm_unlink`); the other-writer check through
+  `proc_listallpids` / `proc_name` (no `/proc`).
+- **No App Nap while driving:** an `NSProcessInfo` activity (user-initiated, latency-critical) for the window's
+  life, through `objc2` (`app_nap.rs`); the timer is Linux's sleep-then-spin.
+- **Finding AC:** `AC_ROOT`, the remembered choice, then a Windows Steam in a CrossOver or Whisky bottle, then the
+  chooser. The bottles' places come from the projects' own docs (read 2026-12-06): CodeWeavers' "Advanced CrossOver
+  Mac Configuration" (`~/Library/Application Support/CrossOver/Bottles`, published bottles in `/Library/Application
+  Support/CrossOver/Bottles`), Whisky's "What's Where?" (`~/Library/Containers/com.isaacmarovitz.Whisky/Bottles`).
+  A bottle's `libraryfolders.vdf` holds Windows paths: read through the bottle's `dosdevices/<letter>:` links
+  (`install::wine_path`). Documents: the bottle's `drive_c/users/*/Documents/Assetto Corsa` when there, else
+  `~/Documents/Assetto Corsa`. Letter case: `vfs::on_disk` as on Linux.
+- **A hidden window's frames:** with the window behind others Metal answers "occluded" and the frame is skipped;
+  kgl's end-of-frame submit was skipped with it, so every frame's passes piled into one encoder, and the first frame
+  shown again committed more than **4096 Metal command buffers** at once, which wgpu counts as a lost device (a black
+  window, then "the window gave no picture to draw into"). Found by Super (steps 2 and 4), reproduced by script
+  (`front.sh`: the window brought to the front), fixed on macOS: a skipped frame still submits. wgpu's own warnings
+  now reach the log on macOS, and a refused frame is said and retried. **Linux skipped the same way** (its surface
+  answers occluded or timeout for a hidden Wayland window; Vulkan has no limit, so memory would only grow): the
+  Windows follow-up made the fix for every SDL platform. Not reproduced in WSLg: a minimised X11 window there never
+  answers occluded (the game's memory flat with and without the fix), and no script could minimise the Wayland
+  one (`re/scratch/taskP3eW/hide.sh`).
+- **Keyboard: Cmd is not Ctrl.** Keys by SDL's scancodes as on Linux; AC's Ctrl commands are Alt (Option) or the
+  right Ctrl (the left one is AC's gear-down; MacBooks have no right Ctrl); Cmd is Windows' Win key (`0x5b`) and does
+  nothing. **Option+letter gave no key at all** (Super's step 4: Option+I, the ideal line, did nothing): on the US
+  layout Option+I is a dead key and, with text input on, macOS kept it for composing; SDL's `SDL_MAC_OPTION_AS_ALT`
+  = both makes Option Alt (a key trace: Option+I now reaches the game, `IDEAL LINE: ON` / `OFF`; Cmd+I arrives as
+  Win+I and does nothing). Cmd+Q quits as the close button does. No permission prompt appeared (keyboard, mouse, an
+  Xbox pad).
+- **Wheels:** Super has no wheel. SDL's joystick and haptic path builds on macOS (SDL's numbers for the axes, no
+  evdev codes); the first controller other than an Xbox pad writes `unproven: wheels on macOS ...`. Needs a tester
+  with a wheel (Part 5).
+
+| Check (logs in `re/scratch/taskP3e/run/<name>/out.txt`) | Result |
+|---|---|
+| Off-screen frame, `--autodrive --at 15 --screenshot` (`first`) | AC's renderer on Metal, 1107 draws, 2.47 M triangles (`run/first_shot.png`) |
+| Window drive, release, `--autodrive --no-focus`, 40 s (`rel3`) | physics 16,318 steps at **333.33 Hz**; **FMOD 2.03**: 2 output devices, the car's bank, 7 ambience emitters; 32.3 FPS at 1280 x 720 (waiting for the display); exit 0 |
+| The pages read by a native reader (`tools/shm_reader.py`, Python's `shm_open`) during `rel3` | all three: `smVersion` 1.7, `bmw_m3_e30` / `ks_laguna_seca`, status live, packets at 333 a second; at the end `AC_OFF` in the reader's mapping and the names gone |
+| `cargo test -p rustyac-game --features wgpu --lib shm window`, `-p rustyac-content install` | pass (the macOS page test, the writers by name, `wine_path`) |
+| `ffb_check` on F2's three tapes (no device: the chain's arithmetic) | **3 x 68,001 calls IDENTICAL**; `--fault` DIFFERENT |
+| Super by hand, step 1 (Odyssey, 1280 x 720): keyboard drive, pause, Esc menu, Resume, a replay, Exit | all as expected; 43 FPS; exit 0; no permission prompt |
+| Step 3: full screen (SDL's desktop full screen, its own Space) | right; 1920 x 1080 at 44.5 FPS; an **Xbox pad** drove it (`driver: Xbox pad`); exit 0 |
+| Steps 2 and 4 (Retina, Cmd vs Ctrl), first try | the 4096-command-buffer loss above; fixed, then the Retina flicker; fixed (`retina4`: 1280 x 720 pixels as 640 x 360 points on the Retina screen) |
+| Step 4 again on the fixed build (`hand_4b`): Retina and back twice, Cmd+I, left Control+I, Cmd+Q | no flicker, the window kept 1280 x 720 pixels each way; Cmd+I nothing, Control+I gear down only, Cmd+Q quit, exit 0; Option+I nothing: fixed after (above) |
+| Physics timing, the same autodrive, no App Nap: **battery** (`hand_5`, 60 s) / **mains** (`rel3`, 40 s) | steps start 0.127 / 0.188 ms after due on average, at most 1.87 / 7.02 ms; over 1 ms late: 1 / 10 steps; over 3 ms: 0 / 7 |
+| clippy `-D warnings --all-targets` (macOS): `rustyac-game` with and without `wgpu`, `rustyac-content`, `rustyac-audio`; `rustyac-render --features backend-wgpu` lib and `adapter_info` | clean (`rustyac-render --all-targets` stops at its Windows-only test and example, as on Linux) |
+
+### 23.3 Resume here (P3e)
+
+- **Session 1 (Parts 0 and 1): done**, Part 0 (23.1) and Part 1 (23.2) committed. Open from it: Option+I by hand
+  on the fixed build (proved by script), whether clicks land on the buttons on the Retina screen (Super saw no
+  flicker; `retina.sh`).
+- **Next, session 2: Parts 2 and 3** (the launcher on WKWebView; the tests and three replays against the Windows
+  dumps). Part 3 needs AC's folder uncompressed on Windows first (23.1).
+- Tools (`re/scratch/taskP3e/`): `run.sh` (a run with its own cfg and Documents, the pack by
+  `RUSTYAC_GAME_FILES`; `BIN=`, `ALARM=`, `SHM=`), `front.sh` (a window brought to the front by script),
+  `hand.sh` / `retina.sh` / `cmd.sh` (Super's hand steps), `tools/shm_reader.py`. FMOD for the proofs: unquarantined
+  copies in `target/{debug,release}/`.
+- **For the Windows follow-up** (`re/scratch/taskP3e/windows_followup.md`): Linux build and tests in WSL (the shared
+  cfg), clippy on Windows, `run_all.sh --quick`; `THIRD_PARTY_NOTICES.txt` again with cargo-about (two new crates:
+  `objc2-core-graphics`, `objc2-io-surface`); whether Linux piles up a hidden window's frames (23.2); the wheel tape
+  for `wheel_check`: kept as `re/gold/wheel/wheel.tape` (`car_oracle wheel-micro --seed 1`, 20,000 calls in 40
+  settings, IDENTICAL on Windows, `--fault` DIFFERENT; `re/gold/README.md` says how to remake it).

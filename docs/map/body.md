@@ -327,6 +327,10 @@ record. The box path and `RigidBodyODE::getLocalInertia` @ `0x1402ce480` use off
 disassembly; that the rejection really happens is my reading of the ODE 0.13.1 source). Two more
 differences of that path: the mass is `mass` (hubs **not** subtracted, ballast ignored), and it
 prints a line every second. No stock car uses the section, so this is only a trap for mods.
+Ported as is in Task K2 (`chassis.rs` `update_body_mass`, `body.rs` `set_mass_explicit_inertia`); the
+csp area's row `tc_inertia lap` (a test car with the section, `tools/csp_oracle/testcars.py`) is
+IDENTICAL to CSP over 4000 steps; CSP replaces the wrapper (+0x935430 writes the real diagonal, as f64).
+Without CSP the row `tc_inertia vanilla` (acs.exe without CSP) is a known difference: steps 0-1 equal, the body splits from step 2 (pinned in `expected_skips.txt`, cause not found; the port prints one `unproven:` line).
 
 ### 5.2 Fuel
 
@@ -686,8 +690,8 @@ Bit-exact testing with an oracle:
 1. **Explicit inertia consequence.** That `setMassExplicitInertia` writes the wrong matrix cells
    is confirmed from the disassembly; that ODE then rejects the matrix and uses an identity
    inverse inertia was inferred from the ODE 0.13.1 source (Cholesky reads the lower triangle),
-   not re-read in `_dInvertPDMatrix`. One oracle call settles it. Chosen: document it as a bug and
-   not port that path for now (0 of 113 cars).
+   not re-read in `_dInvertPDMatrix`. One oracle call settles it. **Task K2:** ported as is; the csp area's
+   row `tc_inertia vanilla` drives it against acs.exe and splits from step 2 (a known difference, pinned).
 2. **`physics_engine.md`, "category bits 0x30" — no longer a discrepancy.** The last call in
    `PhysicsCore::PhysicsCore` @ `0x1402cba80` is applied to `this->id`, which is the **world**,
    not the ray. Because `dGeomSetCategoryBits` and `dWorldSetQuickStepNumIterations`

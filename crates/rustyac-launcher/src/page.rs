@@ -179,6 +179,13 @@ pub fn game_command(f: &AppFolder, game: &Path, game_args: &[String]) -> Command
     if let Some(dir) = game.parent() {
         cmd.current_dir(dir);
     }
+    // NOT AC: the launcher has no console, so what the game prints is kept for a report, in a
+    // file of its own beside the game's log (each start writes it anew)
+    if let Ok(log) = rustyac_content::guard::create(os_path(&format!("{}rustyac_log.txt", f.user_logs_dir))) {
+        if let Ok(twin) = log.try_clone() {
+            cmd.stdout(log).stderr(twin);
+        }
+    }
     cmd
 }
 

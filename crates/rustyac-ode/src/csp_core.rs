@@ -255,6 +255,21 @@ impl Core {
         let k = m * 0.08333333333333333;
         let mut i = [0.0; 12];
         (i[0], i[5], i[10]) = ((yy + zz) * k, (xx + zz) * k, (xx + yy) * k);
+        self.body_set_mass(id, m, i);
+    }
+
+    /// `setMassExplicitInertia` (+0x935430, slot 0 of the vtable that holds `setMassBox`):
+    /// a zeroed f64 `dMass`, the mass and x, y, z on the diagonal (acs writes them down the
+    /// first column instead), then `dBodySetMass` (+0x91ac70).
+    pub fn set_mass_explicit_inertia(&mut self, id: usize, m: f32, x: f32, y: f32, z: f32) {
+        let mut i = [0.0; 12];
+        (i[0], i[5], i[10]) = (x as f64, y as f64, z as f64);
+        self.body_set_mass(id, m as f64, i);
+    }
+
+    /// `dBodySetMass` (+0x91ac70): an inertia that is not positive definite gives the identity
+    /// as its inverse.
+    fn body_set_mass(&mut self, id: usize, m: f64, i: [f64; 12]) {
         let body = self.body_mut(id);
         body.mass = Mass { mass: m, c: [0.0; 4], i };
         body.inv_i = invert_pd3(&i).unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
