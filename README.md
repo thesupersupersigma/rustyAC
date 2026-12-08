@@ -41,9 +41,9 @@ It runs on Windows with your own Assetto Corsa install, and in the browser throu
 | **Sound** | AC's own FMOD sound banks, every car. |
 | **Racing** | AI drivers, sessions, flags, penalties, results, pit stops and pit crew, replays (your real `.acreplay` files), ghost car. |
 | **UI** | The in-game HUD, menus, setup editor, pit strategy, telemetry and the player apps, pixel-identical to the game. |
-| **Launcher** | AC's own launcher, with Kunos' theme from your install. Extra cars and tracks (a folder or a zip) can be laid over the install. |
+| **Launcher** | AC's own launcher, with Kunos' theme from your install. Extra cars and tracks (a folder or a zip) can be laid over the install. The game's log is kept in `logs\rustyac_log.txt` of the player folder. |
 | **Game modes** | Practice, quick race, race weekend, hotlap, Time Attack, Drift, Drag Race, special events and career. |
-| **Cameras and hardware** | Every camera (chase, cockpit, the car's own, track and replay cameras, free camera), triple screens, VR (OpenVR and Oculus), TrackIR, AC's controls window with H-pattern shifters, force feedback as AC sends it (no cap, the damper and the post-processor), and Steam achievements (off by default). VR, triple screens, TrackIR and Steam are proven against the game's own code with stand-in devices, but haven't been tried on real hardware yet: reports welcome. |
+| **Cameras and hardware** | Every camera (chase, cockpit, the car's own, track and replay cameras, free camera), triple screens, VR (OpenVR and Oculus), TrackIR, AC's controls window with H-pattern shifters, force feedback as AC sends it (no cap, the damper and the post-processor), Logitech rev lights, and Steam achievements (off by default). VR, triple screens, TrackIR and Steam are proven against the game's own code with stand-in devices, but haven't been tried on real hardware yet: reports welcome. |
 | **Shared memory** | AC's physics, graphics and static pages, as the game writes them, so SimHub, Crew Chief, motion rigs and other telemetry tools work with rustyAC. |
 | **Apps** | AC's Python app API, so Python apps from your install run, and the dev apps. |
 | **Multiplayer** | Joins real Assetto Corsa servers (acServer) on desktop, and in the browser through a WebSocket gateway. |

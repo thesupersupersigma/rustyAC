@@ -330,7 +330,7 @@ prints a line every second. No stock car uses the section, so this is only a tra
 Ported as is in Task K2 (`chassis.rs` `update_body_mass`, `body.rs` `set_mass_explicit_inertia`); the
 csp area's row `tc_inertia lap` (a test car with the section, `tools/csp_oracle/testcars.py`) is
 IDENTICAL to CSP over 4000 steps; CSP replaces the wrapper (+0x935430 writes the real diagonal, as f64).
-Without CSP the row `tc_inertia vanilla` (acs.exe without CSP) is unproven: steps 0-1 equal, the body splits from step 2 (pinned in `expected_skips.txt`, cause not found; the port prints one `unproven:` line).
+Without CSP the row `tc_inertia vanilla` (acs.exe without CSP) is a known difference: steps 0-1 equal, the body splits from step 2 (pinned in `expected_skips.txt`, cause not found; the port prints one `unproven:` line).
 
 ### 5.2 Fuel
 
@@ -691,7 +691,7 @@ Bit-exact testing with an oracle:
    is confirmed from the disassembly; that ODE then rejects the matrix and uses an identity
    inverse inertia was inferred from the ODE 0.13.1 source (Cholesky reads the lower triangle),
    not re-read in `_dInvertPDMatrix`. One oracle call settles it. **Task K2:** ported as is; the csp area's
-   row `tc_inertia vanilla` drives it against acs.exe and splits from step 2 (unproven, pinned).
+   row `tc_inertia vanilla` drives it against acs.exe and splits from step 2 (a known difference, pinned).
 2. **`physics_engine.md`, "category bits 0x30" — no longer a discrepancy.** The last call in
    `PhysicsCore::PhysicsCore` @ `0x1402cba80` is applied to `this->id`, which is the **world**,
    not the ray. Because `dGeomSetCategoryBits` and `dWorldSetQuickStepNumIterations`

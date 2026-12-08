@@ -1859,7 +1859,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustyac-audio"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "libloading",
  "rustyac-content",
@@ -1870,7 +1870,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-content"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.8.9",
@@ -1878,14 +1878,14 @@ dependencies = [
 
 [[package]]
 name = "rustyac-dxbc"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "naga",
 ]
 
 [[package]]
 name = "rustyac-game"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "js-sys",
  "log",
@@ -1910,11 +1910,11 @@ dependencies = [
 
 [[package]]
 name = "rustyac-gateway"
-version = "1.1.7"
+version = "1.1.8"
 
 [[package]]
 name = "rustyac-gui"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "rustyac-content",
  "rustyac-math",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-launcher"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "flate2",
  "gtk",
@@ -1939,18 +1939,18 @@ dependencies = [
 
 [[package]]
 name = "rustyac-lua"
-version = "1.1.7"
+version = "1.1.8"
 
 [[package]]
 name = "rustyac-math"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "rustyac-net"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "miniz_oxide 0.8.9",
  "rustyac-content",
@@ -1961,14 +1961,14 @@ dependencies = [
 
 [[package]]
 name = "rustyac-ode"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "rustyac-math",
 ]
 
 [[package]]
 name = "rustyac-physics"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "miniz_oxide 0.8.9",
  "rustyac-content",
@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-python"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "rustyac-content",
  "rustyac-gui",
@@ -1989,7 +1989,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-render"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "jpeg-decoder",
  "log",
@@ -2005,7 +2005,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-web"
-version = "1.1.7"
+version = "1.1.8"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",
