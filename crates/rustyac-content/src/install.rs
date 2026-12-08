@@ -149,6 +149,9 @@ pub fn wine_prefix_of(path: &Path) -> Option<PathBuf> {
 /// A Windows path (`C:\\Program Files (x86)\\Steam`) inside the Wine prefix `prefix`: the drive
 /// letter through `dosdevices/<letter>:` (Wine's own link from each letter to its folder; `c:`
 /// is `../drive_c`), the rest one part at a time. `None`: not a drive-letter path.
+/// Unix only: a bottle exists only on a Unix host, and on Windows `join("c:")` is a drive prefix
+/// that replaces the whole path.
+#[cfg(unix)]
 pub fn wine_path(prefix: &Path, windows: &str) -> Option<PathBuf> {
     let bytes = windows.as_bytes();
     if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
@@ -304,6 +307,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_bottles_windows_paths_through_its_drive_letters() {
         let prefix = Path::new("/Users/me/Library/Application Support/CrossOver/Bottles/Steam");
         assert_eq!(wine_path(prefix, r"C:\Program Files (x86)\Steam"), Some(prefix.join("dosdevices/c:/Program Files (x86)/Steam")));
