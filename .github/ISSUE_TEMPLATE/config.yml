@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Discord
+    url: https://discord.gg/trvtVNWzaf
+    about: Questions, help with setting up, and chat. Quicker than an issue for "how do I ...".
+  - name: What works on which system
+    url: https://github.com/thesupersupersigma/rustyAC/blob/master/docs/platform_differences.md
+    about: Check here first when something is missing on Linux or in the browser. It may be a known difference.

@@ -1,0 +1,93 @@
+name: Bug report
+description: Something is broken, crashes, looks wrong or does not match Assetto Corsa.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. The more of this you fill in, the faster it gets fixed.
+
+        Logs can hold your computer's user name inside file paths. Replace it with `me` if you prefer.
+  - type: input
+    id: version
+    attributes:
+      label: rustyAC version
+      description: The release you downloaded (for example v1.1.8), or the commit if you built it yourself. In the browser, the version shown on rustyac.com/play.
+      placeholder: v1.1.8
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where does it happen?
+      options:
+        - Windows
+        - Linux
+        - Browser (rustyac.com/play)
+        - Built from source (say which system below)
+    validations:
+      required: true
+  - type: dropdown
+    id: files
+    attributes:
+      label: Where do the game files come from?
+      options:
+        - Assetto Corsa installed by Steam on Windows
+        - Assetto Corsa installed by Steam on Linux (Proton)
+        - Game files copied from another computer, or a zip
+        - The cars and tracks the browser version opens with
+        - My own folder opened in the browser
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead. A screenshot or a short video helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to get there
+      description: Every button, in order. Say which car and which track.
+      placeholder: "Launcher > Drive > Practice > Abarth 500 > Monza > Start"
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: Your computer
+      description: Graphics card and its driver version, and the system's version. On Linux, the distribution and the desktop too.
+      placeholder: "Windows 11, Radeon RX 6600, Adrenalin 25.3.1"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Paste or attach what applies:
+        - **Windows and Linux (v1.1.8 or newer):** `logs/rustyac_log.txt` in the folder you unpacked rustyAC into. It names your graphics card and anything that failed.
+        - **Linux, a launcher problem:** start it with `./rustyac-launcher 2>&1 | tee launcher.log`, make the problem happen, and attach `launcher.log`.
+        - **Browser:** the "Copy diagnostics" button on the page.
+        - **A wrong picture:** `cfg/video.ini` from the same folder.
+      render: text
+  - type: checkboxes
+    id: setup
+    attributes:
+      label: Anything of these?
+      options:
+        - label: The car or the track is a mod
+        - label: It also happens with a Kunos car on a Kunos track
+        - label: Content Manager is installed in this Assetto Corsa
+        - label: Custom Shaders Patch (CSP) is installed in this Assetto Corsa
+        - label: I started rustyAC with `--csp`
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before sending
+      options:
+        - label: I am on the newest release, or I said above why not
+          required: true
+        - label: I looked through the open issues for the same problem
+          required: true

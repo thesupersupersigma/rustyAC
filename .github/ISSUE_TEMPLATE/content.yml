@@ -1,0 +1,64 @@
+name: A car or a track does not work
+description: A car or a track is refused, missing from the list, drawn wrong or drives differently from Assetto Corsa.
+title: "[Content] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        rustyAC is a 1:1 port of Assetto Corsa 1.16. Support for Custom Shaders Patch (CSP) is still being ported, so a car or a track **made for CSP only** may not load yet. Tell us anyway: it shows what to port first.
+  - type: input
+    id: version
+    attributes:
+      label: rustyAC version
+      placeholder: v1.1.8
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where?
+      options:
+        - Windows
+        - Linux
+        - Browser (rustyac.com/play)
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: The car or track
+      description: Its name, and its folder name under content/cars or content/tracks if you know it.
+      placeholder: "ks_ferrari_f2004"
+    validations:
+      required: true
+  - type: dropdown
+    id: origin
+    attributes:
+      label: Where is it from?
+      options:
+        - Kunos (the game or its DLC)
+        - A free mod
+        - A paid mod
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to the mod's page
+      description: For a free mod, where to get it. Please do not attach or link files of a paid mod.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: The exact words rustyAC shows or prints help most (a refusal, or the line on screen when the simple view is used).
+    validations:
+      required: true
+  - type: checkboxes
+    id: facts
+    attributes:
+      label: What you know
+      options:
+        - label: It works in Assetto Corsa itself without CSP
+        - label: It needs CSP in Assetto Corsa
+        - label: I tried it with `--csp`

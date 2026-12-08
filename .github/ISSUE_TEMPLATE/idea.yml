@@ -1,0 +1,30 @@
+name: Idea or request
+description: Something rustyAC should do, or do better.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        rustyAC first ports Assetto Corsa 1.16 exactly as it is, then Custom Shaders Patch. Things the original does not do are collected for the Enhanced version that comes after. Ideas for any of the three are welcome.
+  - type: textarea
+    id: what
+    attributes:
+      label: The idea
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it let you do?
+      description: The problem behind the idea. It often shows a simpler way to get there.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which version is it about?
+      multiple: true
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - Browser
