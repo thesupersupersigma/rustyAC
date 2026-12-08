@@ -3,7 +3,7 @@
 //! Task C6a-2a: rustyAC's INIpp flatten of each ini in a list (one path a line), in the form
 //! `csp_oracle --inipp` prints CSP's: `== <path>` then the text. C6a-2b: with feature `lua` and a
 //! CSP dwrite.dll as the second argument (its `ini_std`), Lua on. C6a-2c: `inipp_flat --configs <ac>
-//! <dwrite.dll>`: every installed car (each skin with its own ext_config.ini, and the first) and
+//! <dwrite.dll>`: every installed car (each skin with its own ext_config.ini, the first, and `-` when all have one) and
 //! track (each layout) through CSP's loader order, in the form tools/proofs/csp_configs.py compares.
 
 fn main() {
@@ -66,7 +66,10 @@ fn configs() {
     for id in dirs(cars.clone()) {
         let skins = dirs(cars.join(&id).join("skins"));
         let own: Vec<&String> = skins.iter().filter(|s| cars.join(&id).join("skins").join(s).join("ext_config.ini").is_file()).collect();
-        for skin in skins.first().into_iter().chain(own).collect::<std::collections::BTreeSet<_>>() {
+        // and a skin with no ext_config.ini of its own when every installed one has it (online: the server's
+        // skin, not installed here; Task K2, nohesi_pagani_zonda_ay's cache entry)
+        let bare = (own.len() == skins.len() && !skins.is_empty()).then(|| "-".to_string());
+        for skin in skins.first().into_iter().chain(own).chain(bare.as_ref()).collect::<std::collections::BTreeSet<_>>() {
             // the player's car and a later one (CSP's rain tyres for every car once the player's is loaded)
             print("car", &id, skin, config::car(&f, &std, &id, skin, Some(0)));
             print("car", &id, skin, config::car(&f, &std, &id, skin, Some(1)));
