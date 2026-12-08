@@ -161,6 +161,35 @@ are read from Assetto Corsa's own settings (see "VR, screens and input").
 | `--show-lights` | | With `--screenshot`: the headlights on. |
 | `--show-damage <f,r,l,r,c>` | | With `--screenshot`: the car drawn with these damage levels (km/h of impact: front, rear, left, right, centre). |
 
+#### The simple view and why it is drawn
+
+The simple view (Windows; `--debug-view` asks for it) is also what is drawn when Assetto Corsa's renderer
+cannot start a session. The reason stays on the picture and is printed once as a `WARNING:` line:
+`Assetto Corsa's renderer can't draw <car> at <track> yet: <reason>; drawing the simple view`. Every reason,
+from the start's code (`make_ac` in `crates/rustyac-game/src/desktop.rs` and what it calls). Elsewhere
+(Linux, macOS) there is no simple view: the same reason ends the program. **not AC**
+
+| Reason | `<reason>` on the screen | Installed content that hits it |
+|---|---|---|
+| The game's folder is not found | `Assetto Corsa was not found in Steam's usual place or in any Steam library; set the environment variable AC_ROOT ...`, or `AC_ROOT is set to <folder>, which is not Assetto Corsa's folder ...` | none (no folder, no content) |
+| An option names what is not there | `--video-ini <file>: no such file`, `--graphics <name>: max or low`, `RUSTYAC_WGPU_ADAPTER=<name> is not gpu or swiftshader` | none |
+| Direct3D 11 does not start, or refuses a target, a state or a shader of the frame (the screen, the post-processing targets, the sky, the HUD, the mirror) | `no Direct3D 11 device`, or `Direct3D's` call by name with Windows' error | none (the PC, not the content) |
+| A shader the game's own `system/shaders` lacks | `the shader <name> is not in <folder>` | the tracks `montreal`, `shuto_revival_project_beta` and `vhe_hockenheim` (mods): their models ask for `stPerPixelNM_UVflow`, which is not one of the game's shaders |
+| video.ini has `[SATURATION]` without a number in `LEVEL` | the ini reader's line for that key | none |
+| Triple screens with no Documents folder, or no readable `cfg/triple_screen.ini` in it | `no Documents folder for cfg/triple_screen.ini`, `triple screens: <error>` | none |
+| The track's folder, its layout's `models_<layout>.ini` or a model that file lists is missing | `the track folder <folder> does not exist`, `the layout "<layout>" needs <file>`, `<file> lists no model`, `<kn5>: <Windows' error>` | none of the 31 installed tracks (the three above stop at the shader) |
+| A model file (`.kn5`) of the track or a car that cannot be read, or is empty | `<kn5>: <error>`, `<kn5>: no node in the model` | none of the 191 installed cars that start |
+| A part of the car's model the game needs: a detail level, the driver (`<file> is missing: the game cannot seat a driver without it`, `the driver model <file> has no <hand>`), the damage, mirrors, instruments, lights, tyres or brake discs | that part's own line | none |
+| Another car of the session has no 3D model | `no 3D model of <car> (car <n>) in Assetto Corsa's folder` | none |
+| The track's reflection picture cannot be made | Direct3D's call by name | none |
+
+Not reasons (the Full view stays and a line is printed): your own car without a 3D model (no car is
+drawn), no headset (the plain camera), YEBIS that does not start or fails a frame (drawn without it), no
+ideal line, pit crew, crowds, start lights or ground shadow, AC's GUI that cannot be made. A car whose
+physics data rustyAC refuses ends the program before any picture: 19 installed cars made for Custom
+Shaders Patch's physics (`[HEADER] VERSION=extended-2`; `--csp` is for them) and 3 folders with no
+`car.ini`. (Each installed car at Magione and each installed track with the Abarth 500, Task B1.)
+
 ### Multiplayer
 
 | Option | Default | What it does |
@@ -314,33 +343,6 @@ Assetto Corsa's launcher (its own pages, in a window), with rustyAC behind the D
 | `--help`, `-h` | | Prints the list of options. |
 
 What the game prints while you drive is kept in `logs\rustyac_log.txt` of the player folder (`--docs`; each start writes it anew). It names the graphics card and its driver, every Direct3D call that failed, and why a session was drawn in the simple view: the file to send with a report. **not AC**
-
-The simple view (Windows; `--debug-view` asks for it) is also what is drawn when Assetto Corsa's renderer
-cannot start a session. The reason stays on the picture and is printed once as a `WARNING:` line:
-`Assetto Corsa's renderer can't draw <car> at <track> yet: <reason>; drawing the simple view`. Every reason,
-from the start's code (`make_ac` in `crates/rustyac-game/src/desktop.rs` and what it calls). Elsewhere
-(Linux, macOS) there is no simple view: the same reason ends the program. **not AC**
-
-| Reason | `<reason>` on the screen | Installed content that hits it |
-|---|---|---|
-| The game's folder is not found | `Assetto Corsa was not found in Steam's usual place or in any Steam library; set the environment variable AC_ROOT ...`, or `AC_ROOT is set to <folder>, which is not Assetto Corsa's folder ...` | none (no folder, no content) |
-| An option names what is not there | `--video-ini <file>: no such file`, `--graphics <name>: max or low`, `RUSTYAC_WGPU_ADAPTER=<name> is not gpu or swiftshader` | none |
-| Direct3D 11 does not start, or refuses a target, a state or a shader of the frame (the screen, the post-processing targets, the sky, the HUD, the mirror) | `no Direct3D 11 device`, or `Direct3D's` call by name with Windows' error | none (the PC, not the content) |
-| A shader the game's own `system/shaders` lacks | `the shader <name> is not in <folder>` | the tracks `montreal`, `shuto_revival_project_beta` and `vhe_hockenheim` (mods): their models ask for `stPerPixelNM_UVflow`, which is not one of the game's shaders |
-| video.ini has `[SATURATION]` without a number in `LEVEL` | the ini reader's line for that key | none |
-| Triple screens with no Documents folder, or no readable `cfg/triple_screen.ini` in it | `no Documents folder for cfg/triple_screen.ini`, `triple screens: <error>` | none |
-| The track's folder, its layout's `models_<layout>.ini` or a model that file lists is missing | `the track folder <folder> does not exist`, `the layout "<layout>" needs <file>`, `<file> lists no model`, `<kn5>: <Windows' error>` | none of the 31 installed tracks (the three above stop at the shader) |
-| A model file (`.kn5`) of the track or a car that cannot be read, or is empty | `<kn5>: <error>`, `<kn5>: no node in the model` | none of the 191 installed cars that start |
-| A part of the car's model the game needs: a detail level, the driver (`<file> is missing: the game cannot seat a driver without it`, `the driver model <file> has no <hand>`), the damage, mirrors, instruments, lights, tyres or brake discs | that part's own line | none |
-| Another car of the session has no 3D model | `no 3D model of <car> (car <n>) in Assetto Corsa's folder` | none |
-| The track's reflection picture cannot be made | Direct3D's call by name | none |
-
-Not reasons (the Full view stays and a line is printed): your own car without a 3D model (no car is
-drawn), no headset (the plain camera), YEBIS that does not start or fails a frame (drawn without it), no
-ideal line, pit crew, crowds, start lights or ground shadow, AC's GUI that cannot be made. A car whose
-physics data rustyAC refuses ends the program before any picture: 19 installed cars made for Custom
-Shaders Patch's physics (`[HEADER] VERSION=extended-2`; `--csp` is for them) and 3 folders with no
-`car.ini`. (Each installed car at Magione and each installed track with the Abarth 500, Task B1.)
 
 On Linux the launcher (`rustyac-launcher`) first finds the game's files: `AC_ROOT` or `--ac-root`, else the choice
 remembered in `~/.config/rustyAC/game_files.txt`, else Steam's install (Proton's too), offered with a
