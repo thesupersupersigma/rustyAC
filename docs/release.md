@@ -97,6 +97,15 @@
 
 About half an hour later (Embree's uncached build is about 20 minutes of it) the release is on the [Releases page](https://github.com/thesupersupersigma/rustyAC/releases).
 
+## Updating the public pack
+
+The pack at `rustyac.com/play/app/preview` is `"*"` minus `ignored/pack_exclude.txt` (`docs/web.md`). Every
+update, before and after: copy the live `manifest.json` here and run
+`cargo run --release --manifest-path tools/web_pack/Cargo.toml -- --check <that manifest.json>`. Before, it
+says what the update must take out; after, it must pass. Build the update with `--delta <live manifest.json>`
+into an empty folder, upload that folder, and move (not delete) the files it says the new pack no longer has
+into `/storage/rustyac/preview_removed/`.
+
 ## What the workflows do
 
 Both run on GitHub's own Windows machines (`windows-latest`), never on a private PC, with Rust pinned to the

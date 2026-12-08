@@ -93,6 +93,11 @@ cargo run --release --manifest-path tools/web_pack/Cargo.toml
   a star adds follows, sorted by name. From 13 entries on a list has a search box.
 - Keep `ks_ferrari_f2004`, `bmw_z4_gt3`, `spa` and `ks_laguna_seca` first: the multiplayer servers run those,
   and a browser can only join a server whose track and cars are in the pack.
+- **The exclude list** `ignored/pack_exclude.txt` (git-ignored; `--exclude <file>` names another): one car or
+  track id per line, `#` starts a comment. What it names is left out with one line saying so, even under `"*"`.
+  **The public site's pack is built from `"*"` minus this list**; a pack with anything from it is only for a
+  page nobody else can reach. `web_pack --check <manifest.json>` writes nothing and fails, naming them, if a
+  pack's manifest lists one of its ids.
 - **A car or track the pack cannot use is left out with one line that says why, and the build goes on**: a DLC
   that is not owned (only its menu entry is installed), content made for Custom Shaders Patch only, a model
   or data file encrypted by its maker (rustyAC never decrypts anything), a file that is missing, a name that
@@ -399,6 +404,9 @@ site is set up a little differently, and these are the facts of it:
   scp -r dist-web/preview/* tsss-server:/storage/rustyac/preview/
   ssh tsss-server "chmod -R a+rX /storage/rustyac/preview"
   ```
+
+  Its pack is `"*"` minus the exclude list (see "Your own pack"): run `web_pack --check` on the live
+  `manifest.json` before and after every update (`docs/release.md`, "Updating the public pack").
 
 - **The gateways** are reached as `wss://rustyac.com/net/spa` and `wss://rustyac.com/net/laguna_seca` (see
   `docs/port/multiplayer_web.md`, "As it is deployed").
