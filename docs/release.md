@@ -80,6 +80,29 @@
    gh run download --name linux-x64
    ```
 
+3d. **What GitHub runs, run here first** (B4: v1.1.8's tag failed on a test nobody had run locally).
+   Every build, test and clippy line of `.github/workflows/*.yml`: on Windows,
+
+   ```
+   cargo build --release --workspace --locked
+   cargo test --release --workspace --locked
+   cargo clippy --workspace --locked --all-targets -- -D warnings
+   for m in tools/*/Cargo.toml; do cargo build --release --locked --manifest-path $m; done
+   python web/build.py
+   ```
+
+   and the Ubuntu job's in WSL (`rustyac-2204`):
+
+   ```
+   cargo build --release --locked -p rustyac-game --features wgpu --bin rustyac && cargo build --release --locked -p rustyac-launcher
+   cargo test --release --locked -p rustyac-math -p rustyac-ode -p rustyac-physics -p rustyac-net -p rustyac-content -p rustyac-gui -p rustyac-audio -p rustyac-launcher
+   ```
+
+   The wasm lines too (ci.yml's `Clippy (wasm)` and `Build the WASI replay runner`); without rustup, give
+   them the repo's sysroot on the command line only (never exported around `run_all.sh` or `web/build.py`):
+   `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--sysroot $(cygpath -m $PWD)/target/wasm-sysroot"`, and
+   `CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS` the same.
+
 4. Commit and tag:
 
    ```
