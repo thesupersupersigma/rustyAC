@@ -8,6 +8,7 @@
 //! thread) and `RANDOMIZE_WHEEL_ANGLES=0` (docs/csp/port_c3.md).
 
 pub mod air;
+pub mod collider;
 pub mod core_body;
 pub mod core_car;
 pub mod core_track;
@@ -28,6 +29,8 @@ pub mod tyre_grid;
 pub mod tyre_cast;
 pub mod tyre_gen;
 pub mod tyre_thermal;
+pub mod tyre_post;
+pub mod tyre_proc;
 pub mod tyre_rate;
 pub mod tyre_d;
 pub mod tyre_slip;

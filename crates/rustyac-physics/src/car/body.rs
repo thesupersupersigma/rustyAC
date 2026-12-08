@@ -739,12 +739,14 @@ pub struct CollisionEvent {
 
 /// What CSP's contact maker (dwrite+0x92c9f0) works out for its car callback (+0x587cc0): the
 /// closing speed `|(v1 - v2) . n|` of the two bodies at the point (m/s, `dBodyGetPointVel` in
-/// doubles) and the masses of the two bodies (0 for none).
+/// doubles) and the masses of the two bodies (0 for none), and its own factor on the mass scale
+/// (d² on a mesh collider's soft track contact, else 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CspContact {
     pub speed: f32,
     pub mass_a: f32,
     pub mass_b: f32,
+    pub scale: f32,
 }
 
 /// One contact as `dCollide` returned it, with what `PhysicsCore::onCollision` did with it

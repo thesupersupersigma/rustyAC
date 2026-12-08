@@ -7,7 +7,9 @@
 //! word the step reads), the pair list, every box's OPCODE cache and every geom's flags, box and
 //! pose. With the world recorder on (`CSP_ORACLE_ISLANDS`) the port's joints go to the recording
 //! as record 6 (6, step, n, n × (id, 0x200 joint bytes, 0x80 feedback bytes), CSP's contact joint
-//! layout), which `--world` steps the world with in place of CSP's.
+//! layout), which `--world` steps the world with in place of CSP's. CSP_ORACLE_SMOOTH=1 turns the
+//! joint maker's normal smoothing on at each step's entry (`SMOOTH_COLLISIONS` set, its copy
+//! +0x27f91a5 clear, so the trimesh collider gets no body hint) (C5l Resume 18).
 
 use rustyac_ode::csp_collide::{NewJoint, Unhandled};
 use rustyac_ode::csp_collision::{refresh, Collision, Geom, Load, Shape, TrackMesh, GEOM_AABB_BAD, GEOM_POSR_BAD};
@@ -51,6 +53,8 @@ struct State {
     poses: [(u64, u64); 2],
     /// cases where the only differences are a NaN against a NaN of another sign or payload
     pose_nan: [u64; 2],
+    /// steps whose smoothing state named a pair, and of them a pair not in the kept list
+    smooth_pairs: [u64; 2],
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -117,7 +121,9 @@ unsafe fn geom(st: &mut State, dll: usize, g: usize, body_index: &dyn Fn(usize) 
     };
     *st.stale.entry((class, read::<u32>(g + 0xc) & 7)).or_default() += 1;
     let (mut side, body) = crate::joints::side(g);
-    side.body = if body != 0 { Some(body_index(body).ok_or(Unhandled("a body not in the world"))?) } else { None };
+    // a kept geom's side holds no category, as the port's: the joint maker's call fills it from the geom
+    side.category = 0;
+    side.body =if body != 0 { Some(body_index(body).ok_or(Unhandled("a body not in the world"))?) } else { None };
     let posr = read::<usize>(g + 0x28);
     let offset = read::<usize>(g + 0x30);
     let (pos, r) = if posr != 0 { (read(posr), read(posr + 0x20)) } else { ([0.0; 3], [0.0; 12]) };
@@ -202,7 +208,22 @@ unsafe fn state(st: &mut State, dll: usize, w: usize, bodies: &[usize]) -> Resul
         }
     }
     let collider = std::mem::transmute::<usize, extern "C" fn() -> usize>(dll + 0x16c_b700)() + 0x4870;
+    // the smoothing's last pair (its hash, world +12916) comes only from a trimesh with a body against
+    // one without (+0x92ce22), in either order: every such pair of the world is a candidate
+    let (with, without): (Vec<usize>, Vec<usize>) = (0..geoms.len()).filter(|&i| geoms[i].side.class == 8).partition(|&i| geoms[i].side.body.is_some());
+    let h = read::<u32>(w + 12916);
+    let p = &ptrs;
+    let hits: Vec<(usize, usize)> = with.iter().flat_map(|&m| without.iter().flat_map(move |&t| [(p[m], p[t]), (p[t], p[m])])).filter(|&(a, b)| crate::joints::pair_hash(dll, a, b) == h).collect();
+    if hits.len() > 1 {
+        return Err(Unhandled("two geom pairs with the smoothing's hash"));
+    }
+    if let Some(&hit) = hits.first() {
+        st.smooth_pairs[0] += 1;
+        st.smooth_pairs[1] += !pairs.iter().any(|&(a, b)| (ptrs[a], ptrs[b]) == hit) as u64;
+    }
+    let smooth = crate::joints::smooth_state(w, dll, hits.into_iter());
     let col = Collision {
+        smooth,
         geoms,
         meshes: std::mem::take(&mut st.meshes).into_iter().map(std::sync::Arc::new).collect(),
         cars: car_spaces,
@@ -224,6 +245,7 @@ unsafe fn state(st: &mut State, dll: usize, w: usize, bodies: &[usize]) -> Resul
         load: load(w),
         prefilter: read::<u8>(dll + 0x27f_91a4) != 0,
         edges: read::<u8>(dll + 0x27f_91a6) != 0,
+        body_hint: read::<u8>(dll + 0x27f_91a5) != 0,
         ..Default::default()
     };
     Ok((col, ptrs))
@@ -242,6 +264,10 @@ pub(crate) unsafe fn enter(w: usize, dll: usize, thread: u32, step: usize) {
         nodes: Vec::new(),
     };
     st.steps[(read::<u32>(w + 0x4c) == 0) as usize] += 1;
+    if std::env::var_os("CSP_ORACLE_SMOOTH").is_some() {
+        *((dll + 0x280_3207) as *mut u8) = 1;
+        *((dll + 0x27f_91a5) as *mut u8) = 0;
+    }
     let (mut col, ptrs, port) = match state(st, dll, w, &bodies) {
         Ok((mut col, ptrs)) => {
             let port = world.collide(&mut col);
@@ -486,8 +512,8 @@ pub(crate) fn finish() -> String {
     let guard = STATE.lock().unwrap();
     let Some(st) = guard.as_ref() else { return String::new() };
     let mut s = format!(
-        "collision: {} static + {} dynamic steps, {} compared ({} joints), {} differ, not ported {:?}; (class, flags & 7) at entry {:?}; made-up poses mxcsr 0x1f80 {} cases {} differ ({} NaN-vs-NaN only), 0x9fc0 {} cases {} differ ({})\n",
-        st.steps[0], st.steps[1], st.compared, st.joints, st.differ, st.unhandled, st.stale, st.poses[0].0, st.poses[0].1, st.pose_nan[0], st.poses[1].0, st.poses[1].1, st.pose_nan[1]
+        "collision: {} static + {} dynamic steps, {} compared ({} joints), {} differ, not ported {:?}; (class, flags & 7) at entry {:?}; made-up poses mxcsr 0x1f80 {} cases {} differ ({} NaN-vs-NaN only), 0x9fc0 {} cases {} differ ({}); smoothing pair at entry {} steps ({} not a kept pair)\n",
+        st.steps[0], st.steps[1], st.compared, st.joints, st.differ, st.unhandled, st.stale, st.poses[0].0, st.poses[0].1, st.pose_nan[0], st.poses[1].0, st.poses[1].1, st.pose_nan[1], st.smooth_pairs[0], st.smooth_pairs[1]
     );
     s.push_str(&st.log);
     st.notes.iter().for_each(|n| s.push_str(&format!("  {n}\n")));

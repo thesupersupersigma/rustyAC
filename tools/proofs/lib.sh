@@ -248,7 +248,8 @@ summary() {
     skipped=$(grep -c '^SKIPPED ' "$log")
     expected=$(grep -c '^EXPECTED ' "$log")
     echo "PROOF $area cases=$((identical + different + errors)) identical=$identical different=$different errors=$errors skipped=$skipped expected=$expected"
-    [ "$different" = 0 ] && [ "$errors" = 0 ] && [ $((identical + different + errors)) -gt 0 ]
+    # a run of pinned cases only (EXPECTED) passes too: a pin never fails a run (C5l Resume 15)
+    [ "$different" = 0 ] && [ "$errors" = 0 ] && [ $((identical + different + errors + expected)) -gt 0 ]
 }
 
 # multi_list <file> <root> <rec> [cache]: one `car_oracle multi` a line ("scenario track cars steps [more]",

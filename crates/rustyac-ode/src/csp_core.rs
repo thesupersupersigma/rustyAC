@@ -866,8 +866,9 @@ impl Core {
         // shortcut: AABBTest walks the tree only at an identity pose, which a car's mesh never
         // has once placed; make tree_test follow the pose if a car ever sits at one.
         let g = self.new_geom(gid, 8, Shape::Mesh { mesh, tc_on, key: tc_key, tree_test: false, bounds });
-        // geom +16 is the collision mesh object
+        // geom +16 is the collision mesh object (its +40, d, 1.0)
         self.col.geoms[g].side.no_data = false;
+        self.col.geoms[g].side.d = 1.0;
         self.geom_set_body(g, id);
         self.create_offset(g);
         let mf = m.map(f64::from);
@@ -889,6 +890,20 @@ impl Core {
     pub fn set_user_bits(&mut self, id: usize, mask: u8, on: bool) {
         let u = &mut self.user[id][7];
         *u = if on { *u | mask } else { *u & !mask };
+    }
+
+    /// +0x9336b0 (slot +320): mesh collider `i`'s collide bits, 0 past the list.
+    pub fn mesh_collide(&self, id: usize, i: usize) -> u32 {
+        self.meshes[id].get(i).map_or(0, |&g| self.col.geoms[g].collide)
+    }
+
+    /// +0x933730 (slot +296 of the second interface): the first mesh collider also collides with
+    /// the track (collide bit 1), its contacts there scaled by `d`.
+    pub fn set_mesh_soft(&mut self, id: usize, d: f32) {
+        if let Some(&g) = self.meshes[id].first() {
+            self.col.geoms[g].collide |= 1;
+            self.col.geoms[g].side.d = d;
+        }
     }
 
     /// +0x933750: mesh collider `i`'s collide bits.

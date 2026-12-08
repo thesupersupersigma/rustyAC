@@ -107,20 +107,57 @@ fn deepest(pts: &[V3], n: &V3, d: f64) -> (f64, Vec<V3>) {
     (max, list)
 }
 
-/// +0x16bce00 without a body hint: depth (below zero: none), normal and the deepest points.
-fn tri_tri(t1: &[V3; 3], t2: &[V3; 3]) -> (f64, V3, Vec<V3>) {
-    let (mut max1, mut n1, mut pts1) = (1e300, [0.0; 3], Vec::new());
+/// The body hint `dCollideTTL` (+0x16bc1b0) hands +0x16bce00 when its copy of
+/// `SMOOTH_COLLISIONS` (byte +0x27f91a5, taken when the core was made) is set and exactly one geom
+/// has a body: that body's position (+312), +1.0 when it is the first geom's, else -1.0.
+#[derive(Clone, Copy, Debug)]
+pub struct Hint {
+    pub pos: V3,
+    pub first: bool,
+}
+
+/// +0x16bce00: depth (below zero: none), normal and the deepest points.
+fn tri_tri(t1: &[V3; 3], t2: &[V3; 3], hint: Option<&Hint>) -> (f64, V3, Vec<V3>) {
+    let (mut max1, mut n1, mut d1, mut clip1, mut pts1) = (1e300, [0.0; 3], 0.0, Vec::new(), Vec::new());
     if let Some((n, d)) = plane(t1) {
-        (max1, pts1) = deepest(&clip_by_tri(t2, t1, &n), &n, d);
-        n1 = n;
+        clip1 = clip_by_tri(t2, t1, &n);
+        (max1, pts1) = deepest(&clip1, &n, d);
+        (n1, d1) = (n, d);
     }
     if let Some((n, d)) = plane(t2) {
-        let (max2, pts2) = deepest(&clip_by_tri(t1, t2, &n), &n, d);
+        let clip2 = clip_by_tri(t1, t2, &n);
+        let (max2, pts2) = deepest(&clip2, &n, d);
         if !(max2 >= max1) {
-            return (max2, n, pts2);
+            return turn(hint.filter(|h| h.first), (max2, n, pts2), &n, d, &clip2);
         }
     }
-    (max1, [-n1[0], -n1[1], -n1[2]], pts1)
+    turn(hint.filter(|h| !h.first), (max1, [-n1[0], -n1[1], -n1[2]], pts1), &n1, d1, &clip1)
+}
+
+/// +0x16bce00's tail, for a hint whose side is the face found (`face_n`, `face_d`, `clip` that
+/// face's clipped polygon): when the body lies behind the contacts' mean along the normal by more
+/// than a tenth of its distance, the polygon's deepest points against the face turned round
+/// (+0x16bca70); their depth below zero (or NaN) leaves the pair without contacts.
+fn turn(hint: Option<&Hint>, (depth, n, pts): (f64, V3, Vec<V3>), face_n: &V3, face_d: f64, clip: &[V3]) -> (f64, V3, Vec<V3>) {
+    let Some(h) = hint else { return (depth, n, pts) };
+    if !(depth >= 0.0) || pts.is_empty() {
+        return (depth, n, pts);
+    }
+    let (mut sx, mut sy, mut sz) = (0.0, 0.0, 0.0);
+    for p in &pts {
+        (sx, sy, sz) = (sx + p[0], sy + p[1], sz + p[2]);
+    }
+    let (inv, sign) = (1.0 / pts.len() as f64, if h.first { 1.0 } else { -1.0 });
+    let (x, y, z) = ((h.pos[0] - inv * sx) * sign, (h.pos[1] - inv * sy) * sign, (h.pos[2] - inv * sz) * sign);
+    let dot = (x * n[0] + y * n[1]) + z * n[2];
+    if !(dot.abs() > ((y * y + x * x) + z * z).sqrt() * 0.1) || !(dot < 0.0) {
+        return (depth, n, pts);
+    }
+    let (d2, pts2) = deepest(clip, &[-face_n[0], -face_n[1], -face_n[2]], -face_d);
+    if !(d2 >= 0.0) {
+        return (d2, n, pts);
+    }
+    (d2, [-n[0], -n[1], -n[2]], pts2)
 }
 
 /// +0x16bbbc0's cell hash of a point (0.1 mm cells).
@@ -490,10 +527,11 @@ fn tree_pairs(m1: &Mesh, m2: &Mesh, edges: bool) -> Vec<(u32, u32)> {
 
 /// `dCollideTTL` (+0x16bc1b0) of `m1` (geom `g1`) and `m2` (`g2`), each with its data's box
 /// (centre, half sides); `prefilter` is `TRIMESH_OBB_PREFILTER` (byte +0x27f91a4), `edges` the
-/// tree collider's edge axes (byte +0x27f91a6). No body hint (CSP gives one only when exactly one
-/// geom has a body; car against car has two). The low 16 bits of `flags` are the most contacts.
+/// tree collider's edge axes (byte +0x27f91a6), `hint` the body hint (CSP gives one only when exactly one
+/// geom has a body and its copy of `SMOOTH_COLLISIONS` is set). The low 16 bits of `flags`
+/// are the most contacts.
 #[allow(clippy::too_many_arguments)]
-pub fn collide_ttl(m1: &Mesh, b1: &[f64; 6], m2: &Mesh, b2: &[f64; 6], flags: u32, g1: usize, g2: usize, prefilter: bool, edges: bool) -> Vec<ContactGeom> {
+pub fn collide_ttl(m1: &Mesh, b1: &[f64; 6], m2: &Mesh, b2: &[f64; 6], flags: u32, g1: usize, g2: usize, prefilter: bool, edges: bool, hint: Option<Hint>) -> Vec<ContactGeom> {
     if prefilter {
         let vol = |b: &[f64; 6]| (b[4] * b[3]) * b[5];
         // the smaller box against the bigger mesh's tree (+0x16bbea0)
@@ -513,7 +551,7 @@ pub fn collide_ttl(m1: &Mesh, b1: &[f64; 6], m2: &Mesh, b2: &[f64; 6], flags: u3
     let stop = flags & 0x8000_ffff;
     for (t1, t2) in tree_pairs(m1, m2, edges) {
         let (v1, v2) = (fetch_triangle(m1, t1), fetch_triangle(m2, t2));
-        let (depth, n, pts) = tri_tri(&v1, &v2);
+        let (depth, n, pts) = tri_tri(&v1, &v2, hint.as_ref());
         if !(depth >= 0.0) {
             continue;
         }
@@ -535,7 +573,7 @@ mod tests {
     fn crossed_triangles_meet_once_per_point() {
         let t1 = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
         let t2 = [[0.2, -0.1, 0.2], [0.3, 0.5, 0.2], [0.2, 0.5, 0.3]];
-        let (depth, n, pts) = tri_tri(&t1, &t2);
+        let (depth, n, pts) = tri_tri(&t1, &t2, None);
         assert!(depth >= 0.0 && !pts.is_empty(), "{depth} {pts:?}");
         assert!((n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0).abs() < 1e-12);
         let mut set = Set { max: 32, out: Vec::new(), lens: Vec::new(), nodes: vec![Vec::new(); 256], g1: 1, g2: 2 };
@@ -543,5 +581,24 @@ mod tests {
         set.add(0, 0, &pts[0], &n, depth);
         assert_eq!(set.out.len(), 1);
         assert_eq!(key(&[0.0; 3]), key(&[0.00001; 3]));
+    }
+
+    #[test]
+    fn body_hint_turns_the_face() {
+        let t1 = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+        let t2 = [[0.2, -0.1, 0.2], [0.3, 0.5, 0.2], [0.2, 0.5, 0.3]];
+        let found = tri_tri(&t1, &t2, None);
+        let (_, n, pts) = &found;
+        // the face found is the second triangle's when the normal is its plane's (not turned)
+        let second = plane(&t2).is_some_and(|(m, _)| m == *n);
+        let mean: V3 = std::array::from_fn(|i| pts.iter().map(|p| p[i]).sum::<f64>() / pts.len() as f64);
+        let sign = if second { 1.0 } else { -1.0 };
+        let at = |k: f64| Hint { pos: std::array::from_fn(|i| mean[i] + k * sign * n[i]), first: second };
+        let turned = tri_tri(&t1, &t2, Some(&at(-1.0)));
+        assert!(turned.0 < 0.0 || turned.1 == [-n[0], -n[1], -n[2]], "{turned:?}");
+        assert_ne!(turned, found);
+        // ahead of the face, or the other geom's body: as without a hint
+        assert_eq!(tri_tri(&t1, &t2, Some(&at(1.0))), found);
+        assert_eq!(tri_tri(&t1, &t2, Some(&Hint { first: !second, ..at(-1.0) })), found);
     }
 }
