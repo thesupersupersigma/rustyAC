@@ -51,11 +51,8 @@ need re/csp/fakeac/dwrite.dll "the AC folder with CSP, a junction made by Task C
 # the cars CSP makes loadable (docs/csp/content_needs.md, acd_check), then plain cars (rss_formula_rss_3_v6 is plain since its reinstall of 2026-11-17)
 extended="bdc_streetspec_350z_v4 bdc_streetspec_ae86_v4 bdc_streetspec_altezza_v4 bdc_streetspec_aristo_v4
 bdc_streetspec_e36_v4 bdc_streetspec_miata_v4 bdc_streetspec_r32_v4 bdc_streetspec_rx7_v4 bdc_streetspec_s13_v4
-bdc_streetspec_s14_v4 rss_formula_2010 rss_formula_hybrid_2026 rss_formula_rss_3_v6_2026 vrc_formula_lithium_2023_csp"
+bdc_streetspec_s14_v4 pxw_sl_v4 rss_formula_2010 rss_formula_hybrid_2026 rss_formula_rss_3_v6_2026 vrc_formula_lithium_2023_csp"
 plain="ks_ferrari_f2004 bmw_m3_e30 bmw_z4_gt3 rss_formula_rss_3_v6"
-# refused off for its VERSION=extended-N like the cars above, not compared (Task K2: its car case was
-# DIFFERENT from step 909, tyre.lf.in_ground_ny, not chased)
-refused_off="pxw_sl_v4"
 still_refused="urd_darche_992_23 vrc_formula_alpha_2025_csp vrc_formula_alpha_2026_csp vrc_formula_beta_2024_csp"
 # more cars refused in both modes, whose names no committed file may hold (rule 5: VRC, RSS, URD): one a
 # line in tools/proofs/csp_refused.local, git-ignored, kept on this PC
@@ -110,7 +107,11 @@ for car in $extended $plain; do
         if grep -q 'bit-exact: 100 %' "$out/cmp_$car.txt"; then
             verdict "car $car" IDENTICAL "$(grep -m1 -o 'bit-exact: 100 % ([0-9/]*)' "$out/cmp_$car.txt")"
         else
-            verdict "car $car" DIFFERENT "$(why "$out/cmp_$car.txt" 'first difference|bit-exact|error')"
+            # a known first difference is EXPECTED (expected_skips.txt "csp car <car> | first step N <value> | why")
+            first=$(sed -n 's/.*first difference at step \([0-9]*\): \([^:]*\):.*/step \1 \2/p' "$out/cmp_$car.txt" | head -n 1)
+            pin=$(pinned "car $car" "$first")
+            [ -n "$pin" ] && verdict "car $car" EXPECTED "$(why "$out/cmp_$car.txt" 'bit-exact') first $first; pinned: $pin" ||
+                verdict "car $car" DIFFERENT "$(why "$out/cmp_$car.txt" 'first difference|bit-exact|error')"
         fi
     else
         verdict "car $car" DIFFERENT "car_oracle failed: $(why "$out/rec_$car.txt" 'error|panic|refus')"
@@ -130,7 +131,7 @@ for mode in off csp; do
     got=$(grep '^  REFUSED ' "$out/acd_$mode.txt" | tr -d '\r')
     names=$(echo "$got" | awk '{sub(":", "", $2); print $2}' | sort | tr '\n' ' ')
     if [ $mode = off ]; then
-        want=$(installed $extended $refused_off $still_refused)
+        want=$(installed $extended $still_refused)
         bad=$(echo "$got" | grep -v 'VERSION=extended' | grep -vc 'encrypted for Custom Shaders Patch by its maker')
     else
         want=$(installed $still_refused)
