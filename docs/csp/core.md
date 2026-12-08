@@ -86,6 +86,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
+| C5l Resume 20. glue G1 (ray processing) | `csp::tyre_proc` (+0x6a27f7..+0x6a3993, exits +0x6a3972 / +0x6a3993 exact) kind `E` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; +0x8cae10 and +0x925570 taken as their answers (next); `ENABLE_MESH_COLLIDER_SOONER` = `[PHYSICS_EXPERIMENTS]`, default true, found in process |
 | C5l Resume 19. glue G4 (Post RC) | the csp area owed by Resume 18: 75 / 73 identical, 2 different (`refused`, K2's), 3 expected; the glue mapped into six pieces; `csp::tyre_post` (+0x6a3f27..+0x6a449b: the down cast, the height byte +0x6a4468, t+0x3f4 / t+0x3e8, the straight-down probe) kind `Q` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; the hint's 303 changed results split (0 / 3 / 300) |
 | C5l Resume 14. row 6/7 inputs, step-0 cause | `csp::tyre_d` (getDY/getDX +0x6aabf0/+0x6aad30, getCorrectedD +0x69ee20) and `csp::tyre_slip` (+0x8cae80) 0 differ in process with every reachable branch forced (kind `D`); BDC S14 step 0 = CSP's record tyre step (wheel 0 load halved), not the spawn; case `row tc_thermal lap` (test car reaching rows 7 and 8) pinned at step 0; wiring stopped (rule 32: the step's glue is not ported), 4-7 sessions |
 | C5l Resume 13. CSP maths, row 7 ported | `rustyac_math::csp` (CSP's static sinf/cosf/expf/log2f on all 2^32 inputs, pow and powf on 2^32 random pairs, 0 differ; Windows = Linux digest); `csp::tyre_contact` (+0x6a7190 with load curve, RK4 damper): VRC alpha 2026 8000 wheel steps and RSS 3 2400, 0 differ, forcing `CSP_ORACLE_CONTACT` for the rest, cosmic route unproven; BDC S14 row unchanged (its tyres are below VERSION 10) |
@@ -2182,7 +2183,7 @@ cause (CSP's record tyre step, not the spawn) and added the `row tc_thermal lap`
 (rule 32, below). Next: port the rest of the record tyre step +0x6a0570 (the block between the cast and
 addGroundContact, the airborne branch), then row 8 (+0x6a84a0 with SCTM::solve +0x68fd60, the layered thermal
 +0x8eed90), then wire rows 1-8 into the game's step behind `--csp-core` for the BDC S14 and tc_thermal rows.
-Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts. Resume 16 ran the quick run owed, ported and proved CSP's collider-status hook +0x58dc00 and its slots (`csp::collider`, `Core::set_mesh_soft`), not wired (its inputs come from the glue and the record step), and surveyed the joint maker's car-mesh-on-track path: see "C5l Resume 16" below. Resume 17 ported that joints path (`csp_collide`: the tagged surface, `SMOOTH_COLLISIONS`'s smoothing with the world's state, the soft branch, the callback's d²), 0 differ in process on every tc_thermal contact and every forced branch; the tc_thermal callback pin is gone: see "C5l Resume 17" below. Resume 18 answered the two proof questions (csp.sh does rebuild its oracle; category and d are still compared on every geom CSP has them on), closed the oracle's smoothing-pair shortcut (every car-mesh/track pair, `CSP_ORACLE_SMOOTH`) and found and ported the trimesh collider's body hint (`csp_ttl::Hint`, +0x16bce00 / +0x16bca70; on this install it is on for every car mesh against the track): see "C5l Resume 18" below. Resume 19 ran the owed csp area (75 / 73 identical, the two `refused` cases K2's), mapped the glue into six pieces and ported G4, Post RC (`csp::tyre_post`, +0x6a3f27..+0x6a449b, the height byte +0x6a4468), 0 differ in process on every call of three 4000-step laps and every forced branch: see "C5l Resume 19" below. **Next: G1 (the ray processing after the main cast, the biggest piece), then G2, G3, G5, G6, each proven in process; the collider hook is wired once G1-G4 give it the contact flag, with `body_hint` / `smooth` from `SMOOTH_COLLISIONS` (read and copied as Resume 19 found) and `sooner` from `ENABLE_MESH_COLLIDER_SOONER` (its section still to trace).** Then the wiring and rows (1), row 8 (2-3). Sessions left: about 5-8.
+Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts. Resume 16 ran the quick run owed, ported and proved CSP's collider-status hook +0x58dc00 and its slots (`csp::collider`, `Core::set_mesh_soft`), not wired (its inputs come from the glue and the record step), and surveyed the joint maker's car-mesh-on-track path: see "C5l Resume 16" below. Resume 17 ported that joints path (`csp_collide`: the tagged surface, `SMOOTH_COLLISIONS`'s smoothing with the world's state, the soft branch, the callback's d²), 0 differ in process on every tc_thermal contact and every forced branch; the tc_thermal callback pin is gone: see "C5l Resume 17" below. Resume 18 answered the two proof questions (csp.sh does rebuild its oracle; category and d are still compared on every geom CSP has them on), closed the oracle's smoothing-pair shortcut (every car-mesh/track pair, `CSP_ORACLE_SMOOTH`) and found and ported the trimesh collider's body hint (`csp_ttl::Hint`, +0x16bce00 / +0x16bca70; on this install it is on for every car mesh against the track): see "C5l Resume 18" below. Resume 19 ran the owed csp area (75 / 73 identical, the two `refused` cases K2's), mapped the glue into six pieces and ported G4, Post RC (`csp::tyre_post`, +0x6a3f27..+0x6a449b, the height byte +0x6a4468), 0 differ in process on every call of three 4000-step laps and every forced branch: see "C5l Resume 19" below. Resume 20 ported G1, the ray processing (`csp::tyre_proc`, +0x6a27f7..+0x6a3993), 0 differ in process on every call of six 4000-step laps, and found `ENABLE_MESH_COLLIDER_SOONER` in process (`[PHYSICS_EXPERIMENTS]`, default true): see "C5l Resume 20" below. **Next: G1's two callees still taken as answers, +0x8cae10 → +0x8ca8f0 (VRC alpha 2026 reaches it; it uses `rcpps`) and +0x925570 (the extra contact source, only forced on this install), then G2, G3, G5, G6, each proven in process; the collider hook is wired once G1-G4 give it the contact flag, with `body_hint` / `smooth` from `SMOOTH_COLLISIONS` and `sooner` from `[PHYSICS_EXPERIMENTS] ENABLE_MESH_COLLIDER_SOONER`.** Then the wiring and rows (1), row 8 (2-3). Sessions left: about 5-8.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -2630,7 +2631,7 @@ are rough sizes; ranges marked "about" are not traced to the byte). In the game'
 
 | Piece | Where | What | State |
 |---|---|---|---|
-| G1 ray processing | +0x6a27f7.. (to about +0x6a3993) | per ray: the penetration (length − distance, × getDY·getDX when the extension asks), the weighted sums of points and normals, the lateral load profile (record +984 + 16·wheel, `(2i/n − 1)·clamp(−2x/width)` per ray, normalised and blended by t+0x4ec), the surface-mix objects (+0x6f06d0 / +0x6f07e0 / +0x6f08d0 / +0x6f0990 at record +824 + 8·wheel), the extra contact source +0x925570 (byte 6 of +0x2803220, per-car table +0x2817480), +0x8cae10 into +8432, the contact-patch value (+8880 / +1424), the final point and normal | not ported (~550 lines) |
+| G1 ray processing | +0x6a27f7..+0x6a3993 (one entry; exits +0x6a3972 with a contact, on to +0x6a3997, and the fall-through at +0x6a3993 without; G2 also joins at +0x6a3993) | per ray: the penetration (length − distance, × getDY·getDX when the extension asks), the weighted sums of points and normals, the lateral load profile (record +984 + 16·wheel), the surface-mix objects (+0x6f06d0 / +0x6f07e0 / +0x6f08d0 / +0x6f0990 at record +824 + 8·wheel), the extra contact source +0x925570, +0x8cae10 into +8432, the contact-patch value (+8880 / +1424), the final point and normal | **ported, `csp::tyre_proc`** (+0x8cae10 and +0x925570 taken as their answers, not ported yet) |
 | G2 the single-ray path | around +0x6a3ad5, to +0x6a3e38 | when the grid gives no rays: one ray (+0x6a3ad5), +0x930fc0 against the car's record (+8544 list, +0x6a65c0) | not ported (~100) |
 | G3 the caster fallback | +0x6a3e3d..+0x6a3f17 | the track caster (t+0x5a8 slot +8, 2 m) on a branch not traced yet | not ported (~20) |
 | G4 Post RC | +0x6a3f27..+0x6a449b | no contact: clears t+0x410/+0x314/+0x300/+0x31c/+0x2e8/+0x604 and casts 10 m down the wheel's axis; then the height byte t+0x5a2 (+0x6a4468), t+0x3f4 / t+0x3e8, the noise sum and the straight-down probe | **ported, `csp::tyre_post`** |
@@ -2706,3 +2707,78 @@ cap[88]). They are in/out locals now.
 **Step 4: the body hint's 303 changed results** (kind `t`, tc_thermal lap 4000, `BRK=16bc1b0t TC=1 q.sh`): live 502 /
 shadow 4016 / moved 4016 / copy flipped 502 calls, 0 differ; of the 303 results the hint changed, **0** left the pair
 without a contact, **3** have fewer contacts (a face pair dropped, or fewer deepest points after the turn: not told apart), **300** have as many, turned.
+
+### C5l Resume 20: G1, the ray processing
+
+**The range, exact.** G1 runs from +0x6a27f7 (after the main cast's call +0x6a27f2) to +0x6a3993, entered only there
+(no jump from outside lands inside it). It leaves at +0x6a3972 (`jmp +0x6a3997`, a contact: r12b = 1, r14 = the first
+mesh's surface) or falls through +0x6a3974..+0x6a3993 (none: r12b = 0, r14 = 0). G2 jumps to +0x6a3993 too (from
++0x6a3dce and +0x6a3e38), so the join is shared; a break that must see G1 alone goes on +0x6a3972 / +0x6a3974.
+
+**Ported: `csp::tyre_proc::process`** (rustyac-physics `src/csp/tyre_proc.rs`). In the game's order:
+- the profile (the extension's vector +0x3d8 + 16·wheel) is assigned rbp+0x110 zeros (+0x6abef0 is `assign(n, v)`);
+- ray 0: its point `origin + dir·distance`, penetration `max(length − distance, 0)` (`maxss`: NaN → 0), weight = the
+  penetration, × getDX·getDY of `rate·penetration` (rbp+0x10, the Tyre's rate with its pressure term) when
+  ENABLE_RAY_FORCE_WEIGHTING (o+0x7a9) is set; the normal (the hit's, or −dir on a miss) and the point into the sums ×
+  weight with no weight test; every profile entry + weight·0.5; a mesh: the mix slot begun (made zeroed when empty),
+  the loaded count 1 when weight > 1e-5; +0x8cae10's answer × weight into o+0x20f0 + 4·wheel (rbp−0x6f); the extra
+  source +0x925570 when Tyre+0x3a0's frame slot, byte +0x2803226 and the car's byte +0x2817480 are set: a weight above
+  0 with a mesh adds its normal and point, becomes the first mesh when ray 0 had none, and stores its vector at
+  o+0x2160 + 12·wheel (a closure built by +0x6ab860 puts the old one back at the step's end, +0x6a0570's tail);
+- the other rays in the grid's order: passes 0 and 1 (pass ≤ m), rows pass..m, sides +1 / −1, columns
+  0..max(m > 0 && row > 0, n + 1), skipping column n on row 0 and on side −1 (the centre, ray 0); per ray the weight
+  as above, raised to `penetration·rbp+0x228` on rays the cast's held list (rbp+0x310) marks, the count when above
+  1e-5, +0x8cae10, the sums when above 0, the lateral value `(side·table[n − column].x as f32·−2)/t+0xc` clamped to
+  [−1, 1] (NaN → −1) and every profile entry `+ (((2j/len − 1)·x·0.5) + 0.5)·penetration` (the penetration weighted,
+  not raised), the mix (begin on the first mesh, else add);
+- the profile: summed as CSP's loop does (two 4-lane sums over the first `len & !7` entries, folded, then the rest);
+  above FLT_EPSILON each `a − (a − p/sum)·t+0x4ec` (a = 1/len); summed again: above FLT_EPSILON scaled to 1, else
+  re-assigned `t+0x424` entries of `1/t+0x424`; copied to the layered model's vector (+0x6ac0c0) when o+0x238 ≥ 4;
+- the patch value `(a − r)·o+0x2250[w] + r`, a = rbp+0x190·2π·t+0xc, r = (count/rbp+0x294)·(MAX_RAY_ANGLE·0.8/180·a),
+  to o+0x590 + 4·wheel and the car debug data's +0x22b0 + 4·wheel (+0x72d200, the app's data);
+- a first mesh and a weight sum above 0: the point = the sum / weight (moved into the wheel plane along the hub axis
+  rbp+0x5e0 when o+0x7aa, the promotion flag, is set), o+0x20f0 / weight, the normal normalised
+  (`1/sqrt((y·y + x·x) + z·z)`), the mix ended with 1/weight.
+
+The mix (+0x6f06d0's 200-byte object) is a copy of the acs surface: the name (`wcscpy_s`, 62 wide chars), +124, +128,
++136, +148, +156, +160, +164, +172, +176, +184, +192 copied; +144, +152, +168, +180, +188 × weight, then summed and
+scaled back; +172 and +192 take the larger (`maxss`: the new one only when greater). CSP's debug line drawer
+(rbp+0x108, +0xf4ccb0) draws only and is not ported; the profiler sections neither. Unit tests `csp::tyre_proc::tests`.
+
+**Not ported yet, taken as their answers:** +0x8cae10 (→ +0x8ca8f0, 0x500 bytes of SSE: a 15-entry per-ray vector
+relaxed toward a value through `rcpps`, the approximate reciprocal, whose bits are the CPU's; it also writes the ray
+entry's +4) and +0x925570 (0xa1a bytes, the extra contact source). The oracle keeps their answers at their return
+sites; their own ports are G1's next pieces.
+
+**Proof (break kind `E`, `tools/csp_oracle/src/rayproc.rs`):** at +0x6a27f7 the inputs (the rays and hits, the grid
+n / m / table, the Tyre's and the extension's fields, the locals, the mix slot, o+0x20f0); at +0x6a2b23 / +0x6a3169
++0x8cae10's answers, at +0x6a2c40 +0x925570's; at +0x6a3972 / +0x6a3974 the port runs (getDY / getDX and the meshes'
+surface getters are CSP's own, which only read) and the contact, the first mesh and its surface, the point, normal,
+count and sums, the profile, the mix slot's 200 bytes and whether the local holds it, o+0x20f0, the patch value in
+both places, the layered copy and o+0x2160 are compared bit for bit. Runner `bash re/scratch/taskC5l/r20/all.sh`
+(q.sh with `BRK=6a27f7E,6a2b23E,6a3169E,6a2c40E,6a3972E,6a3974E`). 4000-step laps, 16000 calls each, **0 differ**:
+
+| run | contact / none | slot made | weighting | +0x8cae10 | held raised | extra taken (first mesh) | lanes | fallback | layered | promoted | single ray |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| BDC S14 | 15878 / 122 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 15878 | 0 |
+| VRC alpha 2026 | 15859 / 141 | 4 | 16000 | 16000 | 0 | 0 | 0 | 0 | 16000 | 0 | 0 |
+| tc_thermal | 14944 / 1056 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 16000 | 14944 | 0 |
+| BDC S14 forced | 2190 / 13810 | 4 | 2000 | 0 | 427 | 834 (409) | 2000 | 1769 | 0 | 1959 | 2000 |
+| VRC alpha 2026 forced | 1276 / 14724 | 4 | 14000 | 14000 | 208 | 422 (220) | 2000 | 1841 | 16000 | 159 | 2000 |
+| tc_thermal forced | 6296 / 9704 | 4 | 2000 | 0 | 1016 | 1925 (935) | 2000 | 1168 | 16000 | 5464 | 2000 |
+
+Every lap also has rays that miss (normal −dir), unloaded rays, clamped lateral values, reused slots and the mix's
+add. `CSP_ORACLE_RAYS=1` forces, by step % 8: ENABLE_RAY_FORCE_WEIGHTING flipped (1), a held list on every third ray
+with scale 1.5 (2), the extra source on with its answer replaced by a weight of 0.3 on the first hit mesh (3; 4 also
+drops ray 0's mesh), a single ray n = m = 0 (5), every distance past its ray, on every other such step no mesh either
+(6), a profile of 9, the promotion flipped and +0x8cae10 off (7). **Reached only when forced:** the weighting on BDC
+S14 and tc_thermal, the held list, the extra source, the 8-lane sums, the fallback and the single ray; +0x8cae10 only
+on VRC alpha 2026 (it was not forced on where CSP has no data for it).
+
+**`ENABLE_MESH_COLLIDER_SOONER`, found in process.** The read at +0x14048ad builds its key from the plain string at
++0x236b8a0 and its section from +0x22d2018 (`PHYSICS_EXPERIMENTS`) and calls +0x2c2ea0 with default 1 (r9b); the byte
+is +0x280320a. Read at G1's first call with the key set to 0 (20-step runs): nothing set → sooner 1, smooth 1, body hint
+1; `[PHYSICS_EXPERIMENTS]` → **0**, 1, 1; `[PHYSICS_EXPERIMENTS_DONE]` → 1, 0, 0 (that is `SMOOTH_COLLISIONS`'s section,
+and the core's copy +0x27f91a5 follows it). So the key is `[PHYSICS_EXPERIMENTS] ENABLE_MESH_COLLIDER_SOONER`,
+default true. Not ported yet (it belongs to the hook's wiring).
+
