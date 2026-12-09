@@ -11,7 +11,7 @@ repo_w=$(cd "$repo" && { pwd -W 2>/dev/null || pwd; })
 # an area run alone waits for the proof run of any checkout (inside run_all.sh: nothing to do);
 # before the rm below, so that a waiting run deletes nothing of the running one
 . "$repo/tools/proofs/lock.sh"
-proof_lock "$repo"
+proof_lock "$repo" "$area alone"
 ac=${AC_ROOT:-"C:/Program Files (x86)/Steam/steamapps/common/assettocorsa"}
 # RUSTYAC_PREBUILT=1: the programs of tools/proofs/prebuild.sh, no cargo, dotnet or git
 . "$repo/tools/proofs/prebuilt/env.sh"
