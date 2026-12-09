@@ -274,6 +274,10 @@ pub fn files_of_picture(root: &Path, car: &str, track: &str, layout: &str) -> Ve
     }
     let track_folder = track_folder(root, track);
     files_below(&track_folder.join("data"), &[], 0, &mut out);
+    // the pictures that replace the models' own (TrackAvatar::init3D, system/cfg/track_skins.ini)
+    for folder in rustyac_physics::track::loader::track_skin_folders(root, track).unwrap_or_default() {
+        files_below(Path::new(&folder), &[], 0, &mut out);
+    }
     if !layout.is_empty() {
         files_below(&track_folder.join(layout).join("data"), &[], 0, &mut out);
     }

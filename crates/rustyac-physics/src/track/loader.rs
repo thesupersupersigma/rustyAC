@@ -150,6 +150,20 @@ pub fn top_node_matrix(node: &Mat44f, position: [f32; 3], rotation: [f32; 3]) ->
     local
 }
 
+/// `TrackAvatar::init3D` @ 0x1401c8740, before the track's models: every `[FOLDER_n] NAME` of
+/// `system/cfg/track_skins.ini`, from `FOLDER_0` to the first missing, adds the folder
+/// `content/tracks/<track>/skins/<NAME>` to the importer, so its pictures replace the models' own.
+pub fn track_skin_folders(game: &Path, track: &str) -> Result<Vec<String>, String> {
+    let ini = crate::data::ini::IniReader::load(&game.join("system/cfg/track_skins.ini"))?;
+    let root = game.to_string_lossy().replace('\\', "/");
+    let mut folders = Vec::new();
+    while ini.has_section(&format!("FOLDER_{}", folders.len())) {
+        let name = ini.get_string(&format!("FOLDER_{}", folders.len()), "NAME");
+        folders.push(format!("{root}/content/tracks/{track}/skins/{name}"));
+    }
+    Ok(folders)
+}
+
 /// The models of a track that exist, in the order the game loads them (the rules of
 /// [`load_track`]), with where `models.ini` puts each.
 pub fn track_models(folder: &Path, config: &str) -> Result<Vec<rustyac_content::ModelEntry>, String> {
@@ -359,5 +373,20 @@ impl TrackLoadReport {
             self.seconds_models,
             self.seconds_trees
         )
+    }
+}
+
+#[cfg(test)]
+mod skin_folder_tests {
+    /// `[FOLDER_0]`, `[FOLDER_1]`, then a gap: the folders stop at the first missing section.
+    #[test]
+    fn folders_up_to_the_first_missing_section() {
+        let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test_scratch/track_skins");
+        std::fs::create_dir_all(game.join("system/cfg")).unwrap();
+        std::fs::write(game.join("system/cfg/track_skins.ini"), "[FOLDER_0]\nNAME=default\n[FOLDER_1]\nNAME=night\n[FOLDER_3]\nNAME=late\n").unwrap();
+        let root = game.to_string_lossy().replace('\\', "/");
+        assert_eq!(super::track_skin_folders(&game, "monza").unwrap(), [format!("{root}/content/tracks/monza/skins/default"), format!("{root}/content/tracks/monza/skins/night")]);
+        std::fs::remove_file(game.join("system/cfg/track_skins.ini")).unwrap();
+        assert!(super::track_skin_folders(&game, "monza").unwrap().is_empty());
     }
 }

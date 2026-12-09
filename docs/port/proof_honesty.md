@@ -191,7 +191,9 @@ open total at the top of section 1.
   magione, mugello, ks_vallelunga, ks_nordschleife, ks_nurburgring, ks_black_cat_county,
   acu_mexico_2021). The port never read it: with the game's loop, monza's `r20_02` turned DIFFERENT
   (one texture: the game's 512x512 override, the port's 256x256 from the kn5). Fixed in
-  `rustyac_render::model::track_skin_folders`, used by the game's renderer and the oracle's port side.
+  `rustyac_physics::track::loader::track_skin_folders` (with a unit test), used by the game's renderer,
+  the oracle's port side and the browser pack's file list (`rustyac-web` `files_of_picture`, so the page
+  gets the same pictures).
 - **The compare looks at the placing too:** the track nodes line now also holds each model's top
   matrix (as bits), so every track case checks where `init3D` put each model, in view or not.
 - **Cases:** the ten tracks' rows (above) and `rb3_01` IDENTICAL; new `ra2_02`

@@ -1007,7 +1007,7 @@ FILTER=default
         let model = self.scene.node(&format!("TRACK {name}"));
         let mut io = Kn5Io::new();
         if let Some(game) = rustyac_physics::track::loader::game_root(folder) {
-            io.skin_override_path = rustyac_render::model::track_skin_folders(&game, &name)?;
+            io.skin_override_path = rustyac_physics::track::loader::track_skin_folders(&game, &name)?;
         }
         for entry in &models {
             let filename = path_text(&entry.file);

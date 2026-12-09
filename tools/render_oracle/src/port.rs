@@ -176,7 +176,7 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
         let model = scene.node(&format!("TRACK {}", track.name));
         track_model = Some(model);
         let mut io = Kn5Io::new();
-        io.skin_override_path = rustyac_render::model::track_skin_folders(&args.game, &track.name)?;
+        io.skin_override_path = rustyac_physics::track::loader::track_skin_folders(&args.game, &track.name)?;
         for entry in &track.models {
             io.skin_override_path.push(format!("{}/texture", rustyac_render::model::get_path(&entry.filename)));
             let top = io.load(&mut graphics, &mut scene, &entry.filename, std::path::Path::new(&entry.filename))?;

@@ -23,19 +23,6 @@ pub struct Kn5Io {
     pub skin_override_path: Vec<String>,
 }
 
-/// `TrackAvatar::init3D` 0x1401c8740, before the track's models: every `[FOLDER_n] NAME` of
-/// `system/cfg/track_skins.ini`, from `FOLDER_0` to the first missing, adds the folder
-/// `content/tracks/<track>/skins/<NAME>` to the importer (so its pictures come first).
-pub fn track_skin_folders(game: &Path, track: &str) -> Result<Vec<String>, String> {
-    let ini = rustyac_physics::data::ini::IniReader::load(&game.join("system/cfg/track_skins.ini"))?;
-    let mut folders = Vec::new();
-    while ini.has_section(&format!("FOLDER_{}", folders.len())) {
-        let name = ini.get_string(&format!("FOLDER_{}", folders.len()), "NAME");
-        folders.push(format!("{}/content/tracks/{track}/skins/{name}", path_text(game)));
-    }
-    Ok(folders)
-}
-
 /// A path as text with forward slashes.
 pub fn path_text(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
