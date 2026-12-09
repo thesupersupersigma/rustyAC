@@ -15,6 +15,7 @@ prompts/*                     none
 packaging/*                   none
 things/*                      none
 LICENSE*                      none
+THIRD_PARTY_NOTICES.txt       none
 .gitignore                    none
 *.md                          none
 
@@ -53,16 +54,26 @@ tools/proofs/areas*           none
 tools/proofs/lock_crates.py   none
 tools/proofs/same_rec.py      fresh
 tools/proofs/csp*             csp
+tools/proofs/black_check.py   render
+# expected_skips.txt and retired.txt: the areas their changed lines name (areas.sh)
 re/gold/fresh/*               fresh
 re/gold/net/*                 net
 re/gold/launcher/*            launcher
 
 # the port
+# CSP's own code runs only with --csp (csp::enabled() / core() guard every call from the shared code);
+# csp.rs itself is shared (CspFeatures::for_car reads every car), so it stays on the crate's rule
+crates/rustyac-physics/src/csp/*            csp
+crates/rustyac-physics/src/bin/inipp_flat.rs csp
+crates/rustyac-physics/src/bin/acd_check.rs  csp
+crates/rustyac-ode/src/csp_*                csp
 crates/rustyac-physics/*      physics fresh csp sound replays net browser ai_page dumps
 crates/rustyac-ode/*          physics fresh csp sound replays net browser ai_page dumps
-crates/rustyac-render/*       render gui shaders python
-crates/rustyac-dxbc/*         render gui shaders python
-crates/rustyac-gui/*          gui python
+# rustyac-render, -dxbc and -gui are drawn by fresh's render_oracle cases (drift HUD, boundaries) and by
+# the page's Full mode (browser); render_oracle and rustyac-render build rustyac-gui
+crates/rustyac-render/*       render gui shaders python fresh browser
+crates/rustyac-dxbc/*         render gui shaders python fresh browser
+crates/rustyac-gui/*          gui python render fresh browser
 crates/rustyac-python/*       python
 crates/rustyac-audio/*        sound
 crates/rustyac-launcher/*     launcher browser

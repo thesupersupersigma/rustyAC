@@ -79,8 +79,11 @@ this order (confirmed from call order):
    `CameraFacing::CameraFacing` 0x14005e640 (`data/camera_facing.ini`, crowd billboards).
 9. `data/data.ini` `[POSITION] LATITUDE, LONGITUDE, GMT, NORD_OFFSET` (sun position), `data/sections.ini`
    `[SECTION_n] IN, OUT, TEXT` (corner names for `TrackDescription::render` 0x1403273c0).
-10. Every node whose name contains `AC_POBJECT` -> `TrackObject::TrackObject` 0x1401cf1a0 (builds a
-    `PhysicsObjectDesc` from the mesh vertices, `mass = 1.0`, -> `PhysicsObject::PhysicsObject` 0x1402ac8a0).
+10. Every node whose name starts with `AC_POBJECT` (`Node::findChildrenByPrefix` 0x14020e050 from the track
+    node: meshes and nodes under another such node too) -> `TrackObject::TrackObject` 0x1401cf1a0 (when its
+    first child is a mesh: a `PhysicsObjectDesc` from that mesh's vertices, `mass = 1.0`, ->
+    `PhysicsObject::PhysicsObject` 0x1402ac8a0), then `Node::setActive(true)` 0x1400a44f0 on it (that node
+    only, after `processPhysicsNode` switched every `AC_` node off).
 11. Handler on `Sim::evOnNewSession` (resets dynamic objects), prints `TRACK LENGTH` from the AI spline.
 
 Later in `Sim::Sim`: `TrackAvatar::initPitCrew` 0x1401ca630 (after cars exist), `StartingLights::StartingLights`

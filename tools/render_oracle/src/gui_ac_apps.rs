@@ -162,6 +162,7 @@ fn vr_log(line: String) {
     let root = crate::root::documents().parent().map(|p| p.to_path_buf()).unwrap_or_default();
     crate::gui_port_apps::append_effects(&root.join("effects_game.txt"), vec![line], "", &mut String::new());
 }
+#[cfg(not(feature = "wgpu"))]
 unsafe extern "C" fn rift_set_driver(_this: *mut u8, id: i32) {
     // (in the stand-in runtime's log, in its place among the runtime's calls)
     crate::oculus_fake::log(format!("setDriver {id}"));
@@ -1373,6 +1374,9 @@ pub unsafe fn call(game: &Game, gui: *mut u8, screen: *mut u8, what: &str, numbe
             let save: extern "C" fn(*mut u8) -> bool = std::mem::transmute(a.va(0x1_4030_6df0));
             save(app("driverperf")?);
         }
+        #[cfg(feature = "wgpu")]
+        "app.riftaudio" => return Err("app.riftaudio: Direct3D 11 builds only (the Oculus stand-in)".into()),
+        #[cfg(not(feature = "wgpu"))]
         "app.riftaudio" => {
             // Task 47c: OculusManager(Sim*, StereoCameraForward*) 0x1400a01c0 for its oculus.ini
             // AUTOSELECT_RIFT_AUDIO_DEVICE: the shim's two audio pointers the stand-ins (none for

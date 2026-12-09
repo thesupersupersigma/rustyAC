@@ -6,6 +6,8 @@
 //! `OPENVR_STANDIN_FRAMES` (8) frames' eyes to `eye_<frame>_<eye>.png`.
 
 #![allow(clippy::missing_safety_doc)]
+// the stand-in serves the Direct3D 11 VR rows only: empty in a wgpu build
+#![cfg(not(feature = "wgpu"))]
 
 use std::ffi::c_char;
 use std::io::Write;

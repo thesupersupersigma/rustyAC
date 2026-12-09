@@ -2,15 +2,28 @@
 
 Every proof the reports claim reruns from here, one area at a time or all at once:
 
-    bash tools/proofs/run_all.sh --quick            # every area on a small sample (tools/proofs/quick/), ≈ 30 min
+    bash tools/proofs/run_all.sh --quick            # every area on a small sample (tools/proofs/quick/), 47 min to 1h23m
+    bash tools/proofs/run_all.sh --quick --changed  # that sample of only the areas the files changed since the last passed run ask for
+    bash tools/proofs/run_all.sh --quick --changed v1.1.8  # the same since a tag or commit
     bash tools/proofs/run_all.sh --changed v0.38.4  # the areas the files changed since a tag ask for, every case
-    bash tools/proofs/run_all.sh [--full]           # every area, every case, against the game's kept results (milestones), ≈ 4.5 h
+    bash tools/proofs/run_all.sh [--full]           # every area, every case, against the game's kept results (milestones), 7 h or more
     bash tools/proofs/run_all.sh --rerecord         # the same, and the game's results made again and held against the kept ones
     bash tools/proofs/run_all.sh gui net            # only these areas (with any of the above)
     bash tools/proofs/run_all.sh --quick --farm     # the @farm areas shared with the proof farm's VM, the rest here
     bash tools/proofs/render.sh                     # one area by itself (prints PROOF <area> cases= identical= different= errors= skipped= expected=)
 
-Each task runs `--quick` and `--changed <the previous tag>`; `--full` is for milestones.
+Each task runs `--quick --changed`; `--full` is for milestones.
+A quick run's areas this week (Tasks B1 to C5l Resume 20, 2026-12-06 to 08), each in its lane: csp 18-33 min,
+browser 14-44, ai_page 26-31, fresh 18-35, gui 15-22, net 7-13, render 6-13, shaders 1-11, dumps 2-16,
+replays 4-8, physics 1-6, launcher 1-7, sound 0-6, python under 1; the slowest lane sets the wall clock.
+
+`--quick --changed [<ref>]` takes the files changed since `<ref>` (committed, uncommitted and new
+files not ignored), the areas `areas.map` gives them, and runs those areas' quick samples. Without
+`<ref>` it starts from `target/proofs/quick_passed`: the commit a passed (exit 0) `--quick` or
+`--full` run of this checkout started from, with the files that were uncommitted then (asked for
+again). Only a run of every area, or a `--quick --changed` without `<ref>`, writes it; one that
+names areas or a `<ref>` does not. No such file, or a commit not in HEAD's history: it says so and
+runs every area. The table's "left out" row names the areas the change did not ask for.
 A crash, out of memory or error exit is ERROR, not DIFFERENT: run_all.sh runs each ERROR case again
 alone at the end, and with less than 12 GB free it runs half the lanes (lib.sh's `room` holds a heavy
 case until 6 GB are free). A case the game cannot run on purpose is listed in `expected_skips.txt`
@@ -18,14 +31,16 @@ with its reason and counted as an expected skip, not red; any other skip is red.
 
 One proof run at a time on this PC, whatever the checkout (`lock.sh`): `run_all.sh` in any mode, and
 an area run by itself, first take the lock folder `%USERPROFILE%\.rustyac\proof.lock` (the repo's
-path, the PID, the start time). A second run prints `waiting for the proof run in <path> (started
-<time>)` and looks again every 30 s; a lock whose run is gone is taken over, and the log says so.
+path, the PID, the start time, its mode and areas). A second run prints `<hh:mm> waiting <n> min for
+the proof run in <path> (<mode: areas>, started <time>)` once a minute and looks again every 30 s;
+a lock whose run is gone is taken over, and the log says so.
 `tools/proof_tui` shows who has the lock in its last line.
 `--dry-run` only says which areas would run (and, with `--changed`, why: each changed file and
 the rule of `areas.map` it matched; a file no rule matches runs every area; a `Cargo.toml` or
 `Cargo.lock` whose only change is rustyAC's own version asks for nothing; any other `Cargo.lock`
 change asks for the areas of the crates it reaches, `lock_crates.py`, or every area when it
-can't tell). `bash tools/proofs/areas_test.sh` checks the rules on made-up lists of files.
+can't tell; a `.rs` file whose only change is `mod x;` lines asks for nothing, the module's own file
+does; `expected_skips.txt` and `retired.txt` ask for the areas their changed lines name). `bash tools/proofs/areas_test.sh` checks the rules on made-up lists of files.
 
 No proof reads or writes a player's folders (Task 46c): every rustyac.exe run goes through lib.sh's
 `rustyac <exe> <args>` (fresh `--cfg-dir` and `--documents` under `$out/own/`), files a player keeps
