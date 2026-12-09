@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Every proof of the project (see tools/proofs/README.md):
-#   bash tools/proofs/run_all.sh [--full]          every area, every case (≈ the milestone run), the port
+#   bash tools/proofs/run_all.sh [--full]          every area, every case (the milestone run, 7 h or more), the port
 #                                                  against the game's kept results (--rerecord: the game again too)
-#   bash tools/proofs/run_all.sh --quick           every area on the small samples of tools/proofs/quick/ (55 to 83 min)
+#   bash tools/proofs/run_all.sh --quick           every area on the small samples of tools/proofs/quick/ (47 min to 1h23m)
 #   bash tools/proofs/run_all.sh --changed <tag>   the areas the files changed since <tag> ask for
 #                                                  (tools/proofs/areas.map), every case of each
 #   bash tools/proofs/run_all.sh --quick --changed [<ref>]
