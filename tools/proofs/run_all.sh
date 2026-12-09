@@ -10,8 +10,8 @@
 #   bash tools/proofs/run_all.sh --quick --changed [<ref>]
 #                                                  the quick samples of only those areas; the files changed since
 #                                                  <ref>, the uncommitted and new ones included; with no <ref>,
-#                                                  since the last passed quick or full run of this checkout
-#                                                  (target/proofs/quick_passed), every area when there is none
+#                                                  per area, the commits no passed run of either checkout covers
+#                                                  (<git store>/rustyac-proofs/passed), every area with no record
 #   ... [--rerecord] [--dry-run] [area ...]        record the game's recordings again / only say which
 #                                                  areas would run / only these areas
 #   ... --farm                                     the areas of areas.map's @farm line in shards on one queue that
