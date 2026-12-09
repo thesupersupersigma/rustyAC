@@ -80,6 +80,77 @@ pub struct Extra {
     pub v: [f32; 3],
 }
 
+/// One ray's entry for +0x8cae10 (the vector at o+0x2080 + 24·wheel, 32 bytes each): +4 the last
+/// answer, +8 the relaxed values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxEntry {
+    pub last: f32,
+    pub v: Vec<f32>,
+}
+
+/// +0x8cae10's inputs besides the ray: the entries by ray, the rates (the vector at +0x5d8 of the
+/// object at o+0x20), their scale (that object's +0x5f0) and the step's second argument (rsp+0x60).
+pub struct Relax<'a> {
+    pub entries: &'a mut [RelaxEntry],
+    pub rates: &'a [f32],
+    pub scale: f32,
+    pub dt: f32,
+}
+
+impl Relax<'_> {
+    fn run(&mut self, k: usize, pen: f32, hit: bool) -> f32 {
+        relax(pen, hit, &mut self.entries[k], self.rates, self.scale, self.dt)
+    }
+}
+
+/// +0x8cae10 → +0x8ca8f0 on ray `k`'s entry. Under 15 values the vector is assigned 15 zeros. A hit
+/// relaxes each value toward the penetration, `(dt·rate·pen + v) / (dt·rate + 1)`, and sums
+/// `pen − v`; a miss relaxes it toward 0, `v / (dt·rate + 1)`. Groups of 8 go through `rcpps` and
+/// one Newton step (`(2q − q·q·c)·x`, its bits the processor's), the rest a true division, as CSP's
+/// loops do. Answer `sum·scale / n`, also kept in the entry. CSP's other loop, taken when the two
+/// vectors overlap in memory, cannot run: they are two live vectors.
+pub fn relax(pen: f32, hit: bool, e: &mut RelaxEntry, rates: &[f32], scale: f32, dt: f32) -> f32 {
+    use rustyac_ode::matrix::rcpps;
+    if (e.v.len() as i32) < 15 {
+        e.v = vec![0.0; 15];
+    }
+    let (n, v) = (e.v.len(), &mut e.v);
+    let lanes = n & !7;
+    let mut s = 0.0f32;
+    // the lanes' sums: groups 0..4 and 4..8 of every 8 apart
+    let (mut a, mut b) = ([0f32; 4], [0f32; 4]);
+    for g in (0..lanes).step_by(4) {
+        let x: [f32; 4] = std::array::from_fn(|j| rates[g + j] * dt);
+        let c: [f32; 4] = std::array::from_fn(|j| x[j] + 1.0);
+        let q = rcpps(&c);
+        let acc = if g % 8 == 0 { &mut a } else { &mut b };
+        for j in 0..4 {
+            let r = (q[j] + q[j]) - (q[j] * q[j]) * c[j];
+            if hit {
+                v[g + j] = r * (x[j] * pen + v[g + j]);
+                acc[j] += pen - v[g + j];
+            } else {
+                v[g + j] *= r;
+            }
+        }
+    }
+    if hit && lanes > 0 {
+        let l: [f32; 4] = std::array::from_fn(|j| b[j] + a[j]);
+        s = (l[2] + l[0]) + (l[3] + l[1]);
+    }
+    for j in lanes..n {
+        let k = dt * rates[j];
+        if hit {
+            v[j] = (k * pen + v[j]) / (k + 1.0);
+            s += pen - v[j];
+        } else {
+            v[j] /= k + 1.0;
+        }
+    }
+    e.last = (s * scale) / n as i32 as f32;
+    e.last
+}
+
 /// The piece's inputs (the step's locals and what it reads of the Tyre and the extension).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcIn<'a> {
@@ -171,7 +242,7 @@ fn sum(p: &[f32]) -> f32 {
     p[k..].iter().fold(s, |s, v| s + v)
 }
 
-/// The piece. `dd(load)`: getDY / getDX (+0x6aabf0 / +0x6aad30). `slip(ray)`: +0x8cae10's answer.
+/// The piece. `dd(load)`: getDY / getDX (+0x6aabf0 / +0x6aad30). `relax`: +0x8cae10's state ([`relax`]).
 /// `extra()`: +0x925570's. `surface(mesh)`: the 200 bytes of the mesh's surface (its slot +16).
 /// `slot`: the extension's mix slot for the wheel; `profile`: its profile vector; `slip_sum`:
 /// o+0x20f0 + 4·wheel.
@@ -183,7 +254,7 @@ pub fn process(
     profile: &mut Vec<f32>,
     slip_sum: &mut f32,
     dd: &dyn Fn(f32) -> (f32, f32),
-    slip: &mut dyn FnMut(usize) -> f32,
+    relax: &mut Relax,
     extra: &mut dyn FnMut() -> Extra,
     surface: &dyn Fn(u32) -> Mix,
 ) -> ProcOut {
@@ -227,7 +298,7 @@ pub fn process(
         }
     }
     if i.slip {
-        *slip_sum += slip(0) * w_sum;
+        *slip_sum += relax.run(0, pen_of(r, h), h.mesh.is_some()) * w_sum;
     }
     if i.extra {
         let e = extra();
@@ -273,7 +344,7 @@ pub fn process(
                         l.count += 1;
                     }
                     if i.slip {
-                        *slip_sum += slip(k) * w;
+                        *slip_sum += relax.run(k, pen_of(r, h), h.mesh.is_some()) * w;
                     }
                     if w > 0.0 {
                         add3(&mut l.normal_sum, normal_of(r, h), w);
@@ -356,6 +427,19 @@ mod tests {
     }
 
     #[test]
+    fn relax_branches() {
+        // rate 0: nothing moves on a hit (the sum is 15·pen); c = 1 on a miss, whose rcpps is not exactly 1
+        let rates = [0.0f32; 20];
+        let mut e = RelaxEntry { last: 9.0, v: vec![] };
+        assert_eq!(relax(0.5, true, &mut e, &rates, 2.0, 1.0), (0.5 * 15.0 * 2.0) / 15.0);
+        assert_eq!(e.v, vec![0.0; 15]);
+        let mut e = RelaxEntry { last: 0.0, v: vec![4.0; 17] };
+        relax(0.0, false, &mut e, &rates, 1.0, 1.0);
+        let q = rustyac_ode::matrix::rcpps(&[1.0; 4])[0];
+        assert_eq!((e.v[0], e.v[16], e.last), ((q + q - q * q) * 4.0, 4.0, 0.0));
+    }
+
+    #[test]
     fn sums() {
         let p: Vec<f32> = (1..=11).map(|v| v as f32).collect();
         assert_eq!((sum(&p), sum(&p[..3])), (66.0, 6.0));
@@ -393,7 +477,8 @@ mod tests {
         };
         let mut l = ProcLocals { count: 0, normal_sum: [0.0; 3], point_sum: [0.0; 3] };
         let (mut slot, mut profile, mut slip) = (None, Vec::new(), 0.0);
-        let o = process(&i, &mut l, &mut slot, &mut profile, &mut slip, &|_| (1.0, 1.0), &mut |_| 0.0, &mut || unreachable!(), &|_| [0; 200]);
+        let mut relax = Relax { entries: &mut [], rates: &[], scale: 0.0, dt: 0.0 };
+        let o = process(&i, &mut l, &mut slot, &mut profile, &mut slip, &|_| (1.0, 1.0), &mut relax, &mut || unreachable!(), &|_| [0; 200]);
         // weights 0.1 and 0.2 (the third ray misses past its length): the mean point 1/3·(−0.03) + 2/3·(−0.04)
         assert!(o.found && o.mixing && o.mesh == Some(0));
         assert_eq!(l.count, 2);

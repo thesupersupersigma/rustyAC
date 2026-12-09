@@ -2,16 +2,16 @@
 
 //! Task C5l Resume 20: break kind `E` on the record tyre step's ray processing (G1, +0x6a27f7 to the
 //! exits +0x6a3972 / +0x6a3974, `csp::tyre_proc`). At +0x6a27f7 the oracle reads the rays, the hits,
-//! the grid, the Tyre's and the extension's fields and the step's locals; at +0x6a2b23 / +0x6a3169 it
-//! keeps +0x8cae10's answers and at +0x6a2c40 +0x925570's; at an exit the port runs on those inputs
-//! and answers (getDY / getDX and the meshes' surfaces are CSP's own functions, which only read) and
-//! every write is compared bit for bit: the contact, the locals, the profile, the mix slot, o+0x20f0,
-//! the patch value, the layered copy and o+0x2160. CSP_ORACLE_RAYS=1 forces, step by step in turn,
+//! the grid, the Tyre's and the extension's fields, the step's locals and +0x8cae10's entries and rates
+//! (Resume 21: ported, `tyre_proc::relax`); at +0x6a2c40 it keeps +0x925570's answer; at an exit the
+//! port runs on those inputs and answers (getDY / getDX and the meshes' surfaces are CSP's own
+//! functions, which only read) and every write is compared bit for bit: the contact, the locals, the
+//! profile, the mix slot, o+0x20f0, +0x8cae10's entries, the patch value, the layered copy and o+0x2160. CSP_ORACLE_RAYS=1 forces, step by step in turn,
 //! what a lap does not reach (see `force`).
 
 use crate::read;
 use rustyac_physics::csp::tyre_cast::{Hit, Ray};
-use rustyac_physics::csp::tyre_proc::{process, Extra, Mix, ProcIn, ProcLocals};
+use rustyac_physics::csp::tyre_proc::{process, Extra, Mix, ProcIn, ProcLocals, Relax, RelaxEntry};
 use std::sync::Mutex;
 
 struct Open {
@@ -29,28 +29,35 @@ struct Open {
     slot: Option<Mix>,
     slip_at: usize,
     slip_sum: f32,
-    slips: Vec<f32>,
+    entries_at: usize,
+    entries: Vec<RelaxEntry>,
+    rates: Vec<f32>,
+    scale: f32,
+    dt: f32,
     extra: Option<Extra>,
     extra_v_at: usize,
     force: u32,
     saved: Vec<(usize, Vec<u8>)>,
 }
 static OPEN: Mutex<Vec<Open>> = Mutex::new(Vec::new());
+/// +0x8cae10's rates length, scale and the step's argument at the first call that runs it
+static RELAX: Mutex<Option<(usize, f32, f32)>> = Mutex::new(None);
 /// the collider hook's three switches as CSP holds them at the first call: ENABLE_MESH_COLLIDER_SOONER
 /// (+0x280320a), SMOOTH_COLLISIONS (+0x2803207) and its copy at the core's making (+0x27f91a5)
 static SWITCHES: Mutex<Option<[u8; 3]>> = Mutex::new(None);
 
-const BRANCHES: [&str; 22] = [
+const BRANCHES: [&str; 29] = [
     "contact", "no contact", "ray 0 mesh", "slot made", "weighting", "held raised", "+0x8cae10", "extra taken", "extra first mesh", "missed ray (normal −dir)",
     "unloaded ray", "x clamped", "slot reused", "lanes (8+)", "blend", "fallback", "layered", "promoted", "mix add", "single ray", "forced", "no mesh at all",
+    "relax hit", "relax miss", "relax assigned", "relax n > 15", "relax rest ≥ 4", "relax rest < 4", "relax kept 15",
 ];
 struct Tally {
     checks: usize,
     wrong: usize,
-    hits: [usize; 22],
+    hits: [usize; 29],
     lines: Vec<String>,
 }
-static TALLY: Mutex<Tally> = Mutex::new(Tally { checks: 0, wrong: 0, hits: [0; 22], lines: Vec::new() });
+static TALLY: Mutex<Tally> = Mutex::new(Tally { checks: 0, wrong: 0, hits: [0; 29], lines: Vec::new() });
 
 unsafe fn v3(at: usize) -> [f32; 3] {
     [read(at), read(at + 4), read(at + 8)]
@@ -99,7 +106,8 @@ unsafe fn wheel(t: usize) -> usize {
 /// ray, scale 1.5), 3 the extra source on (its answer replaced at +0x6a2c40 by a weight 0.3 on the
 /// first hit mesh), 4 the same with ray 0's mesh dropped, 5 a single ray (n = m = 0), 6 no ray loaded
 /// (every distance past its ray; on every other such step no mesh either), 7 a profile of 9, the
-/// promotion flipped and +0x8cae10 off.
+/// promotion flipped and +0x8cae10 off. +0x8cae10 is also switched on at 1, 3 and 6 (rates of
+/// CSP's own when it has enough, else 32 made-up ones), and at 3 ray 0's values are 17, 20 or 24.
 unsafe fn force(context: usize, dll: usize, step: usize, saved: &mut Vec<(usize, Vec<u8>)>) -> u32 {
     if std::env::var_os("CSP_ORACLE_RAYS").is_none() {
         return 0;
@@ -144,7 +152,35 @@ unsafe fn force(context: usize, dll: usize, step: usize, saved: &mut Vec<(usize,
         }
         _ => {}
     }
+    if matches!(k, 1 | 3 | 6) {
+        *((rbp - 0x6f) as *mut u8) = 1;
+        let y = read::<usize>(o + 0x20) + 0x5d8;
+        if (read::<usize>(y + 8) - read::<usize>(y)) / 4 < 24 {
+            let r: &'static mut [f32] = Vec::leak((0..32).map(|j| [0.0, 0.25, 1.5, 7.0][j % 4] + j as f32 * 0.03).collect());
+            let (b, e) = (r.as_ptr() as usize, r.as_ptr() as usize + 128);
+            put(saved, y, &[b.to_le_bytes(), e.to_le_bytes(), e.to_le_bytes()].concat());
+        }
+    }
+    if k == 3 {
+        let n = [17, 20, 24][step / 8 % 3];
+        let v: &'static mut [f32] = Vec::leak((0..n).map(|j| j as f32 * 0.01).collect());
+        let (b, e) = (v.as_ptr() as usize, v.as_ptr() as usize + 4 * n);
+        let at = read::<usize>(o + 0x2080 + 24 * wheel(t)) + 8;
+        put(saved, at, &[b.to_le_bytes(), e.to_le_bytes(), e.to_le_bytes()].concat());
+    }
     k
+}
+
+/// +0x8cae10's entries for the wheel (o+0x2080 + 24·wheel, 32 bytes each: +4 the last answer, +8 a vector)
+unsafe fn entries(at: usize) -> Vec<RelaxEntry> {
+    let (b, e) = (read::<usize>(at), read::<usize>(at + 8));
+    (0..(e - b) / 32)
+        .map(|j| {
+            let v = b + 32 * j + 8;
+            let (vb, ve) = (read::<usize>(v), read::<usize>(v + 8));
+            RelaxEntry { last: read(b + 32 * j + 4), v: (0..(ve - vb) / 4).map(|k| read(vb + 4 * k)).collect() }
+        })
+        .collect()
 }
 
 pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
@@ -204,6 +240,18 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
     };
     let locals = ProcLocals { count: read(rbp + 0xa8), normal_sum: v3(rbp + 0x270), point_sum: v3(rbp - 0x20) };
     let slip_at = o + 0x20f0 + 4 * w;
+    let entries_at = o + 0x2080 + 24 * w;
+    let y = read::<usize>(o + 0x20);
+    let need = entries(entries_at).iter().map(|e| e.v.len().max(15)).max().unwrap_or(15);
+    // CSP reads as many rates as a ray has values, past the vector's end if it is shorter: the port can't
+    let mut rates = Vec::new();
+    if input.slip {
+        let rates_len = (read::<usize>(y + 0x5e0) - read::<usize>(y + 0x5d8)) / 4;
+        assert!(rates_len >= need, "+0x8cae10: {rates_len} rates for {need} values");
+        assert!(entries(entries_at).len() >= count, "+0x8cae10: fewer entries than rays");
+        rates = (0..need).map(|k| read(read::<usize>(y + 0x5d8) + 4 * k)).collect();
+        RELAX.lock().unwrap().get_or_insert((rates_len, read(y + 0x5f0), read(read::<usize>(context + 0x98) + 0x60)));
+    }
     let open = Open {
         thread,
         tyre: t,
@@ -219,7 +267,11 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
         slot,
         slip_at,
         slip_sum: read(slip_at),
-        slips: Vec::new(),
+        entries: entries(entries_at),
+        entries_at,
+        rates,
+        scale: read(y + 0x5f0),
+        dt: read(read::<usize>(context + 0x98) + 0x60),
         extra: None,
         extra_v_at: o + 0x2160 + 12 * w,
         force: forced,
@@ -228,15 +280,11 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
     OPEN.lock().unwrap().push(open);
 }
 
-/// +0x6a2b23 / +0x6a3169: +0x8cae10's answer; +0x6a2c40: +0x925570's (replaced when forced).
-pub unsafe fn answer(context: usize, at: usize, thread: u32) {
+/// +0x6a2c40: +0x925570's answer (replaced when forced).
+pub unsafe fn answer(context: usize, thread: u32) {
     let mut v = OPEN.lock().unwrap();
     let Some(o) = v.iter_mut().rev().find(|o| o.thread == thread) else { return };
     let xmm0 = context + 0x1a0;
-    if at != 0x6a_2c40 {
-        o.slips.push(read(xmm0));
-        return;
-    }
     let rbp = o.rbp;
     if matches!(o.force, 3 | 4) {
         if let Some(j) = o.hits.iter().position(|h| h.mesh.is_some()) {
@@ -267,7 +315,8 @@ pub unsafe fn end(context: usize, dll: usize, at: usize, step: usize, thread: u3
     let mut slip_sum = o.slip_sum;
     let get_dy: extern "C" fn(usize, f32) -> f32 = std::mem::transmute(dll + 0x6a_abf0);
     let get_dx: extern "C" fn(usize, f32) -> f32 = std::mem::transmute(dll + 0x6a_ad30);
-    let mut slips = o.slips.iter();
+    let mut ents = o.entries.clone();
+    let mut relax = Relax { entries: &mut ents, rates: &o.rates, scale: o.scale, dt: o.dt };
     let mut extras = 0;
     let out = process(
         &i,
@@ -276,7 +325,7 @@ pub unsafe fn end(context: usize, dll: usize, at: usize, step: usize, thread: u3
         &mut profile,
         &mut slip_sum,
         &|load| (get_dy(t, load), get_dx(t, load)),
-        &mut |_| *slips.next().unwrap_or(&f32::NAN),
+        &mut relax,
         &mut || {
             extras += 1;
             o.extra.unwrap_or(Extra { weight: f32::NAN, mesh: None, point: [0.0; 3], normal: [0.0; 3], v: [0.0; 3] })
@@ -306,6 +355,7 @@ pub unsafe fn end(context: usize, dll: usize, at: usize, step: usize, thread: u3
         (out.mixing.then_some(slot_ptr), slot.map(|s| s.to_vec())),
         (slip_sum.to_bits(), out.patch.to_bits(), out.patch.to_bits()),
         out.t2160.map(bits),
+        ents.iter().map(|e| (e.last.to_bits(), e.v.iter().map(|v| v.to_bits()).collect::<Vec<_>>())).collect::<Vec<_>>(),
     );
     let got = (
         (found, (first != 0).then_some(first), surface_got),
@@ -315,6 +365,7 @@ pub unsafe fn end(context: usize, dll: usize, at: usize, step: usize, thread: u3
         ((read::<usize>(rbp + 0xb8) != 0).then(|| read::<usize>(rbp + 0xb8)), (slot_ptr != 0).then(|| bytes200(slot_ptr).to_vec())),
         (read::<u32>(o.slip_at), read::<u32>(obj + 0x590 + 4 * w), read::<u32>(debug() + 0x22b0 + 4 * w)),
         out.t2160.map(|_| bits(v3(o.extra_v_at))),
+        entries(o.entries_at).iter().map(|e| (e.last.to_bits(), e.v.iter().map(|v| v.to_bits()).collect::<Vec<_>>())).collect::<Vec<_>>(),
     );
     for (at, v) in o.saved.iter().rev() {
         std::ptr::copy_nonoverlapping(v.as_ptr(), *at as *mut u8, v.len());
@@ -345,13 +396,19 @@ pub unsafe fn end(context: usize, dll: usize, at: usize, step: usize, thread: u3
         i.n == 0 && i.m == 0,
         o.force != 0,
         out.mesh.is_none(),
+        i.slip && o.hits.iter().any(|h| h.mesh.is_some()),
+        i.slip && o.hits.iter().any(|h| h.mesh.is_none()),
+        i.slip && o.entries[..o.rays.len()].iter().any(|e| e.v.len() < 15),
+        i.slip && o.entries[..o.rays.len()].iter().any(|e| e.v.len() > 15),
+        i.slip && o.entries[..o.rays.len()].iter().any(|e| e.v.len().max(15) % 8 >= 4),
+        i.slip && o.entries[..o.rays.len()].iter().any(|e| (1..4).contains(&(e.v.len().max(15) % 8))),
+        i.slip && o.entries[..o.rays.len()].iter().any(|e| e.v.len() == 15),
     ];
     b.iter().enumerate().for_each(|(k, &h)| t.hits[k] += h as usize);
-    let used = slips.next().is_none() && i.slip == !o.slips.is_empty();
-    if want != got || extras > 1 || !layered_ok || !used {
+    if want != got || extras > 1 || !layered_ok {
         t.wrong += 1;
         if t.lines.len() < 12 {
-            t.lines.push(format!("  step {step} wheel {w} force {}: layered {layered_ok} slips {} extras {extras}\n    csp  {got:?}\n    port {want:?}", o.force, o.slips.len()));
+            t.lines.push(format!("  step {step} wheel {w} force {}: layered {layered_ok} extras {extras}\n    csp  {got:?}\n    port {want:?}", o.force));
         }
     }
 }
@@ -362,6 +419,7 @@ pub fn finish() -> String {
         return if crate::never_ran('E') { "ray processing (+0x6a27f7): FAILED, armed and never ran\n".to_string() } else { String::new() };
     }
     let mut s = format!("ray processing (+0x6a27f7): {} calls, {} differ from the port's csp::tyre_proc::process\n", t.checks, t.wrong);
+    s.push_str(&format!("  +0x8cae10 (rates, scale, step argument): {:?}\n", RELAX.lock().unwrap()));
     s.push_str(&format!("  switches (sooner +0x280320a, smooth +0x2803207, body hint +0x27f91a5): {:?}\n", SWITCHES.lock().unwrap()));
     let ran: Vec<String> = BRANCHES.iter().zip(t.hits).map(|(n, h)| format!("{n} {h}")).collect();
     s.push_str(&format!("  branches: {}\n", ran.join(", ")));

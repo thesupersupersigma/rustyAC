@@ -1185,7 +1185,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         match at - dll {
             0x6a_27f7 => rayproc::start(context, dll, step, GetCurrentThreadId()),
             0x6a_3972 | 0x6a_3974 => rayproc::end(context, dll, at - dll, step, GetCurrentThreadId()),
-            rva => rayproc::answer(context, rva, GetCurrentThreadId()),
+            _ => rayproc::answer(context, GetCurrentThreadId()),
         }
     } else if step != usize::MAX && dump == 'Q' {
         // Task C5l Resume 19: the record tyre step's Post RC block against csp::tyre_post

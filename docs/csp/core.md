@@ -86,6 +86,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
+| C5l Resume 21. +0x8cae10 ported | `csp::tyre_proc::relax` (+0x8cae10 → +0x8ca8f0: the per-ray 15-value relaxation, 8-lane `rcpps` + Newton, the rest divided) inside `process`; kind `E` compares every ray entry (+4 and the values) bit for bit: 6 laps × 16000 calls, 0 differ, n > 15 and rest < 4 only forced; AMD note in platform_differences.md |
 | C5l Resume 20. glue G1 (ray processing) | `csp::tyre_proc` (+0x6a27f7..+0x6a3993, exits +0x6a3972 / +0x6a3993 exact) kind `E` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; +0x8cae10 and +0x925570 taken as their answers (next); `ENABLE_MESH_COLLIDER_SOONER` = `[PHYSICS_EXPERIMENTS]`, default true, found in process |
 | C5l Resume 19. glue G4 (Post RC) | the csp area owed by Resume 18: 75 / 73 identical, 2 different (`refused`, K2's), 3 expected; the glue mapped into six pieces; `csp::tyre_post` (+0x6a3f27..+0x6a449b: the down cast, the height byte +0x6a4468, t+0x3f4 / t+0x3e8, the straight-down probe) kind `Q` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; the hint's 303 changed results split (0 / 3 / 300) |
 | C5l Resume 14. row 6/7 inputs, step-0 cause | `csp::tyre_d` (getDY/getDX +0x6aabf0/+0x6aad30, getCorrectedD +0x69ee20) and `csp::tyre_slip` (+0x8cae80) 0 differ in process with every reachable branch forced (kind `D`); BDC S14 step 0 = CSP's record tyre step (wheel 0 load halved), not the spawn; case `row tc_thermal lap` (test car reaching rows 7 and 8) pinned at step 0; wiring stopped (rule 32: the step's glue is not ported), 4-7 sessions |
@@ -104,7 +105,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Next: the record tyre step's glue, row 8, then the wiring. About 4-7 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-21 ported the glue's G4 (`csp::tyre_post`), G1 and +0x8cae10 (`csp::tyre_proc`). Next: +0x925570 (the extra contact source), G2, G3, row 8, then the wiring. About 4-7 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -2781,4 +2782,37 @@ is +0x280320a. Read at G1's first call with the key set to 0 (20-step runs): not
 1; `[PHYSICS_EXPERIMENTS]` → **0**, 1, 1; `[PHYSICS_EXPERIMENTS_DONE]` → 1, 0, 0 (that is `SMOOTH_COLLISIONS`'s section,
 and the core's copy +0x27f91a5 follows it). So the key is `[PHYSICS_EXPERIMENTS] ENABLE_MESH_COLLIDER_SOONER`,
 default true. Not ported yet (it belongs to the hook's wiring).
+
+### C5l Resume 21: +0x8cae10, the ray relaxation
+
+**Ported: `csp::tyre_proc::relax`** (+0x8cae10 → +0x8ca8f0), now called by `process` where Resume 20 took its answer.
++0x8cae10 takes the penetration `max(ray+0x18 − hit+0x14, 0)` (`maxss`) and whether the hit has a mesh, and hands
++0x8ca8f0 the ray's entry (the vector at o+0x2080 + 24·wheel, 32 bytes an entry, entry k for ray k), the rates (the
+vector at +0x5d8 of the object at o+0x20), their scale (that object's +0x5f0) and the step's second argument (dt,
+rsp+0x60). +0x8ca8f0: a vector under 15 values is assigned 15 zeros (`(i32)len < 15`); on a hit each value moves toward
+the penetration, `(dt·rate·pen + v)/(dt·rate + 1)`, and `pen − v` is summed; on a miss it moves toward 0, `v/(dt·rate +
+1)`. Groups of 8 go through `rcpps` and one Newton step `((q + q) − (q·q)·c)·x` with c = 1 + dt·rate (two 4-lane sums,
+folded `(l2 + l0) + (l3 + l1)`), the rest a true division, as CSP's loops do. The answer `sum·scale / (i32)len` goes to
+the entry's +4 and, × the weight, into o+0x20f0. CSP's third loop, taken when the two vectors overlap in memory, cannot
+run (two live vectors) and is not ported. `rcpps` is `rustyac_ode::matrix::rcpps`: the instruction on x86, Intel's
+table elsewhere; an AMD processor answers differently, and so does CSP on it ([platform_differences.md](../platform_differences.md)).
+Unit test `csp::tyre_proc::tests::relax_branches`.
+
+**Proof (kind `E`, breaks `6a27f7E,6a2c40E,6a3972E,6a3974E`; runner `bash re/scratch/taskC5l/r21/e.sh`).** At
++0x6a27f7 the oracle also reads the wheel's entries, the rates (as many as the longest entry has values; it stops if
+CSP would read past the vector), the scale and dt; at the exits every entry's +4 and values are compared bit for bit
+with the port's, with the rest of Resume 20's comparison. 4000-step laps, 16000 calls each, **0 differ**:
+
+| run | +0x8cae10 calls | hit | miss | assigned 15 | n > 15 | rest < 4 |
+|---|---|---|---|---|---|---|
+| BDC S14 | 0 | 0 | 0 | 0 | 0 | 0 |
+| VRC alpha 2026 | 16000 | 15859 | 16000 | 16000 | 0 | 0 |
+| tc_thermal | 0 | 0 | 0 | 0 | 0 | 0 |
+| BDC S14 forced | 6000 | 968 | 6000 | 6000 | 2000 | 668 |
+| VRC alpha 2026 forced | 14000 | 1283 | 14000 | 14000 | 2000 | 668 |
+| tc_thermal forced | 6000 | 2407 | 6000 | 6000 | 2000 | 668 |
+
+(The tallies count calls where some ray took the branch.) Natural laps use 15-value entries only (rest 7 after one
+group of 8). `CSP_ORACLE_RAYS=1` now also switches +0x8cae10 on at step % 8 = 1, 3 and 6 (CSP's own rates when it has enough,
+else 32 made-up ones) and at 3 gives ray 0 17, 20 or 24 values (n > 15, rest < 4).
 
