@@ -4,9 +4,14 @@
 # Every proof of the project (see tools/proofs/README.md):
 #   bash tools/proofs/run_all.sh [--full]          every area, every case (≈ the milestone run), the port
 #                                                  against the game's kept results (--rerecord: the game again too)
-#   bash tools/proofs/run_all.sh --quick           every area on the small samples of tools/proofs/quick/ (≈ 30 min)
+#   bash tools/proofs/run_all.sh --quick           every area on the small samples of tools/proofs/quick/ (55 to 83 min)
 #   bash tools/proofs/run_all.sh --changed <tag>   the areas the files changed since <tag> ask for
 #                                                  (tools/proofs/areas.map), every case of each
+#   bash tools/proofs/run_all.sh --quick --changed [<ref>]
+#                                                  the quick samples of only those areas; the files changed since
+#                                                  <ref>, the uncommitted and new ones included; with no <ref>,
+#                                                  since the last passed quick or full run of this checkout
+#                                                  (target/proofs/quick_passed), every area when there is none
 #   ... [--rerecord] [--dry-run] [area ...]        record the game's recordings again / only say which
 #                                                  areas would run / only these areas
 #   ... --farm                                     the areas of areas.map's @farm line in shards on one queue that
@@ -31,12 +36,13 @@ all="physics fresh csp sound render gui python replays net browser ai_page shade
 # number of such words in the lanes and the queue, PROOF_QUEUE below), merged into one row once every
 # lane is done
 lanes=${PROOF_LANES:-"render gui python yebis_sweep|fresh csp sound replays launcher|physics dumps shaders|net browser ai_page"}
-mode=full; tag=; want=; dry=; farm=; farm_fallback=
+mode=full; tag=; changed=; want=; dry=; farm=; farm_fallback=
 while [ $# -gt 0 ]; do
     case "$1" in
         --quick) mode=quick ;;
         --full) mode=full ;;
-        --changed) mode=changed; tag=$2; shift; [ -n "$tag" ] || { echo "--changed needs a tag" >&2; exit 2; } ;;
+        # the ref is optional: a word that is not an option or an area is it
+        --changed) changed=1; case $2 in ''|-*) ;; *) [ -f "$here/$2.sh" ] || { tag=$2; shift; } ;; esac ;;
         --rerecord) export PROOF_RERECORD=1 ;;
         --dry-run) dry=1 ;;
         --farm) farm=1 ;;
@@ -47,36 +53,61 @@ while [ $# -gt 0 ]; do
     shift
 done
 for a in $want; do [ -f "$here/$a.sh" ] || { echo "no area $a (areas: $all)" >&2; exit 2; }; done
+# --changed without --quick: every case of the areas picked (its own mode); with --quick, their quick samples
+[ -z "$changed" ] || [ "$mode" = quick ] || mode=changed
+[ "$mode" != changed ] || [ -n "$tag" ] || { echo "--changed needs a tag (without --quick)" >&2; exit 2; }
 areas=${want:-$all}
 out=${PROOF_OUT:-$repo/target/proofs}
 mkdir -p "$out/rows"
-case $mode in
-    quick) export PROOF_QUICK=1 ;;
-    full) ;;
-    changed)
-        git -C "$repo" rev-parse -q --verify "$tag^{commit}" > /dev/null || { echo "no tag $tag" >&2; exit 2; }
-        echo "files changed since $tag:"
-        # committed since <tag> and not committed yet
-        picked=$(git -C "$repo" diff --name-only "$tag" | PROOF_SINCE=$tag bash "$here/areas.sh" 2> "$out/changed.txt")
-        sed 's/^/  /' "$out/changed.txt"
-        areas=$(for a in $areas; do case " $picked " in *" $a "*) printf '%s ' "$a" ;; esac; done)
-        ;;
-esac
+[ "$mode" != quick ] || export PROOF_QUICK=1
+# quick_passed: the commit a passed quick or full run of this checkout started from, then the files
+# that were uncommitted or new then (asked for again next time: the run proved them as they were)
+mark=$out/quick_passed
+head0=$(git -C "$repo" rev-parse HEAD)
+dirty0=$(git -C "$repo" diff --name-only HEAD; git -C "$repo" ls-files --others --exclude-standard)
+since_mark=; left_out=
+if [ -n "$changed" ] && [ -z "$tag" ]; then
+    tag=$(head -n 1 "$mark" 2> /dev/null)
+    if [ -n "$tag" ] && git -C "$repo" merge-base --is-ancestor "$tag" HEAD 2> /dev/null; then
+        since_mark=1
+        echo "since the last passed run of this checkout: $(git -C "$repo" log -1 --format='%h %s (%cd)' --date=format:'%Y-%m-%d %H:%M' "$tag")"
+    else
+        echo "no passed quick run known on this branch (target/proofs/quick_passed${tag:+: $tag is not an ancestor of HEAD}): every area"
+        tag=
+    fi
+fi
+if [ -n "$tag" ]; then
+    git -C "$repo" rev-parse -q --verify "$tag^{commit}" > /dev/null || { echo "no tag $tag" >&2; exit 2; }
+    echo "files changed since $tag:"
+    # committed since <tag>, not committed yet, new and not ignored, and (from the mark) uncommitted then
+    picked=$({ git -C "$repo" diff --name-only "$tag"; git -C "$repo" ls-files --others --exclude-standard
+        [ -z "$since_mark" ] || tail -n +2 "$mark"; } | sort -u | PROOF_SINCE=$tag bash "$here/areas.sh" 2> "$out/changed.txt")
+    sed 's/^/  /' "$out/changed.txt"
+    left_out=$(for a in $areas; do case " $picked " in *" $a "*) ;; *) printf '%s ' "$a" ;; esac; done)
+    areas=$(for a in $areas; do case " $picked " in *" $a "*) printf '%s ' "$a" ;; esac; done)
+fi
+# pass_mark: this run passed; a later --quick --changed with no ref starts from here (only a run of every
+# area or of the areas the mark asked for: a named area or another ref proves nothing of the rest)
+pass_mark() {
+    [ -z "$dry" ] && [ -z "$want" ] && { [ -z "$tag" ] || [ -n "$since_mark" ]; } || return 0
+    case $mode in quick|full) printf '%s\n%s' "$head0" "$dirty0" | grep . > "$mark" ;; esac
+}
 # the YEBIS settings sweep (≈ 1h30m) runs in --full only, or when named
-[ "$mode" = full ] || [ -n "$want" ] || areas=$(echo " $areas " | sed 's/ yebis_sweep / /')
-areas=$(echo $areas)
+[ "$mode" = full ] || [ -n "$want" ] || { areas=$(echo " $areas " | sed 's/ yebis_sweep / /'); left_out=$(echo " $left_out " | sed 's/ yebis_sweep / /'); }
+areas=$(echo $areas); left_out=$(echo $left_out)
 # --farm: the areas that may go to the proof farm
 farm_areas=
 if [ -n "$farm" ]; then
     fl=$(sed -n 's/^@farm //p' "$here/areas.map")
     farm_areas=$(for a in $areas; do case " $fl " in *" $a "*) printf '%s ' "$a" ;; esac; done)
 fi
-echo "mode $mode: ${areas:-no area}${farm:+ (on the farm: ${farm_areas:-none})}"
+echo "mode $mode${changed:+ --changed}: ${areas:-no area}${farm:+ (on the farm: ${farm_areas:-none})}${left_out:+ (left out: $left_out)}"
+[ -n "$areas" ] || pass_mark
 [ -n "$areas" ] && [ -z "$dry" ] || exit 0
 
 # one proof run at a time on this PC, whatever the checkout (a second one waits here)
 . "$here/lock.sh"
-proof_lock "$repo"
+proof_lock "$repo" "$mode${changed:+ --changed}: $areas"
 
 rm -f "$out"/rows/*.row "$out"/rows/*.where "$out/run.status"
 # pick_lanes <areas>: each lane's words for these areas, in the lane's order; an area no lane names
@@ -309,7 +340,8 @@ if [ -z "$farm" ]; then
         echo "| area | cases | identical | different | errors | skipped | expected skips | time |"
         echo "|---|---|---|---|---|---|---|---|"
         for a in $areas; do cat "$out/rows/$a.row"; done
-        printf '| all (%s, wall clock) | | | | | | | %dh%02dm |\n' "$mode" $((secs / 3600)) $((secs % 3600 / 60))
+        [ -z "$left_out" ] || printf '| left out (no change since %s asks for them): %s | | | | | | | |\n' "$tag" "$left_out"
+        printf '| all (%s, wall clock) | | | | | | | %dh%02dm |\n' "$mode${changed:+ --changed}" $((secs / 3600)) $((secs % 3600 / 60))
     } > "$table"
 else
     # --farm: where each area ran; physics on the VM proves the pure maths path (pure.rs, the browser's),
@@ -332,6 +364,7 @@ else
             w=$(where_of "$a")
             awk -v a="$a" -v w="$w" '{ sub("^[|] " a " [|]", "| " a " | " w " |"); print }' "$out/rows/$a.row"
         done
+        [ -z "$left_out" ] || printf '| left out (no change since %s asks for them): %s | | | | | | | | |\n' "$tag" "$left_out"
         printf '| all (%s --farm, wall clock%s) | | | | | | | | %dh%02dm |\n' "$mode" "$note" $((secs / 3600)) $((secs % 3600 / 60))
     } > "$table"
 fi
@@ -358,4 +391,5 @@ n=$(grep -c '' "$out/vanished.txt")
 if [ "$n" -gt 0 ]; then printf '\n\033[31m%s cases vanished since the last %s run\033[0m (%s):\n' "$n" "$mode" "$out/vanished.txt"; sed 's/^/  /' "$out/vanished.txt"
 else printf '0 cases vanished since the last %s run\n' "$mode"; fi
 echo "end $(date +%s)" >> "$out/run.status"
-! ls "$out"/rows/*.bad > /dev/null 2>&1
+ls "$out"/rows/*.bad > /dev/null 2>&1 && exit 1
+pass_mark
