@@ -102,16 +102,22 @@ The Embree clone is for the Custom Shaders Patch mode's ray casts; building it n
 
 ---
 
+## License
+
+GPL-3.0-or-later for the game and the physics, MIT OR Apache-2.0 for the small standalone libraries and tools, BSD-3-Clause for the ODE port. Details, and the FMOD exception, in [LICENSING.md](LICENSING.md).
+
+---
+
 ## Contributing and community
 
 Pull requests are welcome. Questions, bugs and ideas: the **[rustyAC Discord](https://discord.gg/trvtVNWzaf)**, or GitHub issues.
 
 rustyAC is a hobby project, so updates come in bursts. Much of the code is written with AI help (Claude), and every port is checked against the original game rather than trusted.
 
----
+### Contributors
 
-## License
+Thank you to everyone who contributed and helped make rustyAC better. Who did what is in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
-GPL-3.0-or-later for the game and the physics, MIT OR Apache-2.0 for the small standalone libraries and tools, BSD-3-Clause for the ODE port. Details, and the FMOD exception, in [LICENSING.md](LICENSING.md).
+<a href="https://github.com/towo2099"><img src="https://github.com/towo2099.png?size=64" width="64" height="64" alt="towo2099" title="towo2099"></a>
 
 *Assetto Corsa is a trademark of Kunos Simulazioni / 505 Games. rustyAC is an independent fan project.*
