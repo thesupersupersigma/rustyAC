@@ -36,6 +36,7 @@ struct Open {
     dt: f32,
     extra: Option<Extra>,
     extra_v_at: usize,
+    extra_v_old: [u32; 3],
     force: u32,
     saved: Vec<(usize, Vec<u8>)>,
 }
@@ -45,6 +46,10 @@ static RELAX: Mutex<Option<(usize, f32, f32)>> = Mutex::new(None);
 /// the collider hook's three switches as CSP holds them at the first call: ENABLE_MESH_COLLIDER_SOONER
 /// (+0x280320a), SMOOTH_COLLISIONS (+0x2803207) and its copy at the core's making (+0x27f91a5)
 static SWITCHES: Mutex<Option<[u8; 3]>> = Mutex::new(None);
+/// o+0x2160 slots G1 changed: (address, before G1); checked at the slot's next G1
+static WROTE: Mutex<Vec<(usize, [u32; 3])>> = Mutex::new(Vec::new());
+/// the closure +0x6ab860 builds: slots found put back by the next step / not put back
+static RESTORED: Mutex<[usize; 2]> = Mutex::new([0; 2]);
 
 const BRANCHES: [&str; 29] = [
     "contact", "no contact", "ray 0 mesh", "slot made", "weighting", "held raised", "+0x8cae10", "extra taken", "extra first mesh", "missed ray (normal −dir)",
@@ -274,6 +279,15 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
         dt: read(read::<usize>(context + 0x98) + 0x60),
         extra: None,
         extra_v_at: o + 0x2160 + 12 * w,
+        extra_v_old: {
+            let now = bits(v3(o + 0x2160 + 12 * w));
+            let mut wrote = WROTE.lock().unwrap();
+            if let Some(k) = wrote.iter().position(|e| e.0 == o + 0x2160 + 12 * w) {
+                let (_, before) = wrote.remove(k);
+                RESTORED.lock().unwrap()[(now != before) as usize] += 1;
+            }
+            now
+        },
         force: forced,
         saved,
     };
@@ -370,6 +384,9 @@ pub unsafe fn end(context: usize, dll: usize, at: usize, step: usize, thread: u3
     for (at, v) in o.saved.iter().rev() {
         std::ptr::copy_nonoverlapping(v.as_ptr(), *at as *mut u8, v.len());
     }
+    if out.t2160.is_some_and(|v| bits(v) != o.extra_v_old) {
+        WROTE.lock().unwrap().push((o.extra_v_at, o.extra_v_old));
+    }
     let lateral = |c: usize| ((o.table[c][0]) as f32 * -2.0) / o.input.width;
     let mut t = TALLY.lock().unwrap();
     t.checks += 1;
@@ -420,6 +437,8 @@ pub fn finish() -> String {
     }
     let mut s = format!("ray processing (+0x6a27f7): {} calls, {} differ from the port's csp::tyre_proc::process\n", t.checks, t.wrong);
     s.push_str(&format!("  +0x8cae10 (rates, scale, step argument): {:?}\n", RELAX.lock().unwrap()));
+    let r = *RESTORED.lock().unwrap();
+    s.push_str(&format!("  o+0x2160 written by G1, at the slot's next G1: put back {}, not {}\n", r[0], r[1]));
     s.push_str(&format!("  switches (sooner +0x280320a, smooth +0x2803207, body hint +0x27f91a5): {:?}\n", SWITCHES.lock().unwrap()));
     let ran: Vec<String> = BRANCHES.iter().zip(t.hits).map(|(n, h)| format!("{n} {h}")).collect();
     s.push_str(&format!("  branches: {}\n", ran.join(", ")));

@@ -86,7 +86,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
-| C5l Resume 21. +0x8cae10 ported | `csp::tyre_proc::relax` (+0x8cae10 → +0x8ca8f0: the per-ray 15-value relaxation, 8-lane `rcpps` + Newton, the rest divided) inside `process`; kind `E` compares every ray entry (+4 and the values) bit for bit: 6 laps × 16000 calls, 0 differ, n > 15 and rest < 4 only forced; AMD note in platform_differences.md |
+| C5l Resume 21. +0x8cae10 ported | `csp::tyre_proc::relax` (+0x8cae10 → +0x8ca8f0: the per-ray 15-value relaxation, 8-lane `rcpps` + Newton, the rest divided) inside `process`; kind `E` compares every ray entry (+4 and the values) bit for bit: 6 laps × 16000 calls, 0 differ, n > 15 and rest < 4 only forced; AMD note in platform_differences.md; `Extended+0x2160` put back by the step's end, confirmed in process; +0x925570 = `[PHYSICS_EXPERIMENTS] WHEEL_CAR_CONTACTS` (default off), wheel cylinders against other cars, sized 2-3 sessions, not ported |
 | C5l Resume 20. glue G1 (ray processing) | `csp::tyre_proc` (+0x6a27f7..+0x6a3993, exits +0x6a3972 / +0x6a3993 exact) kind `E` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; +0x8cae10 and +0x925570 taken as their answers (next); `ENABLE_MESH_COLLIDER_SOONER` = `[PHYSICS_EXPERIMENTS]`, default true, found in process |
 | C5l Resume 19. glue G4 (Post RC) | the csp area owed by Resume 18: 75 / 73 identical, 2 different (`refused`, K2's), 3 expected; the glue mapped into six pieces; `csp::tyre_post` (+0x6a3f27..+0x6a449b: the down cast, the height byte +0x6a4468, t+0x3f4 / t+0x3e8, the straight-down probe) kind `Q` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; the hint's 303 changed results split (0 / 3 / 300) |
 | C5l Resume 14. row 6/7 inputs, step-0 cause | `csp::tyre_d` (getDY/getDX +0x6aabf0/+0x6aad30, getCorrectedD +0x69ee20) and `csp::tyre_slip` (+0x8cae80) 0 differ in process with every reachable branch forced (kind `D`); BDC S14 step 0 = CSP's record tyre step (wheel 0 load halved), not the spawn; case `row tc_thermal lap` (test car reaching rows 7 and 8) pinned at step 0; wiring stopped (rule 32: the step's glue is not ported), 4-7 sessions |
@@ -2815,4 +2815,32 @@ with the port's, with the rest of Resume 20's comparison. 4000-step laps, 16000 
 (The tallies count calls where some ray took the branch.) Natural laps use 15-value entries only (rest 7 after one
 group of 8). `CSP_ORACLE_RAYS=1` now also switches +0x8cae10 on at step % 8 = 1, 3 and 6 (CSP's own rates when it has enough,
 else 32 made-up ones) and at 3 gives ray 0 17, 20 or 24 values (n > 15, rest < 4).
+
+**`Extended+0x2160`, put back: confirmed in process.** G1 builds the closure at +0x6a2df8 (+0x6ab860: a
+std::function holding the slot's address and its 12 bytes before the write, invoker +0x65e450 writes them back) and
+hands it to the step's list of things run when the step leaves (rbp+0x690). Kind `E` now keeps each slot G1 changed
+and reads it again at that slot's next G1: on the forced laps BDC S14 834, VRC alpha 2026 443, tc_thermal 1925 slots
+written, **all put back, none not**. For the wiring: G1's o+0x2160 + 12·wheel vector lives for the rest of the step
+only; the step's end restores the value it had before.
+
+**+0x925570 (the extra contact source): stopped before the port (rule 32), sized.** Its switch, found in the
+reader +0x1402bd0 at +0x181404ccd: `[PHYSICS_EXPERIMENTS] WHEEL_CAR_CONTACTS`, **default 0** (byte +0x2803226); with
+it the car's byte +0x2817480 and CSP's ray world (+0x2817690) must be there. What it does: a `dxCylinder` per wheel
+(+0x1698e10 is `dCreateCylinder(space, r, l)`), placed on the wheel, `dSpaceCollide2` (+0x168a5b0) against two
+spaces with callback +0x926230 (it goes into sub-spaces, classes 11..15 in CSP's build, skipping the space at +104,
+its own car's), `dCollide` with 16 contacts (+0x1687280, +0x925f90) keeping the deepest; then the normal and point,
+a contact pushed into the world's dynamic-object list when the hit geom has a body, and `min(depth, 0.1)`. So it is
+wheels against other cars' collision shapes. A port needs ODE's cylinder colliders in double (against trimesh, box
+and the rest: ODE's `collision_cylinder_*.cpp`, about 2,500 lines; `rustyac-ode` has no cylinder yet), the space
+walk, the contact push, and a two-car run with the key set to prove it: **about 2-3 sessions.** It is an experiment,
+off by default, and no car on this install turns it on, so G1 keeps taking its answer as an input (`ProcIn.extra`,
+the `extra` closure) until the wiring needs it; plan row: after G2/G3 and row 8, only if a player's general.ini sets
+it.
+
+### Left for the renderer phase (C5l)
+
+CSP draws these for its debug views; the physics port leaves them out on purpose:
+- G1's debug line drawer (rbp+0x108, +0xf4ccb0: the rays and contact points), Resume 20;
+- the tyre THERMAL_MODEL DEBUG graphs (+0x8e5200, 33 graphs), Resume 6 (also in
+  [platform_differences.md](../platform_differences.md)).
 
