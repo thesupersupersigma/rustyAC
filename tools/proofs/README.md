@@ -16,6 +16,17 @@ Each task runs `--quick --changed`; `--full` is for milestones.
 A quick run's areas this week (Tasks B1 to C5l Resume 20, 2026-12-06 to 08), each in its lane: csp 18-33 min,
 browser 14-44, ai_page 26-31, fresh 18-35, gui 15-22, net 7-13, render 6-13, shaders 1-11, dumps 2-16,
 replays 4-8, physics 1-6, launcher 1-7, sound 0-6, python under 1; the slowest lane sets the wall clock.
+Since Q1 Resume 1 (2026-12-09) two areas' quick samples are smaller; these cases run in the full run only:
+- ai_page: the drift and drag pairs (native `race_proof` and the page), Time Attack's pair stays
+  (`quick/ai_page.txt`); 22 min (its cases added up to 29 min before, 22.5 after);
+- browser: "Full mode at render scale 50 %", "a drive on a track added over the install" and
+  "docs/flags.md, web_pack's options"; 20 min with the last one, 18 without (its cases added up to
+  22.6 min before).
+
+A quick list's line `<key> if changed: <glob> ...` (`quick/browser.txt`) names a case left out of the
+quick samples that a `--quick --changed` run brings back when one of those files changed;
+`run_all.sh` and its `--dry-run` say so (`browser: "docs/flags.md, web_pack's options" back in the
+quick samples (docs/flags.md changed)`), and vanished.sh does not count it as vanished when it doesn't run.
 
 `--quick --changed [<ref>]` takes the files changed since `<ref>` (committed, uncommitted and new
 files not ignored), the areas `areas.map` gives them, and runs those areas' quick samples. Without
