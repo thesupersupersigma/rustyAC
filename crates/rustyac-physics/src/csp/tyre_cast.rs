@@ -113,7 +113,7 @@ pub fn cast(
                 ray[2] + ray[5] * d,
             ];
             let mut normal = [0.0, 1.0, 0.0];
-            let noise = sine_noise(i, &s, point, &mut normal);
+            let noise = sine_noise(i.width, i.noise_on, i.sine_normal, &s, point, &mut normal);
             if i.first_point[0] == f32::MAX {
                 let t = hit.distance;
                 *i.first_point = [
@@ -188,7 +188,8 @@ fn shifted(rays: &mut [Ray], i: &CastIn, batch: &mut dyn FnMut(&[Ray]) -> Vec<Hi
 
 /// +0x69ef00: `n` turned by the rotation taking up (0, 1, 0) to `p`, kept when it points (nearly) down.
 pub fn turn(n: [f32; 3], p: [f32; 3]) -> [f32; 3] {
-    if !(n[1] >= -0.9999f32) {
+    // comiss/jbe: a NaN y goes on to the turn
+    if n[1] < -0.9999f32 {
         return n;
     }
     let (px, pz) = (-p[0], -p[2]);
@@ -208,10 +209,12 @@ pub fn turn(n: [f32; 3], p: [f32; 3]) -> [f32; 3] {
 use rustyac_math::csp::{cosf as cos, expf as exp, log2f as log2, sinf as sin};
 
 /// +0x69f060: the noise height at `point` (moved down by it), and in `normal` the noise's normal.
-fn sine_noise(i: &CastIn, s: &Surface, point: [f32; 3], normal: &mut [f32; 3]) -> f32 {
+/// `width` is its xmm0 (the cast's Tyre+0xc), `noise_on` / `sine_normal` CSP's global bytes +0x2803216 /
+/// +0x2803215. The height does not depend on `width`.
+pub fn sine_noise(width: f32, noise_on: bool, sine_normal: bool, s: &Surface, point: [f32; 3], normal: &mut [f32; 3]) -> f32 {
     let mut out = 0.0f32;
     if s.sin_height.abs() > f32::from_bits(0x3400_0000)
-        && (s.kind > 0 || (s.kind == -1 && i.noise_on && s.noise_ok))
+        && (s.kind > 0 || (s.kind == -1 && noise_on && s.noise_ok))
     {
         // +0x69f440 (kind 1, Perlin) / +0x69f2f0 (simplex); kind -1 at 0.8 of the height
         let simplex = s.kind != 1;
@@ -228,15 +231,15 @@ fn sine_noise(i: &CastIn, s: &Surface, point: [f32; 3], normal: &mut [f32; 3]) -
             s.persistence,
         );
         out -= (n as f32 + 1.0) * amp;
-        let m = noise_normal(simplex, i.width, s, amp, px, pz);
+        let m = noise_normal(simplex, width, s, amp, px, pz);
         *normal = [-m[0], m[1], -m[2]];
     } else if s.sin_height.abs() > f32::from_bits(0x3400_0000) {
         let (h, l) = (s.sin_height, s.sin_length);
         let (a, b) = (l * point[0], l * point[2]);
         let (sa, cb) = (sin(a), cos(b));
         out -= (cb * sa + 1.0) * h;
-        if i.sine_normal {
-            let g = exp((l * l) * f32::from_bits(0xbe69_71a9) * (i.width * i.width));
+        if sine_normal {
+            let g = exp((l * l) * f32::from_bits(0xbe69_71a9) * (width * width));
             let lh = l * h;
             let nx = -((cos(a) * lh) * (g * cb));
             let nz = (sin(b) * lh) * (g * sa);

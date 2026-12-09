@@ -1201,12 +1201,13 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             _ => post::end(context, dll, step, GetCurrentThreadId()),
         }
     } else if step != usize::MAX && dump == 'X' {
-        // Task C5l Resume 22: the record tyre step's glue after Post RC (G6) against csp::tyre_end
+        // Task C5l Resume 22: the record tyre step's glue after Post RC (G5, G6) against csp::tyre_end
         let dll = DLL_BASE.load(Ordering::Relaxed);
         match at - dll {
             0x6a_449e => end::start(context, dll, step, GetCurrentThreadId()),
             0x6a_5045 => end::slip_call(context, step, GetCurrentThreadId()),
-            _ => end::end(step, GetCurrentThreadId()),
+            0x6a_4b1c | 0x6a_4b21 | 0x6a_4cec | 0x6a_4d88 | 0x6a_4f60 => end::call(context, dll, at - dll, GetCurrentThreadId()),
+            _ => end::end(context, dll, step, GetCurrentThreadId()),
         }
     } else if step != usize::MAX && dump == 'M' {
         // Task C5l Resume 16: CSP's Car::updateColliderStatus detour against csp::collider
@@ -3201,6 +3202,8 @@ unsafe fn maths(dll: usize) {
         one("cosf", Box::new(move |x| cosf(x)), rustyac_math::csp::cosf, f32::cos);
         one("expf", Box::new(move |x| expf(x)), rustyac_math::csp::expf, f32::exp);
         one("log2f", Box::new(move |x| log2f(x)), rustyac_math::csp::log2f, f32::log2);
+        let acosf = f(0x1e2_ef70);
+        one("acosf", Box::new(move |x| acosf(x)), rustyac_math::csp::acosf, f32::acos);
         return;
     }
     // Task C5l Resume 8: CSP_ORACLE_MATHS=sincosf: only the tyre grid's sincosf (0x1de4670), sin

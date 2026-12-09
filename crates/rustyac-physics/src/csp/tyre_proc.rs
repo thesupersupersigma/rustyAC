@@ -23,10 +23,10 @@ const SUMMED: [usize; 5] = [144, 168, 180, 152, 188];
 /// Copied as they are by +0x6f07e0 (dwords; bytes at 160 and 176).
 const COPIED: [usize; 7] = [128, 148, 156, 164, 184, 172, 192];
 
-fn f(b: &Mix, at: usize) -> f32 {
+pub(super) fn f(b: &Mix, at: usize) -> f32 {
     f32::from_le_bytes(b[at..at + 4].try_into().unwrap())
 }
-fn put(b: &mut Mix, at: usize, v: f32) {
+pub(super) fn put(b: &mut Mix, at: usize, v: f32) {
     b[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
@@ -43,10 +43,28 @@ pub fn mix_begin(dst: &mut Mix, src: &Mix, w: f32) {
         put(dst, at, w * f(src, at));
     }
     dst[124..128].copy_from_slice(&src[124..128]);
-    // wcscpy_s: up to and with the terminator; the rest of the old name stays
+    name(dst, src);
+}
+
+/// wcscpy_s of the surface's name: up to and with the terminator; the rest of the old name stays.
+fn name(dst: &mut Mix, src: &Mix) {
     // shortcut: a name of 62+ chars is CSP's invalid-parameter abort, not modelled; surface names are short
     let end = (0..62).find(|&k| src[2 * k] == 0 && src[2 * k + 1] == 0).map_or(0, |k| 2 * k + 2);
     dst[..end].copy_from_slice(&src[..end]);
+}
+
+/// +0x6f06d0: a new mix object (200 bytes, zeroed) with `src`'s fields, flags, index and name.
+pub fn mix_new(src: &Mix) -> Mix {
+    let mut m = [0; 200];
+    for at in [164, 156, 180, 152, 184, 144, 148, 168, 172, 124, 188, 192, 128] {
+        m[at..at + 4].copy_from_slice(&src[at..at + 4]);
+    }
+    m[176] = src[176];
+    m[160] = src[160];
+    // shortcut: CSP also stores one of its own stack addresses at +136 (left 0 here); nothing in the
+    // tyre step reads it and mix_begin copies it over, upgrade if a reader turns up
+    name(&mut m, src);
+    m
 }
 
 /// +0x6f08d0: the larger of +172 and +192 (`maxss`: the new one only when greater), the five sums.

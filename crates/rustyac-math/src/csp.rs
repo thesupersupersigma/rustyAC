@@ -25,6 +25,40 @@ pub fn cosf(x: f32) -> f32 {
 /// CSP's `atanf` (+0x1dc7150): MSVCR120's FMA3 body (Task C4a, all 2^32 inputs).
 pub use pure::atanf;
 
+/// CSP's `acosf` (+0x1e2ef70, its FMA3 body +0x1e2fa60): MSVCR120's constants and steps, but the
+/// rational part and the positive end's sum are fused (`vfnmadd` / `vfmsub` / `vfmadd`), so 85182
+/// inputs differ from `pure::acosf` by one bit (Task C5l Resume 22; all 2^32 by `CSP_ORACLE_MATHS=csp`).
+pub fn acosf(x: f32) -> f32 {
+    use pure::fma32;
+    let f = f32::from_bits;
+    let (ux, xexp) = (x.to_bits(), ((x.to_bits() >> 23) & 0xff) as i32 - 0x7f);
+    if ux & 0x7fff_ffff > 0x7f80_0000 || !(-26..0).contains(&xexp) {
+        // NaN, |x| < 2^-26, |x| >= 1: as MSVCR120
+        return pure::acosf(x);
+    }
+    let transform = xexp >= -1;
+    let y = x.abs();
+    let (r, s) = if transform {
+        let r = (1.0 - y) * 0.5;
+        (r, r.sqrt())
+    } else {
+        (y * y, 0.0)
+    };
+    let n = fma32(fma32(fma32(-r, f(0x3b81_ce6b), f(0xbc5b_3fe1)), r, -f(0x3d67_8bdd)), r, f(0x3e3c_94dc));
+    let u = n * r / fma32(-r, f(0x3f56_1f0d), f(0x3f8d_6fa5));
+    let tail = f64::from_bits(0x3c91_a626_3314_5c07);
+    if !transform {
+        (f64::from_bits(0x3ff9_21fb_5444_2d18) - (x as f64 - (tail - (u * x) as f64))) as f32
+    } else if x < 0.0 {
+        let t = ((u * s) as f64 - tail) + s as f64;
+        (f64::from_bits(0x4009_21fb_5444_2d18) - (t + t)) as f32
+    } else {
+        let s1 = f(s.to_bits() & 0xffff_0000);
+        let c = fma32(-s1, s1, r) / (s1 + s);
+        fma32(u, s + s, c + c) + (s1 + s1)
+    }
+}
+
 /// CSP's `powf` (+0x1db47a0): MSVCR120's FMA3 body, but an invalid power (negative `x`, non-integer
 /// `y`) is x86's default NaN, sign set, and of two NaNs `x`'s is kept, quieted (held on 2^32 random
 /// pairs by `CSP_ORACLE_MATHS=pow`).
