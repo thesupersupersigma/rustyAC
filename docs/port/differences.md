@@ -164,6 +164,29 @@ does something else on purpose, each with its reason and the report that has the
   state hash repeats; nothing reads them. (csp/core.md, Task C5b)
 - With CSP, the oracle starts a drive when CSP's job pool is idle (loading jobs such as AI grids
   change the car when they land), as the game's loading screen would. (csp/core.md, Task C5b)
+- `SuspensionML` (multilink) never writes `bumpStopRate`, `bumpStopUp`, `bumpStopDn` and
+  `packerRange`, and its step reads two of them: the game drives on whatever the heap block held
+  until a setup writes them. rustyAC starts them at 0; car_oracle and `multi` write 0 into the
+  game's four members right after the car is built. (suspensions.md, listed here by Task A1)
+- A replay frame has six bytes the game never writes (the gaps at 0x12, 0x26 and 0xee, and `boh`
+  at 0x10b) plus three after every wing's angle, and a saved file has three stack bytes after each
+  lap's flag. car_oracle's replay check clears the game's frame ring before recording and skips
+  the file's stack bytes (`save_undefined`); rustyAC writes 0. (replays.md, listed here by Task A1)
+- A contact joint's `bounce_vel` is never set by the game (stack left-overs: 0 on floors, half an
+  address on walls). car_oracle's collision check compares it only for mesh contacts, whose value
+  rustyAC reproduces. (contacts.md, listed here by Task A1)
+- The GUI oracle's game side hands out zeroed memory for every `operator new` (calloc): FW1's index
+  buffer is one index longer than its quads need and the game never writes the last one, which the
+  command log hashes. This zeroes every other heap block of the GUI too, so a GUI read of memory
+  the game never sets would not show. (render_oracle `ac.rs` `operator_new_zeroed`, listed here
+  by Task A1; narrowing it is open in proof_honesty.md)
+- With the collider file missing, `FileChangeObserver::observe` copies an uninitialised stack value
+  into `Car+0x2b0` (`colliderManager.observer.lastFileTime`). csp_oracle zeroes it after the car is
+  built. (csp_oracle `main.rs`, listed here by Task A1)
+- CSP's tyre extension never writes +0x24c, +0x75c and +0x203c (heap garbage), and its compound
+  entries keep garbage in their tail padding (+0x5f4) and stack left-overs in the last 12 bytes of
+  each FREQUENCY record. csp_oracle's row-1 compares mask those bytes. (csp/core.md, listed here
+  by Task A1)
 
 ## Online
 
