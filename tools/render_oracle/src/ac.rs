@@ -55,7 +55,7 @@ const VA_GROOVE_HIDE_HANDLER: usize = 0x1_4019_69f0; // Sim::initCubemaps' handl
 const VA_GROOVE_SHOW_HANDLER: usize = 0x1_4019_6bc0; // … and of evOnRenderEnd
 const VA_INIT_DYNAMIC_OBJECTS: usize = 0x1_401c_9840; // TrackAvatar::initDynamicObjects()
 const VA_UPDATE_DYNAMIC_OBJECTS: usize = 0x1_401c_cb30; // TrackAvatar::updateDynamicObjects(float)
-const VA_MESH_VTABLE: usize = 0x1_404e_da28; // const Mesh::`vftable'
+const VA_NODE_SET_ACTIVE: usize = 0x1_400a_44f0; // Node::setActive(bool)
 const VA_KS_RANDOMIZE: usize = 0x1_4004_b290; // ksRandomize(unsigned int): srand
 const VA_SKYBOX_UPDATE_CLOUDS_ANIMATION: usize = 0x1_4021_dad0; // SkyBox::updateCloudsAnimation(float)
 pub(crate) const VA_AI_SPLINE_CTOR: usize = 0x1_402a_4d70; // AISpline::AISpline()
@@ -621,12 +621,16 @@ impl Game {
         if crate::root::profile().oculus {
             // Task 47b: GetAsyncKeyState is the stand-in Oculus runtime's (the shim's pointers
             // are filled before the camera is made)
-            crate::oculus_fake::set_size(args.width / 2, args.height);
-            overrides.extend(crate::oculus_fake::overrides());
+            #[cfg(not(feature = "wgpu"))]
+            { crate::oculus_fake::set_size(args.width / 2, args.height); }
+            #[cfg(not(feature = "wgpu"))]
+            { overrides.extend(crate::oculus_fake::overrides()); }
         } else if crate::root::profile().vr {
             // Task 47b: openvr_api.dll (delay-loaded) and GetAsyncKeyState are the stand-in runtime's
-            crate::openvr_fake::set_size(args.width / 2, args.height);
-            overrides.extend(crate::openvr_fake::overrides());
+            #[cfg(not(feature = "wgpu"))]
+            { crate::openvr_fake::set_size(args.width / 2, args.height); }
+            #[cfg(not(feature = "wgpu"))]
+            { overrides.extend(crate::openvr_fake::overrides()); }
         }
         if std::env::var_os("RENDER_ORACLE_RAND_LOG").is_some() {
             unsafe {
@@ -783,15 +787,25 @@ impl Game {
     /// `TrackAvatar::processPhysicsNode` 0x1401cc5e0, the part the picture sees: every node
     /// whose name starts with `AC_` (spawn points, timing gates, loose objects …) is switched off.
     unsafe fn hide_helpers(&self, node: *mut u8) {
-        let name = self.node_name(node);
-        if name.starts_with("AC_") {
-            // … and TrackAvatar::TrackAvatar switches a loose object's node (AC_POBJECT with a
-            // mesh as its first child) on again
-            let object = name.starts_with("AC_POBJECT") && self.children(node).first().is_some_and(|c| rd::<usize>(*c, 0) == self.acs.va(VA_MESH_VTABLE));
-            wr(node, 0xd8, object as u8);
+        if self.node_name(node).starts_with("AC_") {
+            wr(node, 0xd8, 0u8);
         }
         for child in self.children(node) {
             self.hide_helpers(child);
+        }
+    }
+
+    /// `TrackAvatar::TrackAvatar` 0x1401c5250 after that, with the game's own calls: the
+    /// track's `findChildrenByPrefix(L"AC_POBJECT")` (Node's slot 0x38), then
+    /// `Node::setActive(true)` on every node it found.
+    unsafe fn show_track_objects(&self, model: *mut u8) {
+        let found = self.acs.alloc(0x18); // std::vector<Node*>
+        let find: extern "C" fn(*mut u8, *const u8, *mut u8) = std::mem::transmute(*rd::<*const usize>(model, 0).add(7));
+        find(model, wstring(&self.acs, "AC_POBJECT"), found);
+        let set_active: extern "C" fn(*mut u8, bool) = std::mem::transmute(self.acs.va(VA_NODE_SET_ACTIVE));
+        let (begin, end): (*const *mut u8, *const *mut u8) = (rd(found, 0), rd(found, 8));
+        if !begin.is_null() {
+            std::slice::from_raw_parts(begin, end.offset_from(begin) as usize).iter().for_each(|&node| set_active(node, true));
         }
     }
 
@@ -856,6 +870,7 @@ impl Game {
             compile(self.graphics, model);
             self.add_child(track_node, model);
             self.hide_helpers(model);
+            self.show_track_objects(model);
             track_model = model;
         }
         // TrackAvatar::TrackAvatar 0x1401c5250: the game's own DynamicTrackManager (grooves) and
@@ -1178,6 +1193,7 @@ impl Game {
         } else if profile.oculus {
             // Sim::createCamera, MODE=OCULUS: initOculus, then StereoCameraForward; it reads
             // Documents cfg/oculus.ini. The shim's library is the stand-in runtime.
+            #[cfg(not(feature = "wgpu"))]
             for (at, value) in crate::oculus_fake::shim() {
                 *(acs.va(at) as *mut usize) = value;
             }
@@ -1769,19 +1785,22 @@ impl Game {
                         crate::pick_line("game", index, at, rd(picker, 0x1c));
                     }
                 }
+                #[cfg_attr(feature = "wgpu", allow(unused_mut))]
                 let (width, mut height, mut pixels) = self.read_back()?;
                 if profile.oculus {
                     // finishRendering 0x140212d10: the frame to the runtime, the swap, its status
                     let finish: extern "C" fn(*mut u8) = std::mem::transmute(acs.va(VA_STEREO_CAMERA_FORWARD_FINISH_RENDERING));
                     finish(camera);
-                    pixels = crate::openvr_fake::stack(pixels, width, height, &crate::oculus_fake::take_eyes());
+                    #[cfg(not(feature = "wgpu"))]
+                    { pixels = crate::openvr_fake::stack(pixels, width, height, &crate::oculus_fake::take_eyes()); }
                     height *= 2;
                 } else if profile.vr {
                     // Game::onIdle with isSwappingBuffer off: evOnRenderFinished, finishRendering
                     // 0x140223210 (the swap, then both eyes to the compositor) in place of endScene
                     let finish: extern "C" fn(*mut u8) = std::mem::transmute(acs.va(VA_STEREO_CAMERA_VIVE_FINISH_RENDERING));
                     finish(camera);
-                    pixels = crate::openvr_fake::stack(pixels, width, height, &crate::openvr_fake::take_eyes());
+                    #[cfg(not(feature = "wgpu"))]
+                    { pixels = crate::openvr_fake::stack(pixels, width, height, &crate::openvr_fake::take_eyes()); }
                     height *= 2;
                 }
                 crate::FRAME_MS.lock().unwrap().push(started.elapsed().as_secs_f64() * 1000.0);
@@ -1791,11 +1810,13 @@ impl Game {
             } else if profile.oculus {
                 let finish: extern "C" fn(*mut u8) = std::mem::transmute(acs.va(VA_STEREO_CAMERA_FORWARD_FINISH_RENDERING));
                 finish(camera);
-                crate::oculus_fake::take_eyes();
+                #[cfg(not(feature = "wgpu"))]
+                { crate::oculus_fake::take_eyes(); }
             } else if profile.vr {
                 let finish: extern "C" fn(*mut u8) = std::mem::transmute(acs.va(VA_STEREO_CAMERA_VIVE_FINISH_RENDERING));
                 finish(camera);
-                crate::openvr_fake::take_eyes();
+                #[cfg(not(feature = "wgpu"))]
+                { crate::openvr_fake::take_eyes(); }
             }
             if !profile.vr {
                 end(self.graphics);
@@ -1803,11 +1824,13 @@ impl Game {
         }
         if profile.oculus {
             // (the game never closes the Oculus runtime)
-            rendered.vr = crate::oculus_fake::take_calls().join("\n") + "\n" + &rendered.vr;
+            #[cfg(not(feature = "wgpu"))]
+            { rendered.vr = crate::oculus_fake::take_calls().join("\n") + "\n" + &rendered.vr; }
         } else if profile.vr {
             let shutdown: extern "C" fn(*mut u8) = std::mem::transmute(acs.va(VA_STEREO_CAMERA_VIVE_SHUTDOWN));
             shutdown(camera);
-            rendered.vr = crate::openvr_fake::take_calls().join("\n") + "\n" + &rendered.vr;
+            #[cfg(not(feature = "wgpu"))]
+            { rendered.vr = crate::openvr_fake::take_calls().join("\n") + "\n" + &rendered.vr; }
         }
         Ok(rendered)
     }

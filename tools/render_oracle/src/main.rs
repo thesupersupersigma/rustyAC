@@ -14,7 +14,10 @@ mod ac_car;
 mod boundaries;
 mod compare;
 mod frames;
+// the VR stand-ins are built on rustyac_render's vr and oculus (Direct3D 11 only)
+#[cfg(not(feature = "wgpu"))]
 mod oculus_fake;
+#[cfg(not(feature = "wgpu"))]
 mod openvr_fake;
 mod gui_ac;
 mod gui_ac_modes;
@@ -437,6 +440,10 @@ fn parse() -> Result<Args, String> {
                 a.frame_options.push(text);
             }
         }
+    }
+    // the VR stand-ins and YEBIS are Direct3D 11's (rustyac_render's vr, oculus and yebis)
+    if cfg!(feature = "wgpu") && (profile.vr || profile.post) {
+        return Err("--vr, --oculus and --post: Direct3D 11 builds only".into());
     }
     root::set_profile(profile);
     Ok(a)

@@ -294,3 +294,7 @@ rb1_04 | --track spa --view chase --post --fxaa --size 1280x720 --car ks_ferrari
 rb1_05 | --track spa --view chase --post --fxaa --size 1280x720 --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/spa_launch.audiotape --frames 52 --ppfilter NONE HEAT_SHIMMER:1
 # and one the game refuses (expected_skips.txt): one number where [CHROMATIC_ABERRATION] LATERAL_DISPERSION takes two
 rb1_06 | --track spa --view chase --car ks_ferrari_f2004 --tape oracle/audio/ks_ferrari_f2004/trk_lap.audiotape --tape-from 480 --frames 3 --post --size 1280x720 --ppfilter rustyac_short2 GLARE:3 PP_QUALITY:3
+# -- Task B3: loose objects drawn by their AC_POBJECT-named meshes (TrackAvatar::TrackAvatar switches on every
+# AC_POBJECT* node, the meshes under the object's node too): the eight serraglio barriers of monza's first
+# chicane in view (e30_monza_objects.pose: e30_magione.pose moved to x -115, z -645, facing +z)
+rb3_01 | --track monza --view chase --car bmw_m3_e30 --pose crates/rustyac-render/tests/data/e30_monza_objects.pose

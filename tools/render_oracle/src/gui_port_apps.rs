@@ -184,6 +184,9 @@ pub fn call(apps: &mut AppsPort, gui: &mut Gui, painter: &mut dyn Painter, game_
                 append_effects(&game_folder.join("effects_port.txt"), vec![crate::gui_ac_apps::triple_line(&screens)], "", &mut String::new());
             }
         }
+        #[cfg(feature = "wgpu")]
+        "app.riftaudio" => return Err("app.riftaudio: Direct3D 11 builds only (the Oculus stand-in)".into()),
+        #[cfg(not(feature = "wgpu"))]
         "app.riftaudio" => {
             let docs = game_folder.join("port_files/documents/Assetto Corsa");
             std::fs::create_dir_all(docs.join("cfg")).map_err(|e| e.to_string())?;

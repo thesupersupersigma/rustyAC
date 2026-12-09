@@ -229,8 +229,11 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
     let mut camera = rustyac_render::post::CameraForwardYebis::new(&mut graphics, profile.post && profile.motion_blur > 0 && !profile.triple, profile.vr || profile.oculus)?;
     // Task Y2b: YEBIS on the port's side too when the game's side runs it
     // (Task Y3e: a headset's camera makes its own)
+    #[cfg_attr(feature = "wgpu", allow(unused_variables))]
     let yebis = profile.post && std::env::var_os("RENDER_ORACLE_YEBIS").is_some();
+    #[cfg_attr(feature = "wgpu", allow(unused_variables))]
     let video = || rustyac_physics::data::ini::IniReader::from_text(std::path::Path::new("video.ini"), &crate::root::video_ini(args.width, args.height));
+    #[cfg(not(feature = "wgpu"))]
     if yebis && !profile.vr && !profile.oculus {
         let video = video();
         // the filter from the game's working folder, the oracle root, then from its Documents
@@ -242,6 +245,11 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
         let ini = rustyac_physics::data::ini::IniReader::from_text(std::path::Path::new("triple_screen.ini"), crate::root::TRIPLE_SCREEN_INI);
         camera.base.triple = Some(Box::new(rustyac_render::triple::TripleScreen::new(&ini, graphics.video.width, graphics.video.height)?));
     }
+    #[cfg(feature = "wgpu")]
+    if profile.oculus || profile.vr {
+        return Err("the VR rows draw through Direct3D 11 only (rustyac_render's vr and oculus)".into());
+    }
+    #[cfg(not(feature = "wgpu"))]
     if profile.oculus {
         // Task 47b: StereoCameraForward on the stand-in Oculus runtime; OculusManager's first
         // update recentres the head
@@ -403,6 +411,9 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
     }
 
     // Task 47b, Sim::Sim with a VR camera: GUI::init3DMode and the 3D_GUI_NODE
+    #[cfg(feature = "wgpu")]
+    let gui3d: Option<((), rustyac_render::scene::NodeId)> = None;
+    #[cfg(not(feature = "wgpu"))]
     let gui3d = match (profile.vr, &car) {
         (true, Some(car)) => {
             let (w, h) = (graphics.video.width, graphics.video.height);
@@ -602,6 +613,7 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
         }
         if let Some((_, w, h)) = crate::resize().filter(|r| r.0 == index) {
             camera.before_resize(&graphics);
+            #[cfg(not(feature = "wgpu"))]
             if let Some(chain) = &graphics.kgl.swap_chain {
                 unsafe { crate::ac::size_window(chain, w, h)? };
             }
@@ -633,6 +645,7 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
         }
         // Sim::renderScene with the 3D GUI: GUI::preRender3D (an active GUI without forms:
         // doRender2D's states and its mark), Game::renderHUDOnDemand, GUI::renderVPointer
+        #[cfg(not(feature = "wgpu"))]
         if let Some((g, _)) = &gui3d {
             let mut g = g.borrow_mut();
             g.mouse_pos = crate::ac::vr_mouse(index);
@@ -687,6 +700,11 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
             rendered.triple = crate::ac::triple_lines(&flat(&triple.current_view_proj), &flat(&triple.current_camera_matrix));
         }
         graphics.set_screen_space_mode();
+        #[cfg(feature = "wgpu")]
+        let stereo = false;
+        #[cfg(not(feature = "wgpu"))]
+        let stereo = camera.forward.oculus.is_some() || camera.forward.vr.is_some();
+        #[cfg(not(feature = "wgpu"))]
         if let Some(oculus) = camera.forward.oculus.as_deref() {
             let flat = |m: &rustyac_physics::vecmath::Mat44f| std::array::from_fn(|k| m.m[k / 4][k % 4]);
             let list = [("proj", flat(&oculus.proj_matrix)), ("view", flat(&oculus.view_matrix))];
@@ -697,7 +715,8 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
             let list = [("hmd", flat(&vr.hmd_matrix)), ("eye_pose0", flat(&vr.eye_pose[0])), ("eye_pose1", flat(&vr.eye_pose[1])), ("eye_projection0", flat(&vr.eye_projection[0])), ("eye_projection1", flat(&vr.eye_projection[1])), ("proj", flat(&vr.proj_matrix)), ("view", flat(&vr.view_matrix))];
             let list: Vec<(&str, &[f32; 16])> = list.iter().map(|(n, m)| (*n, m)).collect();
             rendered.vr.push_str(&crate::ac::vr_lines(index, &list));
-        } else {
+        }
+        if !stereo {
             // Game::evOnPreGUI
             if let (Some(mirror), Some(v)) = (&mirror, &mut virtual_mirror) {
                 v.render(&mut graphics, &mirror.texture, step.camera.mode);
@@ -730,7 +749,9 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
                     crate::pick_line("port", index, at, d);
                 }
             }
+            #[cfg_attr(feature = "wgpu", allow(unused_mut))]
             let (width, mut height, mut pixels) = graphics.kgl.read_screen()?;
+            #[cfg(not(feature = "wgpu"))]
             if let Some(oculus) = camera.forward.oculus.as_deref_mut() {
                 oculus.finish_rendering(&graphics);
                 pixels = crate::openvr_fake::stack(pixels, width, height, &crate::oculus_fake::take_eyes());
@@ -744,21 +765,26 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
             rendered.width = width;
             rendered.height = height;
             rendered.frames.push(Captured::new(index, text, draws, pixels, !frame.sequence || args.dump.contains(&index), (width, height)));
-        } else if let Some(oculus) = camera.forward.oculus.as_deref_mut() {
-            oculus.finish_rendering(&graphics);
-            crate::oculus_fake::take_eyes();
-        } else if let Some(vr) = camera.forward.vr.as_deref_mut() {
-            vr.finish_rendering(&graphics);
-            crate::openvr_fake::take_eyes();
+        } else {
+            #[cfg(not(feature = "wgpu"))]
+            if let Some(oculus) = camera.forward.oculus.as_deref_mut() {
+                oculus.finish_rendering(&graphics);
+                crate::oculus_fake::take_eyes();
+            } else if let Some(vr) = camera.forward.vr.as_deref_mut() {
+                vr.finish_rendering(&graphics);
+                crate::openvr_fake::take_eyes();
+            }
         }
         // (VR: Game::onIdle's evOnRenderFinished in place of endScene)
-        if camera.forward.vr.is_none() && camera.forward.oculus.is_none() {
+        if !stereo {
             graphics.end_scene();
         }
     }
+    #[cfg(not(feature = "wgpu"))]
     if camera.forward.oculus.is_some() {
         rendered.vr = crate::oculus_fake::take_calls().join("\n") + "\n" + &rendered.vr;
     }
+    #[cfg(not(feature = "wgpu"))]
     if let Some(vr) = camera.forward.vr.as_deref_mut() {
         vr.shutdown();
         rendered.vr = crate::openvr_fake::take_calls().join("\n") + "\n" + &rendered.vr;
