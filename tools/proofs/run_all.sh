@@ -83,7 +83,7 @@ if [ -n "$changed" ] && [ -z "$tag" ]; then
     done
     for runs in "${!by_runs[@]}"; do
         if [ "$runs" = - ]; then echo "no passed run covers${by_runs[$runs]}: every file" >> "$out/changed.txt"; picked="$picked ${by_runs[$runs]}"; continue; fi
-        echo "for${by_runs[$runs]}: since the passed runs at $(git -C "$repo" rev-parse --short $runs | tr '\n' ' ')" >> "$out/changed.txt"
+        echo "for${by_runs[$runs]}: since the passed runs at $(git -C "$repo" log --no-walk --format=%h $runs | tr '\n' ' ')" >> "$out/changed.txt"
         # shellcheck disable=SC2086
         got=$({ git -C "$repo" log --format= --name-only --diff-merges=remerge HEAD --not $runs
             git -C "$repo" diff --name-only HEAD; git -C "$repo" ls-files --others --exclude-standard
