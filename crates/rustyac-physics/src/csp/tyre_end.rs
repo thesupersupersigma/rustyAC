@@ -115,7 +115,8 @@ pub struct ContactIn<S> {
     pub height: u8,
     pub smooth: f32,
     pub t400: [f32; 3],
-    /// the extension's +0x268 is set: +0x43acd0 runs
+    /// the extension's +0x268 is set (Surfaces FX, made by +0x43add0 when surfaces_fx.ini [BASIC] ENABLED and
+    /// tyres.ini VERSION ≥ 10): +0x43acd0 runs
     pub map: bool,
     /// r13: the mix slot is in use (G1's rbp+0xb8)
     pub mixing: bool,
@@ -159,7 +160,7 @@ pub struct ContactCalls<'a, S> {
     pub hub_body: Option<(Frame<'a>, Frame<'a>)>,
     /// a surface's 200 bytes
     pub bytes: &'a dyn Fn(S) -> Mix,
-    /// +0x43acd0 (the extension's +0x268 map object, not ported) on the ground when `map`; either
+    /// +0x43acd0 (the extension's +0x268 Surfaces FX object, not ported) on the ground when `map`; either
     /// way the record's byte +0x2280 + wheel after it
     pub map: &'a mut dyn FnMut(Option<Ground<S>>) -> bool,
     /// a surface table entry (+0x28173a0 + 48·index, or the default +0x2746210)
@@ -199,9 +200,9 @@ pub fn contact<S: Copy>(i: &ContactIn<S>, n: [f32; 3], slot: &mut Option<Mix>, c
     let mut mixing = i.mixing;
     let ground = |mixing: bool| if mixing { Ground::Mix } else { Ground::Surface(i.surface) };
     if i.map {
-        // unproven: +0x43acd0 → +0x439130 (the extension's _MAP object) is not ported; no car here sets one
+        // unproven: +0x43acd0 → +0x439130 (Surfaces FX, ~12 KB with its loader and gravel/ice paths) is not ported
         static LOGGED: std::sync::Once = std::sync::Once::new();
-        LOGGED.call_once(|| eprintln!("CSP tyres: a tyre _MAP object is set; +0x43acd0 is not ported (unproven: wet/mix result taken as given)"));
+        LOGGED.call_once(|| eprintln!("CSP tyres: Surfaces FX is on (surfaces_fx.ini [BASIC] ENABLED); +0x43acd0 is not ported (unproven: wet/mix result taken as given)"));
     }
     let wet = (c.map)(i.map.then_some(ground(mixing)));
     if wet {

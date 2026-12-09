@@ -86,6 +86,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
+| C5l Resume 23. Surfaces FX, three bytes | the extension's +0x268 = Surfaces FX (+0x43add0: `surfaces_fx.ini [BASIC] ENABLED`, default 0, and tyres.ini VERSION ≥ 10); VRC alpha 2026 takes `map` on every call with it on, 0 differ; port 2-3 sessions, not started (rule 32); +0x2803214/5/6 = `[PHYSICS_EXPERIMENTS_DONE]` `TYRE_SHIFT_SURFACE_PROPERLY` / `TYRE_SINE_ALTERS_NORMALS` / `TYRE_PERLIN_SURFACE_NOISE` (true); G7 sized, not started |
 | C5l Resume 22. glue G5 / G6 | `csp::tyre_end` (G5 +0x6a44a4..+0x6a4f66, G6 +0x6a4fd9..+0x6a5051, the shared end ..+0x6a511d) kind `X` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ, every branch but +0x43acd0 (`_MAP`, no car sets one; logged); CSP's FMA3 `acosf` ported (85182 inputs differ from MSVCR120's), `turn`'s NaN fixed; +0x6a511d..+0x6a5c47 split off as G7 (not ported); +0x6a143f is a null test; wiring plan and the `WHEEL_CAR_CONTACTS` log line in the doc |
 | C5l Resume 21. +0x8cae10 ported | `csp::tyre_proc::relax` (+0x8cae10 → +0x8ca8f0: the per-ray 15-value relaxation, 8-lane `rcpps` + Newton, the rest divided) inside `process`; kind `E` compares every ray entry (+4 and the values) bit for bit: 6 laps × 16000 calls, 0 differ, n > 15 and rest < 4 only forced; AMD note in platform_differences.md; `Extended+0x2160` put back by the step's end, confirmed in process; +0x925570 = `[PHYSICS_EXPERIMENTS] WHEEL_CAR_CONTACTS` (default off), wheel cylinders against other cars, sized 2-3 sessions, not ported; G2 / G3 (`single`, `track_ray`) never run naturally, forced 668 / 664 calls a lap on all three cars, every branch, 0 differ |
 | C5l Resume 20. glue G1 (ray processing) | `csp::tyre_proc` (+0x6a27f7..+0x6a3993, exits +0x6a3972 / +0x6a3993 exact) kind `E` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; +0x8cae10 and +0x925570 taken as their answers (next); `ENABLE_MESH_COLLIDER_SOONER` = `[PHYSICS_EXPERIMENTS]`, default true, found in process |
@@ -106,7 +107,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Next: G7 (the step's end, +0x6a511d..+0x6a5c47), row 8, then the wiring (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3-5 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Next: G7 (the step's end, +0x6a511d..+0x6a5c47, one session; see "C5l Resume 23"), row 8, then the wiring (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3-5 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -2930,8 +2931,52 @@ Values each needs when the core is made: the car's extended tyre object (row 1, 
 `suspensions.ini`), its VERSION (t+0x58, ≥ 10 picks row 8), `[PHYSICS_EXPERIMENTS] ENABLE_MESH_COLLIDER_SOONER`
 (+0x280320a, default true) and `WHEEL_CAR_CONTACTS` (default false, the log line above), the car's
 `SMOOTH_COLLISIONS` (`body_hint` / `smooth`), `ODE_BATCH_RAYCAST` (the ray path), and CSP's global bytes
-+0x2803214 / +0x2803215 / +0x2803216 (the cast's noise done, the sine normal, the kind −1 noise; their ini names
-are still to be found).
++0x2803214 / +0x2803215 / +0x2803216 (the cast's noise done, the sine normal, the kind −1 noise: general.ini
+`[PHYSICS_EXPERIMENTS_DONE]` `TYRE_SHIFT_SURFACE_PROPERLY`, `TYRE_SINE_ALTERS_NORMALS`, `TYRE_PERLIN_SURFACE_NOISE`,
+each default true, see "C5l Resume 23"), and `surfaces_fx.ini [BASIC] ENABLED` (default 0; makes the extension's
++0x268, G5's `map`).
+
+### C5l Resume 23: Surfaces FX (+0x43acd0), the three bytes, G7's size
+
+**The extension's +0x268 is CSP's Surfaces FX object, not a tyre ini key.** Its maker is +0x43add0 (called per
+car by the surfaces_fx.ini loader +0x439f90 and at car load by +0x7ecc50): it builds the object (8 B holder → 512 B,
+first qword the car's extension) only when all hold:
+- the global byte +0x27f8858 is set: +0x439f90 reads `surfaces_fx.ini [BASIC] ENABLED` (**default 0**, CSP ships
+  `ENABLED=0`), and only when the flags object `[+0x2821078]+22` is 0 (else the byte stays 0);
+- the car's tyres.ini `[HEADER] VERSION` ≥ 10;
+- not `[_EXTENSION] DISALLOW_SURFACESFX` (true) in tyres.ini.
+Otherwise nothing is made (car reset +0x58d330 calls the reset +0x4394b0 only when +0x268 is set).
+
+Proven in process: with `surfaces_fx.ini` `[BASIC] ENABLED=1` in the run's `cfg/extension` (runner
+`re/scratch/taskC5l/r23/q.sh`, `SFX=1`), VRC alpha 2026 (VERSION 10) takes G5's `map` branch on every call (400
+steps: 1600 of 1600, 0 differ, the wet result taken from CSP); BDC S14 (VERSION 1) stays 0. tc_thermal is VERSION
+10 too, so no new test car is needed: the switch is a CSP config, not a car key.
+
+**Not ported (rule 32): about 12 KB of code, 2-3 sessions.** +0x43acd0 → +0x439130 (0x37c) per wheel: reloads
+its parameters (+0x4363d0, 0xf74: tyres.ini `[FRONT]`/`[REAR]` or per compound `_SFX_*` keys and LUTs:
+`_SFX_BASE_FORCE_MULT_K`, `_SFX_LOAD_MULT_K`, `_SFX_TREAD_*`, `_SFX_SIDE_*`, `_SFX_THREAD_LUT`, `_SFX_SLIP_LUT`,
+`_SFX_LOAD_LUT`, `_SFX_ICE_*` ...) when the compound changes; two per-wheel byte counters (≤ 20) rise on surface
+entries with byte 18 set (gravel force, +0x437600, 0xff0) or kind 7 / kind 8 without byte 18 (ice, +0x4385f0,
+0xb38) and fall otherwise; writes the record's +0x2280 / +0x2284 + wheel, +0x21c0 + 4·wheel and +0x2260 + 4·wheel
+(×0.99: G5's `smooth`). On Spa's tarmac only the falling path runs; the gravel and ice paths need a track with
+such surfaces (none found yet). The port keeps `ContactCalls::map` (the wet result as given) and its one log line.
+
+**The three bytes** (written by general.ini's loader +0x1402bd0 through +0x13fcbb0): section
+`[PHYSICS_EXPERIMENTS_DONE]`, default **true**; the key's value counts only when `[+0x2821078]+22` and `+17` are 0
+(else true):
+| Byte | Key | G5 / row use |
+|---|---|---|
+| +0x2803214 | `TYRE_SHIFT_SURFACE_PROPERLY` | row 4's mode 2; the cast's noise done (rbp−0x6e) |
+| +0x2803215 | `TYRE_SINE_ALTERS_NORMALS` | the sine normal (+0x69f060) |
+| +0x2803216 | `TYRE_PERLIN_SURFACE_NOISE` | the kind −1 noise |
+
+**G7 (+0x6a511d..+0x6a5c47): 551 instructions, 67 calls (64 direct to 41 targets, 3 through registers).** Most are std::string / small helpers;
+the work: +0x69e640 (0x28d), +0x6a0290 (0xd1), +0x6a6940, +0xb102a0 (0x166), +0x14a6100 / +0x14a2120,
++0x72d200 (0x12d, 6 calls), +0xf4cd50 / +0xf4cb70, +0x887030 (0x4ba) and +0x886be0 (0x444); five RTTI
+dynamic_casts (+0x1d93344 on 0x182767298 / 0x182767270), four import calls through 0x1827f97e8, 0x1827f97b8,
+0x1827f97c0 and 0x1827f9780 (acs functions to be named), five vtable calls. About G5 + G6's size with ~4 KB of
+callees: one session on its own; a likely split is at +0x6a57c0 (the first half the wheel's physics calls, the
+second the casts and the two 1 KB calls), to be checked against the blocks.
 
 ### Left for the renderer phase (C5l)
 
