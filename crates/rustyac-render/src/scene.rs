@@ -507,21 +507,23 @@ impl Scene {
     }
 
     /// `TrackAvatar::TrackAvatar` 0x1401c5250, after the helpers were hidden: every node whose
-    /// name starts with `AC_POBJECT` and whose first child is a mesh becomes a `TrackObject`
-    /// and is switched on again. The answer lists them in the order of the files, each with
-    /// its matrix.
+    /// name starts with `AC_POBJECT` (`Node::findChildrenByPrefix`, meshes and children of
+    /// another such node too) becomes a `TrackObject` and is switched on again
+    /// (`Node::setActive(true)`, that node only). The answer lists, in the order of the files,
+    /// those whose first child is a mesh, each with its matrix: only they get a body
+    /// (`TrackObject::TrackObject` 0x1401cf1a0), so only they move.
     pub fn show_track_objects(&mut self, model: NodeId) -> Vec<(NodeId, Mat44f)> {
         let mut found = Vec::new();
         let mut stack = vec![model];
         while let Some(node) = stack.pop() {
             let n = &self.nodes[node];
-            if n.name.starts_with("AC_POBJECT") && n.children.first().is_some_and(|c| matches!(self.nodes[*c].kind, NodeKind::Mesh(_))) {
-                found.push((node, n.matrix));
+            if n.name.starts_with("AC_POBJECT") {
+                if n.children.first().is_some_and(|c| matches!(self.nodes[*c].kind, NodeKind::Mesh(_))) {
+                    found.push((node, n.matrix));
+                }
+                self.nodes[node].is_active = true;
             }
             stack.extend(self.nodes[node].children.iter().rev().copied());
-        }
-        for &(node, _) in &found {
-            self.nodes[node].is_active = true;
         }
         found
     }
@@ -573,7 +575,7 @@ impl Scene {
 
     /// `TrackAvatar::processPhysicsNode` 0x1401cc5e0, the part the picture sees: every node of
     /// a track whose name starts with `AC_` (spawn points, timing gates, loose objects …) is
-    /// switched off, and with it everything below it.
+    /// switched off, at every depth, and with it everything below it.
     pub fn hide_helpers(&mut self, node: NodeId) {
         if self.nodes[node].name.starts_with("AC_") {
             self.nodes[node].is_active = false;
@@ -977,5 +979,39 @@ mod ray_picker_tests {
         assert_eq!(ray_mesh_intersect(&[0.0, 0.0, 0.0], &[0.0, 0.0, -1.0], &mesh), Some(5.0));
         assert_eq!(ray_mesh_intersect(&[0.0, 0.0, 0.0], &[0.0, 0.0, 1.0], &mesh), None);
         assert_eq!(ray_mesh_intersect(&[5.0, 0.0, 0.0], &[0.0, 0.0, -1.0], &mesh), None);
+    }
+}
+
+#[cfg(test)]
+mod track_object_tests {
+    use super::*;
+
+    fn mesh(scene: &mut Scene, name: &str) -> NodeId {
+        scene.mesh(name, Renderable::new(), MeshData { vertices: Vec::new(), indices: Vec::new(), material: None, is_renderable: true, vb: None, ib: None, compiled_indices_count: 0, compiled_vertices_count: 0 })
+    }
+
+    #[test]
+    fn every_ac_pobject_node_is_switched_on_but_only_one_with_a_mesh_first_moves() {
+        // a Kunos object (a node and its mesh of the same name), a modded one split into
+        // sub-meshes, and a helper that stays hidden
+        let mut scene = Scene::new();
+        let model = scene.node("TRACK x");
+        let kunos = scene.node("AC_POBJECT_1");
+        let kunos_mesh = mesh(&mut scene, "AC_POBJECT_1");
+        let split = scene.node("AC_POBJECT_24");
+        let sub0 = mesh(&mut scene, "AC_POBJECT_24_SUB0");
+        let sub1 = mesh(&mut scene, "AC_POBJECT_24_SUB1");
+        let helper = scene.node("AC_PIT_0");
+        let helper_mesh = mesh(&mut scene, "AC_PIT_0_MESH");
+        for (parent, child) in [(model, kunos), (kunos, kunos_mesh), (model, split), (split, sub0), (split, sub1), (model, helper), (helper, helper_mesh)] {
+            scene.add_child(parent, child);
+        }
+        scene.hide_helpers(model);
+        let moved: Vec<NodeId> = scene.show_track_objects(model).iter().map(|&(n, _)| n).collect();
+        assert_eq!(moved, [kunos, split]);
+        for n in [kunos, kunos_mesh, split, sub0, sub1] {
+            assert!(scene.nodes[n].is_active, "{}", scene.nodes[n].name);
+        }
+        assert!(!scene.nodes[helper].is_active && !scene.nodes[helper_mesh].is_active);
     }
 }
