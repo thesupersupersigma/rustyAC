@@ -7,6 +7,8 @@ d=$here/../../target/vanished_test
 n='
 '
 bad=0
+export PROOF_VANISHED=$d.shared  # never the git store's record
+head=$(git -C "$here" rev-parse HEAD)
 # every check starts with another area's list and cases.log of an earlier run
 fresh_dir() {
     rm -rf "$d"; mkdir -p "$d/cases/full" "$d/physics"
@@ -38,8 +40,17 @@ FRESH_PARTS=car check "FRESH_PARTS: nothing compared, nothing forgotten" fresh "
 check "a named area" gui "a" "IDENTICAL a" "" "a"
 # (quick/browser.txt's "if changed:" line names this case)
 VMODE=quick check "quick: an if-changed case not brought back" browser "docs/flags.md, web_pack's options${n}x" "IDENTICAL x" "" "docs/flags.md, web_pack's options${n}x"
+: > "$PROOF_VANISHED"
+check "reported gone in a checkout once" gui "a${n}b" "IDENTICAL a" "gui b" "a"
+printf '%s\tfull\tgui b\n' "$head" > "$PROOF_VANISHED"
+check "reported gone by the other checkout at a commit HEAD has" gui "a${n}b" "IDENTICAL a" "" "a"
+printf '%s\tquick\tgui b\n' "$head" > "$PROOF_VANISHED"
+check "reported gone, but in the other mode" gui "a${n}b" "IDENTICAL a" "gui b" "a"
+printf '0000000000000000000000000000000000000000\tfull\tgui b\n' > "$PROOF_VANISHED"
+check "reported gone at a commit HEAD has not" gui "a${n}b" "IDENTICAL a" "gui b" "a"
+: > "$PROOF_VANISHED"
 [ "$(cat "$d/cases/full/physics.txt")" = "p1${n}p2" ] && echo "ok    a named area leaves the other areas' lists" || { echo "WRONG a named area changed another area's list"; bad=1; }
 got=$(PROOF_RETIRED=$d/retired.txt bash "$here/vanished.sh" "$d" full gui physics)
 [ "$got" = "physics p2" ] && echo "ok    a full run compares every area" || { echo "WRONG a full run printed [$got]"; bad=1; }
-rm -rf "$d"
+rm -rf "$d" "$PROOF_VANISHED"
 exit $bad
