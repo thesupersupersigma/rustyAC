@@ -1,0 +1,133 @@
+# How honest are the proofs? (Task A1, 2026-12-09)
+
+rustyAC proves a system by running the real game's code (`acs.exe`, and CSP) in the same process next
+to the port, and comparing the two. That only works if the **game side really runs the game's code**.
+Wherever the oracle does by its own hand what the game would do, the port can be wrong in the same way
+and the proof still says IDENTICAL.
+
+That is how Monza's chicane barriers went missing (Task B3): the render oracle held a copy of the
+port's rule for which track objects show, so both sides agreed on the same mistake, and no render case
+had one of those objects in view anyway. B3 replaced that copy with the game's own
+`findChildrenByPrefix` and `setActive`.
+
+This page lists the other places like that, and what the proofs never look at.
+
+**How the list was made.** A search through the game sides of `tools/render_oracle`, `tools/car_oracle`,
+`tools/csp_oracle`, `tools/audio_oracle`, `tools/ode_oracle`, `tools/tyre_oracle`, `tools/sctm_oracle`
+and the proof scripts for code that builds, decides, reads or reshapes something in the game's place
+(about 70,000 lines). Every hit was then read. It is not a line-by-line review: an entry can still be
+missing, mostly in the GUI oracle's many stand-ins, which were sampled rather than all read.
+
+Not on the list: reading the game's memory into the port's shape, and feeding both sides the same
+inputs (a tape, a pose, a script's clicks). Stand-in objects that only *answer* the game's questions
+(a clock, a socket, a GUI parent) are inputs too, unless they decide something the port also decides.
+
+## 1. Where the game side does the game's work by hand
+
+Ordered by how much each one worries us: what a wrong port could hide there, and how many cases rest on it.
+
+| # | Where | What the oracle does by hand | The game's own code | What a wrong port could hide | Size |
+|---|---|---|---|---|---|
+| 1 | render: `frames.rs` (track spec), `ac.rs` 856-874 | Which track models load, in which order and where, comes from the **port's** `models.ini` reader (`loader::track_models`) and the port's placing (`loader::top_node_matrix` via `frames::placed`); a missing file is dropped by the port's rule | the loop over `models.ini` in `TrackAvatar::init3D` 0x1401c8740, on the game's `INIReader` | a model left out, loaded twice, in the wrong order or in the wrong place, on every track case | 1 session |
+| 2 | render: `ac.rs` 789 `hide_helpers` | Hides every node whose name starts with `AC_`: the same code as the port's `Scene::hide_helpers` (`scene.rs` 579). B3's twin, the "hide" half | `TrackAvatar::processPhysicsNode` 0x1401cc5e0 (376 bytes) | a helper drawn that the game hides, or a real object hidden | 1-2 hours |
+| 3 | proof script: `csp.sh` 469 (`view=`) | The CSP rows' verdict leaves out 16 members of the car's state (whole `tyre_thermal_states`, `wheel_angular_speed`, `acc_g`, `ride_height`, `normalized_spline_position`, `caster` and more), because rustyAC's state record (`rustyac-game/src/view.rs`) does not fill them like the game | nothing to call: the port must fill them (they are also what apps and shared memory read), or the compare must mask only the half that is the view's | any CSP-mode difference in those values, including CSP's own tyre thermal model | 1 session |
+| 4 | car: `game/pit.rs` (`GamePit::window`) | The mandatory pit window's opening, closing and black flag are "written out here a second time from the listing" | the online path of `RaceManager::update` (needs `Sim::client`; `net.rs` already builds an `ACClient`) | a wrong pit window or a black flag that never comes | 1 session |
+| 5 | car: `setup_screen.rs` 27, `game.rs` 1828 | What the setup screen does to every car at session start: the default compound and each setup item's round trip through its spinner, mirrored from the listing | `SetupScreen::loadINI` 0x14017d950, `SetupTab::addItem` 0x140183850, the spinner job 0x140183620 (the GUI oracle already builds setup screens) | a wrong start value of any setup item: every physics case starts from these | 1 session |
+| 6 | car: `game.rs` 1856 `load_saved_setup` | A saved setup's gear, tyre, fuel and TC tabs by hand: gear ratios from the port's `.rto` reader, the compound count, a 30 l tank when `MAX_FUEL` is 0, the TC steps | the setup screen's tab handlers (lambda 0x140171560 and the others) | a saved setup applied differently | 3 hours (with 5) |
+| 7 | render: `ac.rs` 1387 | The pit box marker's show/hide/place rules are the **port's** (`PitIndicator::rules_only`) | `PitStop::update` (the GUI oracle's `gui_ac_pit.rs` already builds a `PitStop`) | a marker that shows when the game's would not, or in the wrong place | 3 hours |
+| 8 | render: `ac_car.rs` 664-1000 | `CarAvatar::init3D` by hand around the game's constructors: the order of calls, the two transform nodes, taking `CINTURE_OFF` out of the tree, and `GRAPHICS_OFFSET`, `GRAPHICS_PITCH_ROTATION`, `DRIVEREYES` and `MIRROR_POSITION` read with the port's INI reader | `CarAvatar::init3D` 0x1400d3b90 (needs most of `Sim`) | the wrong seat belt shown, a car drawn offset or tilted | 1 session |
+| 9 | render: `ac_car.rs` 1192-1230 | `CarAvatar::update`'s steering wheel matrix (the port's `xm_matrix_multiply`) and its driver block (which of the two driver models shows, the special camera that hides it) | `CarAvatar::update` 0x1400db830 | a driver or steering wheel shown or hidden wrongly | 4 hours |
+| 10 | render: `frames.rs` 286, `ac.rs` 1032 | The time-attack gates come from the port's `overlays.ini` reader, or from the port's own `create_overlays` text when the track has no file | `TimeAttack::TimeAttack` 0x1401b7e20 reading the file; `createAndSaveOverlays` (already run when `RENDER_ORACLE_OVERLAYS` is set) | gates in the wrong place | 3 hours |
+| 11 | render, car, csp, audio: `IniReader::load` on the game side (`frames.rs` 404, 672-690, `ac_car.rs` 204, 277, 923, `ac.rs` 1263, 1355, `audio_oracle/crew.rs` 49, ...) | Values from the car's and track's ini files read with the **port's** INI reader and written into the game's objects: steer lock, gear count, tyre widths, the sun's angles of `lighting.ini`, `skidmarks.ini`, the crew's textures, the pit crew's timeline | the game's `INIReader` (`race_ini.rs` already calls it) | an INI-reading rule (a default, a comment, a repeated key) wrong on both sides | 4 hours |
+| 12 | audio: `harness.rs` 311 | The cars ranked by distance to the listener (which car gets which sound detail), from the listing of `Sim::update`, with a stable sort | the block at 0x14019f39d inside `Sim::update` (no function of its own) | a wrong ranking when cars are at equal distance or in the pits | 2 hours |
+| 13 | audio: `crew.rs` 69 | The pit crew's timeline numbers on the game's side come from the port's `CrewTimeline::read` | `PitCrew`'s constructor reading `pitcrewtyre.ini` | wrong wheel-gun timing | 2 hours |
+| 14 | car: `race.rs`, `net.rs`, `pit.rs`, `ghost.rs`, `replay.rs`, `telemetry.rs`; render: `ac_car.rs` 1323 | Main-thread objects laid out by hand "as the constructor leaves them": `RaceManager` (constructor and `loadSessions`), `ACClient` (constructor and handshake), `PitStop` and `QuickMenuPitstop` (menu items from the port's reading of `setup.ini`), the ghost, replay and telemetry recorders; the render ghost from the port's `GhostCarRecorder::load_bytes` | each object's constructor, which wants a whole `Sim` | a member the constructor sets differently from the listing | 2 sessions (all of them) |
+| 15 | render: `ac.rs` 80 | `Track::rayCast` answered by the port's ray on the port's track (pit boxes put on the road, the ideal line) | `Track::rayCast` 0x140278bb0 on the game's track | little: the physics area proves the port's track rays against the game | 1 session |
+| 16 | render GUI: `ac.rs` 467 | Every `operator new` of the GUI oracle's game side returns zeroed memory (for FW1's index buffer); now listed in `differences.md` | narrow it to the one buffer | a GUI read of memory the game never sets | 3 hours |
+| 17 | sctm: `sctm.rs`, `ini.rs` | The SCTM's values copied in by the oracle's own small reader instead of `Tyre::init` | `Tyre::init` (tyre_oracle `coverage` already compares its loads with the Rust loader) | little | 2 hours |
+| 18 | render GUI: `gui_ac_hud2.rs` | `FlagManager`'s three checks cut out (a script sets the flag); `FuelLight` laid out by hand | the referee's checks (proven in Task 28) and `FuelLight`'s constructor | little | 2 hours |
+
+**Open work, added up:** 8 sessions and 30 hours (about 14 sessions in all at one session per
+5 hours of work). In the order we would do them: 2, 1, 3, 5 with 6, 7, 9, 4, 11, 8, 10, 12, 13,
+16, 14, 15, 17, 18. Entry 2 comes first because it is small and is exactly B3's kind of copy.
+
+**The CSP oracle** came out clean: CSP's code runs on its own, the oracle only reads its memory into
+the port's shape, and the branches it forces (to reach code no installed car reaches) are forced the
+same on both sides, as the "port all of it" rule allows. Its `--world` stage steps CSP's world with the
+port's contact joints on purpose, to look at the solver alone; the joints are compared on their own.
+**The ODE and tyre oracles** build their rigs from fake objects around the game's own `Tyre`, solver
+and maths functions: inputs, not decisions.
+
+### Memory the game never sets (rule 18)
+
+Zeroing memory the game never writes is allowed when `differences.md` lists it. Six places were not
+listed. Task A1 listed them under "Repeatability": `SuspensionML`'s four members, the replay frame's
+gaps and saved stack bytes, `bounce_vel`, the GUI oracle's zeroed `operator new`, CSP's
+`Car+0x2b0` and the tyre extension's masked bytes. The ones that were listed already are the YEBIS
+glare scale and AO flag, the glare ghost's stack, `FFPostProcessor`'s type and the `SurfaceDef`
+stack bytes.
+
+## 2. What no proof case looks at
+
+From the code and the case lists (`tools/proofs/render_list.txt`, 240 cases; `gui_list.txt`).
+"Covered" means a case turns the feature on, or uses a car or track that has it. It does not mean the
+thing is in view: that is B3's other lesson, and this table cannot tell it from the case list alone.
+
+### Render: track and car features
+
+| Feature | Case that covers it | Cheapest case to add |
+|---|---|---|
+| Loose objects (`AC_POBJECT`) | rb3_01 (Monza) | |
+| Crowds (`CameraFacing`) | Task 22 cases (r22_*) | |
+| Track grooves (`DynamicTrackManager`) | Task 22 cases | |
+| Start lights and the semaphore | `--set tts` cases (10) | |
+| Pit lane crew (lollipop men) | r22c_13, r22c_14 | |
+| Pit box marker | r22c_13 (`--view pit`) | (its rules are the port's: entry 7) |
+| Tyre changers (`--set crew`) | **none** | r22c_13 with `--set pitstate=1,crew=<seconds>` |
+| Ghost car (`--ghost`) | **none** | any spa F2004 case with `--ghost` of a ghost file saved by car_oracle's `multi --ghost` |
+| Exhaust flames (`Flames`) | **none** | a Kunos car whose data has `flames.ini`, chase view at the limiter on a launch tape (which car: not looked up) |
+| Engine smoke (`EngineSmoke`) | **none** | a damaged-engine tape on any case car |
+| Dirt on the car (`--set dirt`) | **none** | r21-style F2004 chase case with `--set dirt=...` |
+| Brake disc glow (`BrakeDiscGraphics`) | **none** on purpose (only incidental) | F2004 rear view on a heavy-braking tape |
+| Skid marks | only incidental (tapes that slide) | F2004 `spa_launch` tape, rear view |
+| Animated suspensions (`USE_ANIMATED_SUSPENSIONS=1`) | unknown (which case cars use it was not looked up) | a Kunos car with the key, chase view |
+| Damage (`--set damage`) | 1 case | |
+| Ideal line, time-attack gates | `--set ideal` (4), `--set gate` (3) | |
+| Mirrors, virtual mirror, cube map | 21, 11, 8 cases | |
+| Digital and analog dashboards | 25 `--view dash` cases (F2004, M3 E30, 488 GT3 and others) | |
+| LOD switching | 8 `--view far` cases | |
+| Headlights, brake lights, flash | `--set lights` (4), `--set flash` (1) | |
+| Tyre blur, tyre smoke | 9, 13 cases | |
+| Waving track flags (`ksFlags`) | Imola is a case track and has them; **not checked** that a case has them in view | an Imola pose facing the flags |
+
+### Render: shaders installed Kunos content uses that no case's car or track has
+
+Found with `kn5_info --materials` over every installed track and each car's main `.kn5`
+(`re/scratch/taskA1/shaders.py`). Only Kunos content counts; cockpit and LOD files other than the
+main one were not scanned.
+
+| Shader | Used by | Cheapest case |
+|---|---|---|
+| `ksCarPaintSimple` | 12 Kunos cars (Audi Sport quattro, Escort Mk1, GT40, Lotus 72D, Porsche 917 K, ...) | `ks_ford_escort_mk1` on magione, chase view |
+| `ksSkinnedMesh_NMDetaill` | 23 Kunos road cars (MX-5, GT86, Supra, 370Z, ...) | `ks_mazda_miata` on magione, chase view |
+| `ksOrenNayar` | `lotus_evora_s`, `lotus_evora_s_s2` | `lotus_evora_s` on magione, chase view |
+| `ksPerPixelMultiMap_damage` | `ks_zandvoort` | ks_zandvoort, one pose (the track is not in any case) |
+| `ksPerPixelNM_UV2` | `ks_zandvoort` | the same case |
+
+### GUI
+
+Every app and form the port has (`crates/rustyac-gui/src`: the 40 `app_*` modules, the HUD, the
+leaderboards, the ESC and pause menus, the pit menu, the setup screen's tabs, the replay bar, the
+special events' HUDs) has at least one case in `gui_list.txt`. Branches inside them were not
+surveyed here.
+
+### Not surveyed
+
+Physics, sound, AI and network features: Part 2 was asked for render and gui first, and stopped there.
+
+## 3. What was fixed
+
+- The six unlisted zeroings and masks above: listed in `differences.md` (docs only, so no proof run).
+
+No code entry of Part 1 was small enough to fix in minutes: each needs a game function called on
+objects the oracle does not have yet.
