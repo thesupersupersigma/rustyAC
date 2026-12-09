@@ -42,6 +42,7 @@ mod rate;
 mod collider;
 mod post;
 mod end;
+mod finish;
 mod rayproc;
 mod dload;
 mod inipp;
@@ -1034,7 +1035,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1208,6 +1209,14 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x6a_5045 => end::slip_call(context, step, GetCurrentThreadId()),
             0x6a_4b1c | 0x6a_4b21 | 0x6a_4cec | 0x6a_4d88 | 0x6a_4f60 => end::call(context, dll, at - dll, GetCurrentThreadId()),
             _ => end::end(context, dll, step, GetCurrentThreadId()),
+        }
+    } else if step != usize::MAX && dump == 'J' {
+        // Task C5l Resume 24: the record tyre step's end, G7 part 1, against csp::tyre_finish
+        let dll = DLL_BASE.load(Ordering::Relaxed);
+        match at - dll {
+            0x6a_511d => finish::start(context, dll, step, GetCurrentThreadId()),
+            0x6a_582b => finish::end(context, step, GetCurrentThreadId()),
+            rva => finish::call(context, rva, GetCurrentThreadId()),
         }
     } else if step != usize::MAX && dump == 'M' {
         // Task C5l Resume 16: CSP's Car::updateColliderStatus detour against csp::collider
@@ -2736,7 +2745,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &rayproc::finish() + &rayproc::alt_finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &rayproc::finish() + &rayproc::alt_finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {

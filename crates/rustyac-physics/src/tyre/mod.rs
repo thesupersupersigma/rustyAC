@@ -33,7 +33,7 @@ pub use sctm::{calc_load_sens_mult, VanillaSctm};
 pub use status::{TyreExternalInputs, TyreInputs, TyreStatus};
 pub use thermal::{TyreThermalPatch, VanillaTyreThermalModel};
 pub use vanilla_tyre::{
-    angular_speed_tail, ks_calc_camber_rad, ks_calc_contact_patch_length, ks_calc_slip_angle_rad,
+    angular_speed_tail, stays_locked, ks_calc_camber_rad, ks_calc_contact_patch_length, ks_calc_slip_angle_rad,
     VanillaTyre,
 };
 

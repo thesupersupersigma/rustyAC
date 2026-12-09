@@ -143,6 +143,17 @@ pub fn angular_speed_tail(torque: f32, inertia: f32, dt: f32, [speed, old]: [f32
     (speed, new, locked)
 }
 
+/// `Tyre::updateLockedState`'s test for a locked wheel (also CSP's +0x6a0290 with a tyre extension, the
+/// same compares): it stays locked while the brake holds the tyre's torque, it turns slower than 1 and
+/// is not driven.
+pub fn stays_locked(abs_override: f32, brake: f32, hand: f32, radius: f32, fx: f32, speed: f32, driven: bool) -> bool {
+    let mut b = abs_override * brake;
+    if !(b > hand) {
+        b = hand;
+    }
+    b.abs() >= (radius * fx).abs() && !(speed.abs() >= 1.0) && !driven
+}
+
 fn sign(x: f32) -> f32 {
     if x > 0.0 {
         1.0
@@ -1336,15 +1347,8 @@ impl VanillaTyre {
         if !self.status.is_locked {
             return;
         }
-        let hand_brake_torque = self.inputs.hand_brake_torque;
-        let mut brake_torque = self.abs_override * self.inputs.brake_torque;
-        let tyre_torque = (self.status.loaded_radius * self.status.fx).abs();
-        if !(brake_torque > hand_brake_torque) {
-            brake_torque = hand_brake_torque;
-        }
-        self.status.is_locked = brake_torque.abs() >= tyre_torque
-            && !(self.status.angular_velocity.abs() >= 1.0)
-            && !self.driven;
+        let s = &self.status;
+        self.status.is_locked = stays_locked(self.abs_override, self.inputs.brake_torque, self.inputs.hand_brake_torque, s.loaded_radius, s.fx, s.angular_velocity, self.driven);
     }
 
     /// `Tyre::updateAngularSpeed` @ 0x140284fa0: integrates the wheel speed (non-driven
