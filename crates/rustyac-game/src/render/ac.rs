@@ -1015,7 +1015,7 @@ FILTER=default
         }
         self.scene.compile(&self.graphics, model);
         self.scene.add_child(self.track_node, model);
-        self.scene.hide_helpers(model);
+        self.scene.process_physics_node(model);
         // TrackAvatar::TrackAvatar: a TrackObject per AC_POBJECT node, which is switched on again
         self.object_nodes = self.scene.show_track_objects(model);
         // TrackAvatar::initDynamicObjects

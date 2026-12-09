@@ -145,7 +145,7 @@ fn e30_at_magione_is_the_games() {
     }
     scene.compile(&graphics, model);
     scene.add_child(track_node, model);
-    scene.hide_helpers(model);
+    scene.process_physics_node(model);
 
     // Sim::createCamera, RaceManager::initLighting, TrackAvatar::TrackAvatar, the weather
     let mut camera = CameraForward::new(&mut graphics, false).expect("the camera");

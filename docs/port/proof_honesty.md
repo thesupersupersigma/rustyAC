@@ -131,3 +131,41 @@ Physics, sound, AI and network features: Part 2 was asked for render and gui fir
 
 No code entry of Part 1 was small enough to fix in minutes: each needs a game function called on
 objects the oracle does not have yet.
+
+## 4. Task A2: entries 2, 1 and 3 (2026-12-09)
+
+**Resume here:** Part 1 (entry 2) done. Next: Part 2 (entry 1, `TrackAvatar::init3D`'s loop over
+`models.ini`), then Part 3 (entry 3, the CSP rows' `view=` mask), then this section's totals.
+
+### Entry 2: hiding the helpers (done)
+
+- **The game side now calls** `TrackAvatar::processPhysicsNode` 0x1401cc5e0 on the game's loaded track
+  model, as `TrackAvatar::initPhysics` 0x1401ca440 does, on a `TrackAvatar` holding a real
+  `PhysicsEngine`'s `Track` (`Track::Track` 0x140277100) and the game's own `SurfacesManager`
+  0x1401ae9b0 (it reads `system/data/surfaces.ini` and the track's `data/surfaces.ini`, copied into
+  the oracle's scratch root), and the game's own `physicsStats.groups` map head (0x1401c6d30). So
+  `addPhysicsMesh` 0x1401c78e0 runs too, collision meshes and all. Still not the game's: the AI spline
+  `initPhysics` loads after it (nothing in the picture reads it), and the frame's rays, which stay the
+  stand-in's of entry 15 on a second `TrackAvatar`.
+- **What the copy had hidden:** `addPhysicsMesh` sets `Mesh::isStatic` (Renderable +0x100) on every
+  mesh whose name starts with a sector number (`NKUtils::getSectorID` not 0) and which has vertices.
+  `CameraMeshFilter::isVisible` 0x140219af0, the only reader of that byte in `acs.exe`, then takes the
+  mesh's bounding sphere as it is, without the world matrix. The port never set it. Fixed in
+  `Scene::process_physics_node` (was `hide_helpers`), with a unit test.
+- **No case turned DIFFERENT**, and none could on installed content: the flag changes a picture only
+  where a physics mesh's world matrix is not the identity, and the only such meshes installed are two
+  on `acu_mexico_2021` (`AHR_EuroRacers2022.kn5`, `00871b10_meb_*`, moved 3 to 7 cm). Kunos layouts
+  that place a model off the origin (`100.kn5` of `ks_barcelona`, `ks_highlands`, `ks_nordschleife`
+  endurance, `ks_nurburgring`, `ks_black_cat_county`) place no physics mesh. (Scan:
+  `re/scratch/taskA2/static_scan.py`.)
+- **So the compare now looks at the flags themselves:** every track case writes each track node's
+  `isActive`, and `isStatic` for what the game's own `dynamic_cast<Mesh>` takes, after
+  `processPhysicsNode` and the track objects (`<frame>.ac.nodes` / `.port.nodes`), and `compare` prints
+  `track nodes: ...` and fails on any line that differs. With the port's old rule (no static flag) the
+  first `vhe_interlagos` case turns DIFFERENT at `1kerb003`; with the new rule all ten tracks of
+  `render_list.txt` (one case each: `r20_01` to `r20_04`, `r21_26`, `r22_23`, `r22c_03`, `r22c_04`,
+  `r22c_09`, `r22c_10`) are IDENTICAL, 327 to 4168 nodes each. The other 231 rows use the same ten
+  tracks, so their flags are the same.
+- **New case `ra2_01`** (`--track monza --view pit`, also a quick sample): Monza's pit box from the pit
+  lane. `AC_PIT_0`'s marker mesh and the crews' `AC_CREW_*` meshes are in view and switched off by the
+  game; with the port showing `AC_` nodes, it draws 342 more meshes (39266 pixels differ).

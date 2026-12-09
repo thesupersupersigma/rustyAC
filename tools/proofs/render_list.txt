@@ -298,3 +298,7 @@ rb1_06 | --track spa --view chase --car ks_ferrari_f2004 --tape oracle/audio/ks_
 # AC_POBJECT* node, the meshes under the object's node too): the eight serraglio barriers of monza's first
 # chicane in view (e30_monza_objects.pose: e30_magione.pose moved to x -115, z -645, facing +z)
 rb3_01 | --track monza --view chase --car bmw_m3_e30 --pose crates/rustyac-render/tests/data/e30_monza_objects.pose
+# -- Task A2: the game's own TrackAvatar::processPhysicsNode on the game side. Monza's pit box from the
+# pit lane, no car: AC_PIT_0..25 and the crews' AC_CREW_* hold drawable meshes the game switches off
+# (with them shown the port draws 342 more meshes); the track nodes' isActive / isStatic are compared too
+ra2_01 | --track monza --view pit

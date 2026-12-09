@@ -56,6 +56,22 @@ const VA_GROOVE_SHOW_HANDLER: usize = 0x1_4019_6bc0; // … and of evOnRenderEnd
 const VA_INIT_DYNAMIC_OBJECTS: usize = 0x1_401c_9840; // TrackAvatar::initDynamicObjects()
 const VA_UPDATE_DYNAMIC_OBJECTS: usize = 0x1_401c_cb30; // TrackAvatar::updateDynamicObjects(float)
 const VA_NODE_SET_ACTIVE: usize = 0x1_400a_44f0; // Node::setActive(bool)
+const VA_PHYSICS_ENGINE_CTOR: usize = 0x1_4026_2430; // PhysicsEngine::PhysicsEngine()
+const VA_TRACK_CTOR: usize = 0x1_4027_7100; // Track::Track(PhysicsEngine*, const wstring& name, const wstring& config)
+const VA_SURFACES_MANAGER_CTOR: usize = 0x1_401a_e9b0; // SurfacesManager::SurfacesManager(TrackAvatar*)
+const VA_PHYSICS_GROUPS_HEAD: usize = 0x1_401c_6d30; // std::map<int, int>'s _Buyheadnode (TrackAvatar::TrackAvatar)
+const VA_PROCESS_PHYSICS_NODE: usize = 0x1_401c_c5e0; // TrackAvatar::processPhysicsNode(Node*)
+const VA_RT_DYNAMIC_CAST: usize = 0x1_4039_994a; // __RTDynamicCast
+const VA_NODE_TYPE_DESCRIPTOR: usize = 0x1_4152_6c88; // Node's RTTI type descriptor
+const VA_MESH_TYPE_DESCRIPTOR: usize = 0x1_4152_6ca8; // Mesh's RTTI type descriptor
+const PE_SIZE: usize = 0x278;
+const TRACK_AVATAR_SIZE: usize = 0x308;
+const TA_NAME: usize = 0x10;
+const TA_CONFIG: usize = 0xa0;
+const TA_MODEL: usize = 0xf0;
+const TA_PHYSICS_TRACK: usize = 0xf8;
+const TA_SURFACES_MANAGER: usize = 0x250;
+const TA_PHYSICS_GROUPS: usize = 0x2c0;
 const VA_KS_RANDOMIZE: usize = 0x1_4004_b290; // ksRandomize(unsigned int): srand
 const VA_SKYBOX_UPDATE_CLOUDS_ANIMATION: usize = 0x1_4021_dad0; // SkyBox::updateCloudsAnimation(float)
 pub(crate) const VA_AI_SPLINE_CTOR: usize = 0x1_402a_4d70; // AISpline::AISpline()
@@ -570,6 +586,8 @@ pub struct Rendered {
     pub triple: String,
     /// Task 47b: the stand-in OpenVR runtime's calls and the VR camera's matrices of each frame
     pub vr: String,
+    /// Task A2: the track's nodes' `isActive` and `isStatic` after `processPhysicsNode`
+    pub nodes: String,
 }
 
 /// The VR camera's matrices of a frame, one line each, as the bits of their numbers.
@@ -767,31 +785,63 @@ impl Game {
         Ok(node)
     }
 
-    /// The name of a node of the game.
-    pub unsafe fn node_name(&self, node: *const u8) -> String {
+    /// `TrackAvatar::initPhysics` 0x1401ca440, its `processPhysicsNode` 0x1401cc5e0 on the
+    /// track's model: the game's own, on a `TrackAvatar` that holds a real `PhysicsEngine`'s
+    /// `Track` and the game's `SurfacesManager` (read from the scratch root, as the game reads
+    /// them from its folder), so `addPhysicsMesh` marks the surfaces static and every `AC_` node
+    /// is switched off by the game's code. (The AI spline that follows does not reach the
+    /// picture; the frame's rays stay the stand-in's, entry 15 of `proof_honesty.md`.)
+    unsafe fn process_physics_node(&self, track: &crate::frames::TrackSpec, model: *mut u8) -> Result<(), String> {
+        let acs = &self.acs;
+        let io = |e: std::io::Error| e.to_string();
+        // SurfacesManager::SurfacesManager: system/data/surfaces.ini, then
+        // content/tracks/<name>[/<layout>]/data/surfaces.ini, relative to the working folder
+        let game = rustyac_physics::track::loader::game_root(std::path::Path::new(&track.folder)).ok_or_else(|| format!("{} is not inside a game folder", track.folder))?;
+        std::fs::create_dir_all("system/data").map_err(io)?;
+        std::fs::copy(game.join("system/data/surfaces.ini"), "system/data/surfaces.ini").map_err(io)?;
+        let to = if track.layout.is_empty() { format!("content/tracks/{}/data", track.name) } else { format!("content/tracks/{}/{}/data", track.name, track.layout) };
+        // what an earlier run left must not be read
+        let _ = std::fs::remove_file(format!("{to}/surfaces.ini"));
+        let from = std::path::Path::new(&track.data_folder).join("data/surfaces.ini");
+        if from.is_file() {
+            std::fs::create_dir_all(&to).map_err(io)?;
+            std::fs::copy(&from, format!("{to}/surfaces.ini")).map_err(io)?;
+        }
+        let engine = acs.alloc(PE_SIZE);
+        let engine_ctor: extern "C" fn(*mut u8) -> *mut u8 = std::mem::transmute(acs.va(VA_PHYSICS_ENGINE_CTOR));
+        engine_ctor(engine);
+        let avatar = acs.alloc(TRACK_AVATAR_SIZE);
+        write_wstring(acs, avatar.add(TA_NAME), &track.name);
+        write_wstring(acs, avatar.add(TA_CONFIG), &track.layout);
+        wr(avatar, TA_MODEL, model);
+        let track_ctor: extern "C" fn(*mut u8, *mut u8, *const u8, *const u8) -> *mut u8 = std::mem::transmute(acs.va(VA_TRACK_CTOR));
+        track_ctor(avatar.add(TA_PHYSICS_TRACK), engine, wstring(acs, &track.name), wstring(acs, &track.layout));
+        let manager_ctor: extern "C" fn(*mut u8, *mut u8) -> *mut u8 = std::mem::transmute(acs.va(VA_SURFACES_MANAGER_CTOR));
+        manager_ctor(avatar.add(TA_SURFACES_MANAGER), avatar);
+        // TrackAvatar::TrackAvatar: physicsStats.groups, a std::map<int, int>
+        let head: extern "C" fn(*mut u8) -> *mut u8 = std::mem::transmute(acs.va(VA_PHYSICS_GROUPS_HEAD));
+        wr(avatar, TA_PHYSICS_GROUPS, head(avatar.add(TA_PHYSICS_GROUPS)));
+        let process: extern "C" fn(*mut u8, *mut u8) = std::mem::transmute(acs.va(VA_PROCESS_PHYSICS_NODE));
+        process(avatar, model);
+        Ok(())
+    }
+
+    /// The track's nodes after `processPhysicsNode` and the track objects, one line each:
+    /// depth, name, `isActive`, and `isStatic` for what the game's own `dynamic_cast<Mesh>` takes.
+    unsafe fn node_flags(&self, node: *mut u8, depth: usize, out: &mut String) {
+        let cast: extern "C" fn(*mut u8, i32, usize, usize, i32) -> *mut u8 = std::mem::transmute(self.acs.va(VA_RT_DYNAMIC_CAST));
         let s = node.add(0xb8);
         let (length, capacity): (usize, usize) = (rd(s, 0x10), rd(s, 0x18));
         let text = if capacity >= 8 { rd::<*const u16>(s, 0) } else { s as *const u16 };
-        String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
-    }
-
-    /// The children of a node of the game.
-    pub unsafe fn children(&self, node: *const u8) -> Vec<*mut u8> {
+        let name = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        let mesh = cast(node, 0, self.acs.va(VA_NODE_TYPE_DESCRIPTOR), self.acs.va(VA_MESH_TYPE_DESCRIPTOR), 0);
+        let is_static = if mesh.is_null() { String::new() } else { format!(" static={}", rd::<u8>(mesh, 0x100)) };
+        out.push_str(&format!("{depth} {name:?} active={}{is_static}\n", rd::<u8>(node, 0xd8)));
         let (begin, end): (*const *mut u8, *const *mut u8) = (rd(node, 0x90), rd(node, 0x98));
-        if begin.is_null() {
-            return Vec::new();
-        }
-        std::slice::from_raw_parts(begin, end.offset_from(begin) as usize).to_vec()
-    }
-
-    /// `TrackAvatar::processPhysicsNode` 0x1401cc5e0, the part the picture sees: every node
-    /// whose name starts with `AC_` (spawn points, timing gates, loose objects …) is switched off.
-    unsafe fn hide_helpers(&self, node: *mut u8) {
-        if self.node_name(node).starts_with("AC_") {
-            wr(node, 0xd8, 0u8);
-        }
-        for child in self.children(node) {
-            self.hide_helpers(child);
+        if !begin.is_null() {
+            for &child in std::slice::from_raw_parts(begin, end.offset_from(begin) as usize) {
+                self.node_flags(child, depth + 1, out);
+            }
         }
     }
 
@@ -855,6 +905,7 @@ impl Game {
         let compile: extern "C" fn(*mut u8, *mut u8) = std::mem::transmute(acs.va(VA_GRAPHICS_COMPILE));
         // TrackAvatar::init3D 0x1401c8740: one importer, the files of models.ini in order
         let mut track_model = std::ptr::null_mut::<u8>();
+        let mut node_flags = String::new();
         if let Some(track) = &frame.track {
             let model = self.node(&format!("TRACK {}", track.name));
             let io = self.kn5io();
@@ -869,8 +920,9 @@ impl Game {
             }
             compile(self.graphics, model);
             self.add_child(track_node, model);
-            self.hide_helpers(model);
+            self.process_physics_node(track, model)?;
             self.show_track_objects(model);
+            self.node_flags(model, 0, &mut node_flags);
             track_model = model;
         }
         // TrackAvatar::TrackAvatar 0x1401c5250: the game's own DynamicTrackManager (grooves) and
@@ -1473,7 +1525,7 @@ impl Game {
         let traverse: extern "C" fn(*mut u8, *mut u8) = std::mem::transmute(acs.va(VA_WORLD_MATRIX_TRAVERSE));
         let set_splits: extern "C" fn(*mut u8, f32, f32, f32, f32) = std::mem::transmute(acs.va(VA_CAMERA_SET_SHADOW_MAPS_SPLITS));
         let traverser = acs.alloc(0x40);
-        let mut rendered = Rendered { cube_log, frames: Vec::new(), width: 0, height: 0, triple: String::new(), vr: String::new() };
+        let mut rendered = Rendered { cube_log, frames: Vec::new(), width: 0, height: 0, triple: String::new(), vr: String::new(), nodes: node_flags };
         let (mut lights_pause, mut lights_status) = (false, -1);
         let mut told_new_session = 0;
         let mut last_console = [(0u8, 0.0f32); 4];

@@ -25,3 +25,5 @@ overlays ks_drag/drag400
 # Task Y6: depth of field without and with glare
 ry6_03
 ry6_09
+# Task A2: helpers the game hides, in view
+ra2_01

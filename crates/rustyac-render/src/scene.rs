@@ -573,16 +573,27 @@ impl Scene {
         }
     }
 
-    /// `TrackAvatar::processPhysicsNode` 0x1401cc5e0, the part the picture sees: every node of
-    /// a track whose name starts with `AC_` (spawn points, timing gates, loose objects …) is
-    /// switched off, at every depth, and with it everything below it.
-    pub fn hide_helpers(&mut self, node: NodeId) {
-        if self.nodes[node].name.starts_with("AC_") {
-            self.nodes[node].is_active = false;
+    /// `TrackAvatar::processPhysicsNode` 0x1401cc5e0, the part the picture sees, at every
+    /// depth: a `Mesh` whose name starts with a sector number is a physics surface, and
+    /// `TrackAvatar::addPhysicsMesh` 0x1401c78e0 marks it static when it has vertices (the mesh
+    /// filter then takes its bounding sphere as it is, without the world matrix); every node
+    /// whose name starts with `AC_` (spawn points, timing gates, loose objects …) is switched off.
+    pub fn process_physics_node(&mut self, node: NodeId) {
+        let n = &mut self.nodes[node];
+        if let NodeKind::Mesh(mesh) = &n.kind {
+            // `(int)` of the vertex count, tested as a dword
+            if rustyac_physics::track::surfaces::get_sector_id(&n.name) != 0 && (mesh.vertices.len() / 44) as u32 != 0 {
+                if let Some(renderable) = &mut n.renderable {
+                    renderable.is_static = true;
+                }
+            }
         }
-        let children = self.nodes[node].children.clone();
+        if n.name.starts_with("AC_") {
+            n.is_active = false;
+        }
+        let children = n.children.clone();
         for child in children {
-            self.hide_helpers(child);
+            self.process_physics_node(child);
         }
     }
 
@@ -1006,12 +1017,35 @@ mod track_object_tests {
         for (parent, child) in [(model, kunos), (kunos, kunos_mesh), (model, split), (split, sub0), (split, sub1), (model, helper), (helper, helper_mesh)] {
             scene.add_child(parent, child);
         }
-        scene.hide_helpers(model);
+        scene.process_physics_node(model);
         let moved: Vec<NodeId> = scene.show_track_objects(model).iter().map(|&(n, _)| n).collect();
         assert_eq!(moved, [kunos, split]);
         for n in [kunos, kunos_mesh, split, sub0, sub1] {
             assert!(scene.nodes[n].is_active, "{}", scene.nodes[n].name);
         }
         assert!(!scene.nodes[helper].is_active && !scene.nodes[helper_mesh].is_active);
+    }
+
+    /// `addPhysicsMesh` marks a sector-numbered mesh with vertices static, under an `AC_` node too.
+    #[test]
+    fn physics_meshes_are_static() {
+        let mut scene = Scene::new();
+        let model = scene.node("TRACK");
+        let with = |scene: &mut Scene, name: &str, count: usize| {
+            let id = mesh(scene, name);
+            if let NodeKind::Mesh(m) = &mut scene.nodes[id].kind {
+                m.vertices = vec![0; 44 * count];
+            }
+            scene.add_child(model, id);
+            id
+        };
+        let road = with(&mut scene, "1ROAD", 3);
+        let empty = with(&mut scene, "1ROAD_EMPTY", 0);
+        let plain = with(&mut scene, "TREES", 3);
+        let helper = with(&mut scene, "AC_1WALL", 3);
+        scene.process_physics_node(model);
+        let is_static = |n: NodeId| scene.nodes[n].renderable.as_ref().unwrap().is_static;
+        assert!(is_static(road) && !is_static(empty) && !is_static(plain) && !is_static(helper));
+        assert!(!scene.nodes[helper].is_active);
     }
 }
