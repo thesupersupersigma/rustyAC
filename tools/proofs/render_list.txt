@@ -302,3 +302,6 @@ rb3_01 | --track monza --view chase --car bmw_m3_e30 --pose crates/rustyac-rende
 # pit lane, no car: AC_PIT_0..25 and the crews' AC_CREW_* hold drawable meshes the game switches off
 # (with them shown the port draws 342 more meshes); the track nodes' isActive / isStatic are compared too
 ra2_01 | --track monza --view pit
+# Task A2 Part 2: the game's own TrackAvatar::init3D (models_<layout>.ini, 17 models, 100.kn5 turned by ROTATION=225 and
+# moved by POSITION); the track nodes line also compares every model's top matrix
+ra2_02 | --track ks_nordschleife --layout endurance --view chase

@@ -134,8 +134,9 @@ objects the oracle does not have yet.
 
 ## 4. Task A2: entries 2, 1 and 3 (2026-12-09)
 
-**Resume here:** Part 1 (entry 2) done. Next: Part 2 (entry 1, `TrackAvatar::init3D`'s loop over
-`models.ini`), then Part 3 (entry 3, the CSP rows' `view=` mask), then this section's totals.
+**Resume here:** Parts 1 and 2 (entries 2 and 1) done. Next: Part 3 (entry 3, the CSP rows' `view=`
+mask in `csp.sh`, the members in `rustyac-game/src/view.rs`), then this section's totals and the
+open total at the top of section 1.
 
 ### Entry 2: hiding the helpers (done)
 
@@ -169,3 +170,36 @@ objects the oracle does not have yet.
 - **New case `ra2_01`** (`--track monza --view pit`, also a quick sample): Monza's pit box from the pit
   lane. `AC_PIT_0`'s marker mesh and the crews' `AC_CREW_*` meshes are in view and switched off by the
   game; with the port showing `AC_` nodes, it draws 342 more meshes (39266 pixels differ).
+
+### Entry 1: which track models load, in which order, where (done)
+
+- **The game side now calls** `TrackAvatar::init3D` 0x1401c8740 itself, on the same `TrackAvatar` as
+  entry 2: the game's `INIReader` on `models.ini` or `models_<layout>.ini` (and the layout's mandatory
+  file), `[MODEL_n]` from 0 to the first missing, `Model::load` 0x140217d30 with one `KN5IO`, the
+  placing (`mat44f::createFromEuler` and `XMMatrixMultiply` when `ROTATION` is not zero, then
+  `POSITION` written over the translation), `GraphicsManager::compile` and `Sim::trackNode->addChild`.
+  The game reads all that from `content/tracks/<name>` under the working folder, so the oracle puts the
+  track there (`mirror_track` in `ac.rs`): its models, pictures and big binaries as hard links, every
+  other file as a copy, so no write of the oracle or the game can reach the install. Nothing on the
+  game side comes from the port's `models.ini` reader or placing any more; what is still the
+  oracle's: the DLC keys of the kn5 files (an input SteamInit gives the game) and the `Sim`/`Game`
+  stand-ins `init3D` reads `graphics` and `trackNode` from.
+- **What the copy had hidden:** `init3D` first reads `system/cfg/track_skins.ini` and adds
+  `content/tracks/<track>/skins/<NAME>` for each `[FOLDER_n]` to the importer, before any model, so
+  those pictures replace the models' own. The installed file has `FOLDER_0 NAME=default`, and ten
+  installed tracks have a `skins/default` folder (monza: `Flag_3.dds`, `flag_8.dds`; spa, imola,
+  magione, mugello, ks_vallelunga, ks_nordschleife, ks_nurburgring, ks_black_cat_county,
+  acu_mexico_2021). The port never read it: with the game's loop, monza's `r20_02` turned DIFFERENT
+  (one texture: the game's 512x512 override, the port's 256x256 from the kn5). Fixed in
+  `rustyac_render::model::track_skin_folders`, used by the game's renderer and the oracle's port side.
+- **The compare looks at the placing too:** the track nodes line now also holds each model's top
+  matrix (as bits), so every track case checks where `init3D` put each model, in view or not.
+- **Cases:** the ten tracks' rows (above) and `rb3_01` IDENTICAL; new `ra2_02`
+  (`--track ks_nordschleife --layout endurance`): a layout's `models_endurance.ini` with 17 models,
+  `100.kn5` turned by `ROTATION=225` and moved by `POSITION`, every top matrix the same bit for bit.
+- **A missing model file** (unproven by a case): the one installed (`shuto_revival_project_beta`,
+  `models_tatsumi_pa_traffic.ini` `[MODEL_4]`) is on a track the vanilla game cannot draw (it exits on
+  `stPerPixelNM_UVflow`, a CSP shader). Calling the game's `KN5IO::load` on a missing file showed it
+  reads the failed stream (version 1, values the read never set) and returned an inactive, empty,
+  childless node; the port leaves the model out. Nothing that draws differs; listed in
+  `differences.md` ("Crashes and stops").

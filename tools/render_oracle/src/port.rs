@@ -20,7 +20,8 @@ fn flags_of(scene: &Scene, node: rustyac_render::scene::NodeId, depth: usize) ->
         (rustyac_render::scene::NodeKind::Mesh(_), Some(r)) => format!(" static={}", r.is_static as u8),
         _ => String::new(),
     };
-    let mut out = format!("{depth} {:?} active={}{is_static}\n", n.name, n.is_active as u8);
+    let matrix = if depth == 1 { format!(" matrix={}", n.matrix.m.as_flattened().iter().map(|v| format!("{:08x}", v.to_bits())).collect::<Vec<_>>().join(" ")) } else { String::new() };
+    let mut out = format!("{depth} {:?} active={}{is_static}{matrix}\n", n.name, n.is_active as u8);
     for &child in &n.children {
         out.push_str(&flags_of(scene, child, depth + 1));
     }
@@ -175,6 +176,7 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
         let model = scene.node(&format!("TRACK {}", track.name));
         track_model = Some(model);
         let mut io = Kn5Io::new();
+        io.skin_override_path = rustyac_render::model::track_skin_folders(&args.game, &track.name)?;
         for entry in &track.models {
             io.skin_override_path.push(format!("{}/texture", rustyac_render::model::get_path(&entry.filename)));
             let top = io.load(&mut graphics, &mut scene, &entry.filename, std::path::Path::new(&entry.filename))?;
