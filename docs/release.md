@@ -80,6 +80,29 @@
    gh run download --name linux-x64
    ```
 
+3d. **What GitHub runs, run here first** (B4: v1.1.8's tag failed on a test nobody had run locally).
+   Every build, test and clippy line of `.github/workflows/*.yml`: on Windows,
+
+   ```
+   cargo build --release --workspace --locked
+   cargo test --release --workspace --locked
+   cargo clippy --workspace --locked --all-targets -- -D warnings
+   for m in tools/*/Cargo.toml; do cargo build --release --locked --manifest-path $m; done
+   python web/build.py
+   ```
+
+   and the Ubuntu job's in WSL (`rustyac-2204`):
+
+   ```
+   cargo build --release --locked -p rustyac-game --features wgpu --bin rustyac && cargo build --release --locked -p rustyac-launcher
+   cargo test --release --locked -p rustyac-math -p rustyac-ode -p rustyac-physics -p rustyac-net -p rustyac-content -p rustyac-gui -p rustyac-audio -p rustyac-launcher
+   ```
+
+   The wasm lines too (ci.yml's `Clippy (wasm)` and `Build the WASI replay runner`); without rustup, give
+   them the repo's sysroot on the command line only (never exported around `run_all.sh` or `web/build.py`):
+   `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--sysroot $(cygpath -m $PWD)/target/wasm-sysroot"`, and
+   `CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS` the same.
+
 4. Commit and tag:
 
    ```
@@ -96,6 +119,15 @@
    `--follow-tags` only pushes annotated tags (`git tag -a`), which is what step 4 makes.
 
 About half an hour later (Embree's uncached build is about 20 minutes of it) the release is on the [Releases page](https://github.com/thesupersupersigma/rustyAC/releases).
+
+## Updating the public pack
+
+The pack at `rustyac.com/play/app/preview` is `"*"` minus `ignored/pack_exclude.txt` (`docs/web.md`). Every
+update, before and after: copy the live `manifest.json` here and run
+`cargo run --release --manifest-path tools/web_pack/Cargo.toml -- --check <that manifest.json>`. Before, it
+says what the update must take out; after, it must pass. Build the update with `--delta <live manifest.json>`
+into an empty folder, upload that folder, and move (not delete) the files it says the new pack no longer has
+into `/storage/rustyac/preview_removed/`.
 
 ## What the workflows do
 

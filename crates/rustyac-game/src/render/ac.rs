@@ -527,9 +527,11 @@ fn splits_of(camera: &DrivingCamera) -> [f32; 4] {
 pub type ScreenShot = Result<(u32, u32, Vec<u8>), String>;
 
 /// The frame whose picture is checked for a black world (the exposure has settled by then).
+#[cfg(not(target_arch = "wasm32"))]
 const BLACK_CHECK_FRAME: u64 = 10;
 
 /// The share of an RGBA picture's pixels that are black (every colour under 8 of 255).
+#[cfg(not(target_arch = "wasm32"))]
 fn black_share(rgba: &[u8]) -> f32 {
     let pixels = rgba.chunks_exact(4);
     let count = pixels.len().max(1);
@@ -2377,7 +2379,7 @@ fn saturation_step(s: f32, up: bool) -> (f32, String) {
     (s, format!("Saturation: {}%", (s * 100.0) as i32))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod black_tests {
     #[test]
     fn black_share_counts_pixels_dark_in_every_colour() {

@@ -5,8 +5,11 @@
 #   cargo run --release --manifest-path tools/web_pack/Cargo.toml -- --dry-run   # sizes only
 #   cargo run --release --manifest-path tools/web_pack/Cargo.toml                # build it
 #
-# The pack is your copy of Kunos' and the mod makers' files, for a page only you can reach
-# (the site behind Cloudflare Access). It is never part of the repository or of a release.
+# The pack is your copy of Kunos' and the mod makers' files. It is never part of the repository
+# or of a release. The public site's pack (rustyac.com/play/app/preview) is built from "*" minus
+# the exclude list ignored/pack_exclude.txt (git-ignored: paid cars of makers Super has
+# agreements with); `web_pack --check <manifest.json>` fails if a pack lists one of those ids.
+# A pack with anything from the exclude list is only for a page nobody else can reach.
 #
 # A car is its folder name under content/cars. A track is its folder name under
 # content/tracks, with "/<layout>" behind it for one layout ("ks_nurburgring/layout_gp_a").

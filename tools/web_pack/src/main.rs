@@ -4,8 +4,15 @@
 //!
 //! ```text
 //! web_pack [--config <file>] [--out dist-web/preview] [--ac <Assetto Corsa folder>] [--dry-run]
-//!          [--delta <the live pack's manifest.json>] [--required <folder>]
+//!          [--delta <the live pack's manifest.json>] [--required <folder>] [--exclude <file>]
+//! web_pack --check <manifest.json> [--exclude <file>]
 //! ```
+//!
+//! The exclude list (`ignored/pack_exclude.txt`, git-ignored, or `--exclude <file>`): one car or
+//! track id (or `track/layout`) per line, `#` starts a comment. What it names is left out of the
+//! pack with one line saying so, even when the config says `"*"` or names it. `--check` reads a
+//! pack's manifest, writes nothing, and fails naming every id of it the exclude list holds: run
+//! it on the live manifest before and after every pack update.
 //!
 //! `--required <folder>` writes the native builds' required-files list instead of a pack:
 //! `base.json`, one `dlc_<Steam app>.json` per DLC and `everything.json`, paths and sizes only
@@ -59,6 +66,34 @@ fn string_list(text: &str, key: &str) -> Result<Vec<String>, String> {
         return Ok(out);
     }
     Err(format!("no `{key} = [...]` line"))
+}
+
+/// The ids of an exclude list, lowercase: one per line, `#` starts a comment.
+fn exclude_list(text: &str) -> Vec<String> {
+    text.lines().map(|line| line.split('#').next().unwrap_or("").trim().to_ascii_lowercase()).filter(|id| !id.is_empty()).collect()
+}
+
+/// Whether the exclude list names a car (`layout` empty), a track or one of its layouts.
+fn is_excluded(list: &[String], id: &str, layout: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    list.contains(&id) || (!layout.is_empty() && list.contains(&format!("{id}/{}", layout.to_ascii_lowercase())))
+}
+
+/// The cars and tracks of a `manifest.json` of this tool that the exclude list names, as
+/// `id` or `track/layout`.
+fn check_manifest(text: &str, list: &[String]) -> Result<Vec<String>, String> {
+    if !text.contains(rustyac_web::pack::FORMAT) {
+        return Err(format!("not a web_pack manifest.json (no \"{}\" in it)", rustyac_web::pack::FORMAT));
+    }
+    let field = |line: &str, key: &str| line.split(&format!("\"{key}\": \"")).nth(1).and_then(|rest| rest.split('"').next()).map(str::to_string);
+    let mut hits = Vec::new();
+    for line in text.lines().map(str::trim).filter(|line| line.starts_with("{\"id\": \"")) {
+        let (id, layout) = (field(line, "id").unwrap_or_default(), field(line, "layout").unwrap_or_default());
+        if is_excluded(list, &id, &layout) {
+            hits.push(if layout.is_empty() { id } else { format!("{id}/{layout}") });
+        }
+    }
+    Ok(hits)
 }
 
 /// The list of a config with its stars filled in: `"*"` is everything of `all`, `"x/*"` is
@@ -339,6 +374,24 @@ const FMOD_FILES: [&str; 2] = ["fmodstudio.js", "fmodstudio.wasm"];
 fn run(args: &[String]) -> Result<(), String> {
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|at| args.get(at + 1)).cloned();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
+    let exclude_file = value("--exclude").map(PathBuf::from).or_else(|| Some(repo.join("ignored/pack_exclude.txt")).filter(|file| file.is_file()));
+    let exclude = match &exclude_file {
+        Some(file) => exclude_list(&std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?),
+        None => Vec::new(),
+    };
+    if let Some(file) = value("--check") {
+        // a check against no list would pass anything
+        let list = exclude_file.ok_or("--check needs an exclude list: ignored/pack_exclude.txt or --exclude <file>")?;
+        let hits = check_manifest(&std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?, &exclude).map_err(|e| format!("{file}: {e}"))?;
+        if hits.is_empty() {
+            println!("{file}: lists nothing of {} ({} ids)", list.display(), exclude.len());
+            return Ok(());
+        }
+        for id in &hits {
+            println!("excluded but in the pack: {id}");
+        }
+        return Err(format!("{file} lists {} ids of {}", hits.len(), list.display()));
+    }
     let config = value("--config").map(PathBuf::from).unwrap_or_else(|| {
         let mine = repo.join("web").join("my_pack.toml");
         if mine.is_file() {
@@ -391,8 +444,26 @@ fn run(args: &[String]) -> Result<(), String> {
     let named = |list: &[String]| -> Vec<String> { if list.iter().any(|item| item.ends_with('*')) { list.iter().filter(|item| !item.ends_with('*')).map(|item| item.to_ascii_lowercase()).collect() } else { Vec::new() } };
     let (named_cars, named_tracks) = (named(&cars), named(&tracks));
     let stock = stock_cars(&root);
-    let cars = expand(&cars, &all_cars);
-    let tracks: Vec<(String, String)> = expand(&tracks, &all_tracks).iter().map(|t| t.split_once('/').map_or((t.clone(), String::new()), |(track, layout)| (track.to_string(), layout.to_string()))).collect();
+    let mut cars = expand(&cars, &all_cars);
+    let mut tracks: Vec<(String, String)> = expand(&tracks, &all_tracks).iter().map(|t| t.split_once('/').map_or((t.clone(), String::new()), |(track, layout)| (track.to_string(), layout.to_string()))).collect();
+    // the public pack's exclude list (not the native builds' required files)
+    if let (Some(file), None) = (&exclude_file, value("--required")) {
+        println!("exclude list: {} ({} ids)", file.display(), exclude.len());
+        cars.retain(|car| {
+            let out = is_excluded(&exclude, car, "");
+            if out {
+                println!("excluded car {car}: in the exclude list");
+            }
+            !out
+        });
+        tracks.retain(|(track, layout)| {
+            let out = is_excluded(&exclude, track, layout);
+            if out {
+                println!("excluded track {}: in the exclude list", if layout.is_empty() { track.clone() } else { format!("{track}/{layout}") });
+            }
+            !out
+        });
+    }
     if cars.is_empty() || tracks.is_empty() {
         return Err(format!("{}: at least one car and one track are needed", config.display()));
     }
@@ -876,7 +947,9 @@ fn required(folder: &Path, root: &Path, cars: &[Item], tracks: &[Item], shared: 
     Ok(())
 }
 
-const USAGE: &str = "usage: web_pack [--config <file>] [--out dist-web/preview] [--ac <Assetto Corsa folder>] [--dry-run] [--delta <live manifest.json>] [--required <folder>] [--help, -h]
+const USAGE: &str = "usage: web_pack [--config <file>] [--out dist-web/preview] [--ac <Assetto Corsa folder>] [--dry-run] [--delta <live manifest.json>] [--required <folder>] [--exclude <file>] [--help, -h]
+       web_pack --check <manifest.json> [--exclude <file>]
+--exclude: ids left out of the pack (default ignored/pack_exclude.txt when it exists); --check fails if the manifest lists one
 --delta: write only the files that are new or changed against that manifest, plus the new manifest.json, into an empty --out
 the config: --config, else web/my_pack.toml when it exists, else web/preview.toml";
 
@@ -895,6 +968,25 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_exclude_list_leaves_out_what_it_names() {
+        let list = exclude_list("# paid\nmaker_car_a\n  Maker_Car_B  # its note\n# maker_car_free\n\nsome_track/layout_x\nwhole_track\n");
+        assert_eq!(list, ["maker_car_a", "maker_car_b", "some_track/layout_x", "whole_track"]);
+        assert!(is_excluded(&list, "MAKER_CAR_A", ""));
+        assert!(!is_excluded(&list, "maker_car_free", ""));
+        assert!(is_excluded(&list, "some_track", "layout_x"));
+        assert!(!is_excluded(&list, "some_track", "layout_y"));
+        assert!(!is_excluded(&list, "some_track", ""));
+        assert!(is_excluded(&list, "whole_track", "any_layout"));
+        let manifest = format!(
+            "{{\n  \"format\": \"{}\",\n  \"cars\": [\n    {{\"id\": \"maker_car_b\", \"layout\": \"\", \"name\": \"B\", \"files\": [0]}},\n    {{\"id\": \"maker_car_free\", \"layout\": \"\", \"name\": \"F\", \"files\": [1]}}\n  ],\n  \"tracks\": [\n    {{\"id\": \"some_track\", \"layout\": \"layout_x\", \"name\": \"X\", \"files\": [2]}},\n    {{\"id\": \"some_track\", \"layout\": \"layout_y\", \"name\": \"Y\", \"files\": [3]}}\n  ]\n}}\n",
+            rustyac_web::pack::FORMAT
+        );
+        assert_eq!(check_manifest(&manifest, &list).unwrap(), ["maker_car_b", "some_track/layout_x"]);
+        assert!(check_manifest(&manifest, &["other".to_string()]).unwrap().is_empty());
+        assert!(check_manifest("{}", &list).is_err());
+    }
 
     #[test]
     fn the_config_is_two_lists() {
@@ -964,7 +1056,8 @@ mod tests {
         use std::collections::BTreeSet;
         let source = include_str!("main.rs");
         // this program has no match over its options: they are the "--x" words of its code
-        let code = &source[..source.find("#[cfg(test)]").unwrap()];
+        // (an escaped quote or a quote char is not one that opens or closes a text)
+        let code = source[..source.find("#[cfg(test)]").unwrap()].replace("\\\\", "").replace("\\\"", "").replace("'\"'", "");
         let accepted: BTreeSet<&str> = code.split('"').skip(1).step_by(2).filter(|w| w.starts_with("--") && !w.contains(' ') || *w == "-h").collect();
         assert!(accepted.len() >= 5, "the options were not found");
         let word = |c: char| c.is_ascii_alphanumeric() || "-/?".contains(c);
