@@ -11,7 +11,7 @@
 
 use crate::read;
 use rustyac_physics::csp::tyre_cast::{Hit, Ray};
-use rustyac_physics::csp::tyre_proc::{process, Extra, Mix, ProcIn, ProcLocals, Relax, RelaxEntry};
+use rustyac_physics::csp::tyre_proc::{process, single, track_ray, CarContact, Extra, Mix, ProcIn, ProcLocals, Relax, RelaxEntry, SingleIn};
 use std::sync::Mutex;
 
 struct Open {
@@ -445,3 +445,225 @@ pub fn finish() -> String {
     t.lines.iter().for_each(|l| s.push_str(&format!("{l}\n")));
     s
 }
+
+// Resume 21: G2 (+0x6a3a30, the single ray) and G3 (+0x6a3e3d, the track's own caster), the paths
+// the step takes instead of G1. Breaks: the two branches (+0x6a14ba to G2, +0x6a1475 to G3, where
+// CSP_ORACLE_RAYS=1 forces them by setting ZF), the entries, G2's cast (+0x6a3ada) and +0x930fc0
+// (+0x6a3bf5), G3's caster call (+0x6a3eca / +0x6a3ecd), and the joins +0x6a3993 / +0x6a39a0 /
+// +0x6a39a8, where the port runs and the contact, r12b, r14, the point, normal, near point, ray,
+// lengths, o+0x2160 and the join taken are compared.
+struct Alt {
+    thread: u32,
+    g3: bool,
+    rbp: usize,
+    r12: u8,
+    r14: usize,
+    single: SingleIn,
+    meshes: Vec<usize>,
+    hit: Option<Hit>,
+    ray: Option<Ray>,
+    lens: [usize; 2],
+    car: Option<CarContact>,
+    track_args: Option<([u32; 3], [u32; 3], u32)>,
+    track: Option<(usize, [f32; 3], [f32; 3])>,
+    slot_at: usize,
+    force: bool,
+    saved: Vec<(usize, Vec<u8>)>,
+}
+static ALT: Mutex<Vec<Alt>> = Mutex::new(Vec::new());
+const ALT_BRANCHES: [&str; 12] =
+    ["G2", "G2 forced", "resized", "hit", "miss", "car contacts on", "car taken", "near set", "car refused", "G3", "G3 forced", "G3 hit"];
+struct AltTally {
+    wrong: usize,
+    hits: [usize; 12],
+    lines: Vec<String>,
+}
+static ALT_TALLY: Mutex<AltTally> = Mutex::new(AltTally { wrong: 0, hits: [0; 12], lines: Vec::new() });
+
+fn alt_forced(step: usize, g3: bool) -> bool {
+    std::env::var_os("CSP_ORACLE_RAYS").is_some() && step % 24 == if g3 { 16 } else { 8 }
+}
+fn mesh_index(meshes: &mut Vec<usize>, m: usize) -> Option<u32> {
+    (m != 0).then(|| meshes.iter().position(|&x| x == m).unwrap_or_else(|| { meshes.push(m); meshes.len() - 1 }) as u32)
+}
+
+/// +0x6a14ba (je to G2) and +0x6a1475 (je to G3): forced by setting ZF.
+pub unsafe fn alt_branch(context: usize, at: usize, step: usize) {
+    if alt_forced(step, at == 0x6a_1475) {
+        *((context + 0x44) as *mut u32) |= 0x40;
+    }
+}
+
+/// +0x6a3a30 (G2) and +0x6a3e3d (G3)
+pub unsafe fn alt_start(context: usize, dll: usize, at: usize, step: usize, thread: u32) {
+    let (t, rbp) = (read::<usize>(context + 0xf0), read::<usize>(context + 0xa0));
+    let g3 = at == 0x6a_3e3d;
+    let force = alt_forced(step, g3);
+    let mut saved = Vec::new();
+    if !g3 && force && step % 48 == 8 {
+        put(&mut saved, dll + 0x280_3226, &[1]);
+    }
+    let (rv, hv) = (read::<usize>(rbp + 0x78), read::<usize>(rbp + 0x80));
+    // forced: an empty ray list, which CSP resizes to one with the hits
+    if !g3 && force && step % 72 == 32 {
+        *((rv + 8) as *mut u32) = 0;
+    }
+    let single = SingleIn {
+        origin: v3(rbp + 0x1a8),
+        dir: v3(rbp + 0x160),
+        lens: if g3 { [0; 2] } else { [read::<u32>(rv + 8) as usize, read::<u32>(hv + 8) as usize] },
+        radius: read(t + 0x10),
+        car_contacts: !g3 && frame(t) != 0 && read::<u8>(dll + 0x280_3226) != 0,
+        near: v3(rbp + 0xd8),
+    };
+    let o = read::<usize>(read::<usize>(rbp - 0x60) + 0x210);
+    ALT.lock().unwrap().push(Alt {
+        thread,
+        g3,
+        rbp,
+        r12: read(context + 0xd8),
+        r14: read(context + 0xe8),
+        single: if g3 { SingleIn { origin: v3(rbp + 0x40), ..single } } else { single },
+        meshes: Vec::new(),
+        hit: None,
+        ray: None,
+        lens: [0; 2],
+        car: None,
+        track_args: None,
+        track: None,
+        slot_at: o + 0x2160 + 12 * wheel(t),
+        force,
+        saved,
+    });
+}
+
+/// +0x6a3ada (G2's cast answered), +0x6a3bf5 (+0x930fc0's answer, replaced when forced), +0x6a3eca /
+/// +0x6a3ecd (G3's caster called / answered)
+pub unsafe fn alt_answer(context: usize, at: usize, step: usize, thread: u32) {
+    let mut v = ALT.lock().unwrap();
+    let Some(a) = v.iter_mut().rev().find(|a| a.thread == thread) else { return };
+    let rbp = a.rbp;
+    match at {
+        0x6a_3ada => {
+            let (rv, hv) = (read::<usize>(context + 0x90), read::<usize>(context + 0xb0));
+            a.ray = Some(std::array::from_fn(|k| read(read::<usize>(rv) + 4 * k)));
+            let h = read::<usize>(hv);
+            // forced: the cast missed
+            if a.force && step % 48 == 32 {
+                *(h as *mut usize) = 0;
+            }
+            a.hit = Some(Hit { mesh: mesh_index(&mut a.meshes, read(h)), normal: v3(h + 8), distance: read(h + 20) });
+            a.lens = [read::<u32>(rv + 8) as usize, read::<u32>(hv + 8) as usize];
+            // the cast writes the near point itself (its captures hold &rbp+0xd8): G2's input is the value after it
+            a.single.near = v3(rbp + 0xd8);
+        }
+        0x6a_3bf5 => {
+            let hit = a.hit.unwrap();
+            if let Some(m) = hit.mesh.filter(|_| a.force) {
+                let s = a.single;
+                let p = [0, 1, 2].map(|k| s.origin[k] + s.dir[k] * 0.1);
+                *((context + 0x1a0) as *mut f32) = if (step / 48).is_multiple_of(2) { 0.05 } else { -0.05 };
+                for (off, v) in [(0xe8, p), (0x130, [0.0, 1.0, 0.0]), (0x118, [5.0, 6.0, 7.0])] {
+                    (0..3).for_each(|k| ((rbp + off + 4 * k) as *mut f32).write(v[k]));
+                }
+                *((rbp + 0xd0) as *mut usize) = a.meshes[m as usize];
+            }
+            let depth = read(context + 0x1a0);
+            let geom = mesh_index(&mut a.meshes, read(rbp + 0xd0));
+            a.car = Some(CarContact { depth, point: v3(rbp + 0xe8), normal: v3(rbp + 0x130), v: v3(rbp + 0x118), geom });
+        }
+        0x6a_3eca => {
+            let len_at = read::<usize>(context + 0x98) + 0x20;
+            a.track_args = Some((bits(v3(rbp + 0x2a0)), bits(v3(rbp + 0x1f0)), read(len_at)));
+            // 2 m down from 2 m above the wheel ends at its centre: forced every other time 4 m, to reach the hit
+            if a.force && step % 48 == 16 {
+                *(len_at as *mut f32) = 4.0;
+            }
+        }
+        _ => a.track = (read::<u8>(rbp + 0x360) != 0).then(|| (read(rbp + 0x340), v3(rbp + 0x348), v3(rbp + 0x354))),
+    }
+}
+
+/// the joins +0x6a3993 / +0x6a39a0 / +0x6a39a8: a G2 or G3 of this thread ends here
+pub unsafe fn alt_end(context: usize, at: usize, step: usize, thread: u32) {
+    let a = {
+        let mut v = ALT.lock().unwrap();
+        let Some(k) = v.iter().rposition(|a| a.thread == thread) else { return };
+        v.remove(k)
+    };
+    let rbp = a.rbp;
+    let mut meshes = a.meshes.clone();
+    let got_contact = |found: bool| found.then(|| (bits(v3(rbp + 0x88)), bits([read(rbp - 8), read(rbp - 4), read(rbp)])));
+    let found = read::<u8>(context + 0xd8) != 0;
+    let mut b = [false; 12];
+    let (want, got) = if a.g3 {
+        let mut args = None;
+        let out = track_ray(a.single.origin, &mut |o, d, l| {
+            args = Some((bits(o), bits(d), l.to_bits()));
+            a.track
+        });
+        b[9] = true;
+        b[10] = a.force;
+        b[11] = out.is_some();
+        let want = (out.is_some(), out.map_or(a.r14, |o| o.0), out.map(|o| (bits(o.1), bits(o.2))), args, 0x6a_39a8);
+        let got = (found, read::<usize>(context + 0xe8), got_contact(found), a.track_args, at);
+        (format!("{want:?}"), format!("{got:?}"))
+    } else {
+        let hit = a.hit.unwrap();
+        let out = single(&a.single, &mut |_| hit, &mut || a.car.unwrap());
+        let owner = out.contact.map(|c| meshes[c.0 as usize]);
+        b[0] = true;
+        b[1] = a.force;
+        b[2] = a.single.lens.contains(&0);
+        b[3] = hit.mesh.is_some();
+        b[4] = hit.mesh.is_none();
+        b[5] = a.single.car_contacts && a.car.is_some();
+        b[6] = out.car;
+        b[7] = out.car && bits(out.near) != bits(a.single.near);
+        b[8] = a.car.is_some() && !out.car;
+        let want = (
+            out.contact.is_some() || a.r12 != 0,
+            owner.map_or(a.r14, |m| surface(m)),
+            out.contact.map(|c| (bits(c.1), bits(c.2))),
+            (Some(bits7(out.ray)), out.lens, bits(out.near)),
+            out.t2160.map(bits),
+            if out.car { 0x6a_39a0 } else { 0x6a_3993 },
+        );
+        let got = (
+            found,
+            read::<usize>(context + 0xe8),
+            got_contact(out.contact.is_some()),
+            (a.ray.map(bits7), a.lens, bits(v3(rbp + 0xd8))),
+            out.t2160.map(|_| bits(v3(a.slot_at))),
+            at,
+        );
+        meshes.clear();
+        (format!("{want:?}"), format!("{got:?}"))
+    };
+    for (at, v) in a.saved.iter().rev() {
+        std::ptr::copy_nonoverlapping(v.as_ptr(), *at as *mut u8, v.len());
+    }
+    let mut t = ALT_TALLY.lock().unwrap();
+    b.iter().enumerate().for_each(|(k, &h)| t.hits[k] += h as usize);
+    if want != got {
+        t.wrong += 1;
+        if t.lines.len() < 12 {
+            t.lines.push(format!("  step {step} {} force {}\n    csp  {got}\n    port {want}", if a.g3 { "G3" } else { "G2" }, a.force));
+        }
+    }
+}
+fn bits7(r: Ray) -> [u32; 7] {
+    r.map(f32::to_bits)
+}
+
+pub fn alt_finish() -> String {
+    let t = ALT_TALLY.lock().unwrap();
+    if t.hits[0] + t.hits[9] == 0 {
+        return String::new();
+    }
+    let ran: Vec<String> = ALT_BRANCHES.iter().zip(t.hits).map(|(n, h)| format!("{n} {h}")).collect();
+    let mut s = format!("single ray / track caster (G2 +0x6a3a30, G3 +0x6a3e3d): {} calls, {} differ from csp::tyre_proc::single / track_ray\n  branches: {}\n", t.hits[0] + t.hits[9], t.wrong, ran.join(", "));
+    t.lines.iter().for_each(|l| s.push_str(&format!("{l}\n")));
+    s
+}
+

@@ -1185,6 +1185,10 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         match at - dll {
             0x6a_27f7 => rayproc::start(context, dll, step, GetCurrentThreadId()),
             0x6a_3972 | 0x6a_3974 => rayproc::end(context, dll, at - dll, step, GetCurrentThreadId()),
+            0x6a_14ba | 0x6a_1475 => rayproc::alt_branch(context, at - dll, step),
+            0x6a_3a30 | 0x6a_3e3d => rayproc::alt_start(context, dll, at - dll, step, GetCurrentThreadId()),
+            0x6a_3ada | 0x6a_3bf5 | 0x6a_3eca | 0x6a_3ecd => rayproc::alt_answer(context, at - dll, step, GetCurrentThreadId()),
+            0x6a_3993 | 0x6a_39a0 | 0x6a_39a8 => rayproc::alt_end(context, at - dll, step, GetCurrentThreadId()),
             _ => rayproc::answer(context, GetCurrentThreadId()),
         }
     } else if step != usize::MAX && dump == 'Q' {
@@ -2722,7 +2726,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &rayproc::finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &rayproc::finish() + &rayproc::alt_finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {

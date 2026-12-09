@@ -407,6 +407,90 @@ pub fn process(
     out
 }
 
+/// G2's inputs (+0x6a3a30, taken when +0x91aaa0 says no or the grid is empty): the wheel's position
+/// (rbp+0x1a8) and the cast's direction (rbp+0x160), the rays' and hits' lengths, the Tyre's +0x10,
+/// whether +0x930fc0 runs (Tyre+0x3a0's frame slot and `WHEEL_CAR_CONTACTS`, +0x6a0560) and the
+/// step's near point (rbp+0xd8) as the cast leaves it (the cast writes it through its captures).
+#[derive(Debug, Clone, Copy)]
+pub struct SingleIn {
+    pub origin: [f32; 3],
+    pub dir: [f32; 3],
+    pub lens: [usize; 2],
+    pub radius: f32,
+    pub car_contacts: bool,
+    pub near: [f32; 3],
+}
+
+/// +0x930fc0's answer (the wheel against the other cars): depth, point, normal, the vector for
+/// o+0x2160 and the geom hit (its surface is the contact's).
+#[derive(Debug, Clone, Copy)]
+pub struct CarContact {
+    pub depth: f32,
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+    pub v: [f32; 3],
+    pub geom: Option<u32>,
+}
+
+/// What G2 leaves: the ray it cast, the lengths, a contact (the surface's owner: the hit mesh or
+/// the car geom), the near point, o+0x2160's new vector, and whether it joins at +0x6a39a0 (the
+/// car contact) rather than +0x6a3993.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SingleOut {
+    pub ray: Ray,
+    pub lens: [usize; 2],
+    pub contact: Option<(u32, [f32; 3], [f32; 3])>,
+    pub near: [f32; 3],
+    pub t2160: Option<[f32; 3]>,
+    pub car: bool,
+}
+
+fn along(o: [f32; 3], d: [f32; 3], s: f32) -> [f32; 3] {
+    [o[0] + d[0] * s, d[1] * s + o[1], d[2] * s + o[2]]
+}
+
+/// G2 (+0x6a3a30..+0x6a3e38): one ray 3 m along `dir` from the wheel, cast alone (`cast`:
+/// +0x6a5c50 with one ray). Past the Tyre's +0x10 (1000 on a miss), with the car contacts on, a
+/// positive depth closer than the ray's distance (`!(|p − o|² ≥ d²)`, so NaN passes) on a geom is
+/// the contact: its point and normal, the near point set from the ray when still FLT_MAX (or NaN),
+/// o+0x2160 given the answer's vector (put back at the step's end). Otherwise the ray's own hit.
+pub fn single(i: &SingleIn, cast: &mut dyn FnMut(&Ray) -> Hit, car: &mut dyn FnMut() -> CarContact) -> SingleOut {
+    let lens = if i.lens.contains(&0) { [1, 1] } else { i.lens };
+    let ray: Ray = [i.origin[0], i.origin[1], i.origin[2], i.dir[0], i.dir[1], i.dir[2], 3.0];
+    let hit = cast(&ray);
+    let d = if hit.mesh.is_some() { hit.distance } else { 1000.0 };
+    let mut out = SingleOut { ray, lens, contact: None, near: i.near, t2160: None, car: false };
+    if d > i.radius && i.car_contacts {
+        let c = car();
+        let p = [c.point[0] - i.origin[0], c.point[1] - i.origin[1], c.point[2] - i.origin[2]];
+        if c.depth > 0.0 && !((p[1] * p[1] + p[0] * p[0]) + p[2] * p[2] >= d * d) {
+            if let Some(g) = c.geom {
+                if (i.near[0] == f32::MAX || i.near[0].is_nan()) && hit.mesh.is_some() {
+                    out.near = along(i.origin, i.dir, hit.distance);
+                }
+                out.contact = Some((g, c.point, c.normal));
+                out.t2160 = Some(c.v);
+                out.car = true;
+                return out;
+            }
+        }
+    }
+    if let Some(m) = hit.mesh {
+        out.contact = Some((m, along(i.origin, i.dir, hit.distance), hit.normal));
+    }
+    out
+}
+
+/// The track caster's answer on a hit: its surface, point and normal.
+pub type TrackHit<S> = Option<(S, [f32; 3], [f32; 3])>;
+
+/// G3 (+0x6a3e3d..+0x6a3f17), taken when the Tyre has no +0x620: the track's own caster (Tyre+0x5a8,
+/// slot +8) from 2 m above the wheel straight down, 2 m long. `cast(origin, dir, length)` answers
+/// (surface, point, normal) on a hit.
+pub fn track_ray<S>(wheel: [f32; 3], cast: &mut dyn FnMut([f32; 3], [f32; 3], f32) -> TrackHit<S>) -> TrackHit<S> {
+    cast([wheel[0], wheel[1] + 2.0, wheel[2]], [0.0, -1.0, 0.0], 2.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,6 +508,24 @@ mod tests {
         mix_add(&mut d, &s, 0.25);
         mix_end(&mut d, 2.0);
         assert_eq!((f(&d, 144), f(&d, 172)), (3.0, 3.0));
+    }
+
+    #[test]
+    fn single_ray() {
+        let i = SingleIn { origin: [1.0, 2.0, 3.0], dir: [0.0, -1.0, 0.0], lens: [0, 4], radius: 0.3, car_contacts: true, near: [f32::MAX; 3] };
+        let hit = Hit { mesh: Some(7), normal: [0.0, 1.0, 0.0], distance: 0.5 };
+        let far = |p: [f32; 3]| CarContact { depth: 0.1, point: p, normal: [1.0, 0.0, 0.0], v: [4.0; 3], geom: Some(9) };
+        // the car contact closer than the ray: taken, the near point set from the ray
+        let o = single(&i, &mut |r| { assert_eq!(*r, [1.0, 2.0, 3.0, 0.0, -1.0, 0.0, 3.0]); hit }, &mut || far([1.0, 1.8, 3.0]));
+        assert_eq!((o.lens, o.contact, o.near, o.t2160, o.car), ([1, 1], Some((9, [1.0, 1.8, 3.0], [1.0, 0.0, 0.0])), [1.0, 1.5, 3.0], Some([4.0; 3]), true));
+        // farther than the ray: the ray's own hit
+        let o = single(&i, &mut |_| hit, &mut || far([1.0, 0.0, 3.0]));
+        assert_eq!((o.contact, o.near, o.car), (Some((7, [1.0, 1.5, 3.0], [0.0, 1.0, 0.0])), [f32::MAX; 3], false));
+        // a miss, car contacts off: nothing
+        let i = SingleIn { car_contacts: false, lens: [2, 3], ..i };
+        let o = single(&i, &mut |_| Hit { mesh: None, ..hit }, &mut || unreachable!());
+        assert_eq!((o.lens, o.contact), ([2, 3], None));
+        assert_eq!(track_ray([1.0, 2.0, 3.0], &mut |o, d, l| Some(((o, d, l), o, d))).unwrap().0, ([1.0, 4.0, 3.0], [0.0, -1.0, 0.0], 2.0));
     }
 
     #[test]

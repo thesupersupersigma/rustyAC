@@ -86,7 +86,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
-| C5l Resume 21. +0x8cae10 ported | `csp::tyre_proc::relax` (+0x8cae10 → +0x8ca8f0: the per-ray 15-value relaxation, 8-lane `rcpps` + Newton, the rest divided) inside `process`; kind `E` compares every ray entry (+4 and the values) bit for bit: 6 laps × 16000 calls, 0 differ, n > 15 and rest < 4 only forced; AMD note in platform_differences.md; `Extended+0x2160` put back by the step's end, confirmed in process; +0x925570 = `[PHYSICS_EXPERIMENTS] WHEEL_CAR_CONTACTS` (default off), wheel cylinders against other cars, sized 2-3 sessions, not ported |
+| C5l Resume 21. +0x8cae10 ported | `csp::tyre_proc::relax` (+0x8cae10 → +0x8ca8f0: the per-ray 15-value relaxation, 8-lane `rcpps` + Newton, the rest divided) inside `process`; kind `E` compares every ray entry (+4 and the values) bit for bit: 6 laps × 16000 calls, 0 differ, n > 15 and rest < 4 only forced; AMD note in platform_differences.md; `Extended+0x2160` put back by the step's end, confirmed in process; +0x925570 = `[PHYSICS_EXPERIMENTS] WHEEL_CAR_CONTACTS` (default off), wheel cylinders against other cars, sized 2-3 sessions, not ported; G2 / G3 (`single`, `track_ray`) never run naturally, forced 668 / 664 calls a lap on all three cars, every branch, 0 differ |
 | C5l Resume 20. glue G1 (ray processing) | `csp::tyre_proc` (+0x6a27f7..+0x6a3993, exits +0x6a3972 / +0x6a3993 exact) kind `E` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; +0x8cae10 and +0x925570 taken as their answers (next); `ENABLE_MESH_COLLIDER_SOONER` = `[PHYSICS_EXPERIMENTS]`, default true, found in process |
 | C5l Resume 19. glue G4 (Post RC) | the csp area owed by Resume 18: 75 / 73 identical, 2 different (`refused`, K2's), 3 expected; the glue mapped into six pieces; `csp::tyre_post` (+0x6a3f27..+0x6a449b: the down cast, the height byte +0x6a4468, t+0x3f4 / t+0x3e8, the straight-down probe) kind `Q` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; the hint's 303 changed results split (0 / 3 / 300) |
 | C5l Resume 14. row 6/7 inputs, step-0 cause | `csp::tyre_d` (getDY/getDX +0x6aabf0/+0x6aad30, getCorrectedD +0x69ee20) and `csp::tyre_slip` (+0x8cae80) 0 differ in process with every reachable branch forced (kind `D`); BDC S14 step 0 = CSP's record tyre step (wheel 0 load halved), not the spawn; case `row tc_thermal lap` (test car reaching rows 7 and 8) pinned at step 0; wiring stopped (rule 32: the step's glue is not ported), 4-7 sessions |
@@ -105,7 +105,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-21 ported the glue's G4 (`csp::tyre_post`), G1 and +0x8cae10 (`csp::tyre_proc`). Next: +0x925570 (the extra contact source), G2, G3, row 8, then the wiring. About 4-7 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-21 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`). Next: G5 / G6, row 8, then the wiring (+0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if needed). About 4-7 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -2836,6 +2836,43 @@ walk, the contact push, and a two-car run with the key set to prove it: **about 
 off by default, and no car on this install turns it on, so G1 keeps taking its answer as an input (`ProcIn.extra`,
 the `extra` closure) until the wiring needs it; plan row: after G2/G3 and row 8, only if a player's general.ini sets
 it.
+
+**G2 and G3 ported: `csp::tyre_proc::single` and `track_ray`.** Where they are entered (+0x6a1438..+0x6a14c8): Tyre+0x5a8
+caster equal to rdx (taken to be null, not checked) → straight to +0x6a39a0; the origin rbp+0x1a8 = the wheel (rbp+0x40), the direction rbp+0x160
+from rbp+0x5f0; Tyre+0x620 zero → **G3** (+0x6a3e3d); +0x91aaa0 false, or the grid empty (n ≤ 0 and m ≤ 0) → **G2**
+(+0x6a3a30); else G1.
+- **G2** (+0x6a3a30..+0x6a3e38): the rays and hits resized to 1 when either is empty; ray 0 = the wheel, the
+  direction, 3 m (`3.0f`); +0x6a5c50 casts that one ray (it also writes the step's near point rbp+0xd8 through its
+  captures). The distance d is the hit's, 1000 on a miss. When d > Tyre+0x10, Tyre+0x3a0's frame slot is set and
+  `WHEEL_CAR_CONTACTS` is on (+0x6a0560 reads +0x2803226), +0x930fc0 (the wheel against the other cars, an input
+  like +0x925570) gives depth, point, normal, a vector and a geom: depth > 0, `!(|p − o|² ≥ d²)` (NaN passes) and a
+  geom make the contact (its point and normal, the geom's surface; the near point = `o + dir·distance` when its x is
+  still FLT_MAX or NaN and the ray hit; o+0x2160 + 12·wheel = the vector, with the same put-back closure as G1),
+  joining at +0x6a39a0. Otherwise a hit is the contact (`o + dir·distance`, the hit's normal, the mesh's surface),
+  joining at +0x6a3993; a miss leaves r12b / r14 as they were.
+- **G3** (+0x6a3e3d..+0x6a3f17): the track caster's slot +8 from 2 m above the wheel (y + 2), straight down
+  (0, −1, 0), 2 m; a hit gives the surface (r14), point and normal; r12b = the answer's found byte; joins at +0x6a39a8.
+  From 2 m above, 2 m long, the ray ends at the wheel's centre, so it reaches the road only where the road is that high.
+
+**Proof (kind `E`, more breaks: `6a14baE,6a1475E,6a3a30E,6a3e3dE,6a3adaE,6a3bf5E,6a3ecaE,6a3ecdE,6a3993E,6a39a0E,6a39a8E`;
+runner `re/scratch/taskC5l/r21/e.sh`).** At the entries the inputs and r12b / r14; after G2's cast the ray CSP wrote,
+the hit, the lengths and the near point; +0x930fc0's answer at +0x6a3bf5; G3's caster arguments at +0x6a3eca and its
+answer at +0x6a3ecd; at the joins the port runs and r12b, r14, the point, normal, near point, ray, lengths, o+0x2160
+and the join taken are compared bit for bit. **Neither runs on the natural laps** (0 calls on all three cars).
+`CSP_ORACLE_RAYS=1` forces them by setting ZF on the two `je`s: G2 at step % 24 = 8 (+0x930fc0 switched on at step %
+48 = 8, its answer replaced on a hit mesh: depth ±0.05 by turns, a point 0.1 m along the ray; at % 48 = 32 the cast's
+hit dropped; at % 72 = 32 an empty ray list), G3 at step % 24 = 16 (its ray 4 m long at % 48 = 16, recorded before).
+4000-step forced laps, **0 differ**:
+
+| run | G2 / G3 calls | resized | hit / miss | car on / taken / refused / near set | G3 hit |
+|---|---|---|---|---|---|
+| BDC S14 forced | 668 / 664 | 224 | 336 / 332 | 296 / 144 / 152 / 128 | 332 |
+| VRC alpha 2026 forced | 668 / 664 | 224 | 336 / 332 | 311 / 149 / 162 / 106 | 332 |
+| tc_thermal forced | 668 / 664 | 224 | 336 / 332 | 205 / 102 / 103 / 82 | 332 |
+
+G1 on the same laps: 14668 calls each (the forced G2 / G3 steps skip it), 0 differ. +0x930fc0 itself is the same
+experiment as +0x925570 and stays an input with it. G2 and G3 are one commit: G3 is a single caster call and shares
+G2's breaks and comparison.
 
 ### Left for the renderer phase (C5l)
 
