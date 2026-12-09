@@ -7,3 +7,7 @@ oracle/game/hy_ks_ferrari_f138_hy_deploy.ryin
 oracle/game/t22b_bmw_m3_e30_spa_crash.ryin
 oracle/game/t18_magione___bmw_m3_e30_trk_lap.ryin
 oracle/game/collide_spa_kerb_strike.ryin
+# The page's cases are not keys here and all run, except three that run in the full run only (Q1 Resume 1):
+# "Full mode at render scale 50 %", "a drive on a track added over the install" and the one below, which
+# a quick run with --changed brings back when one of the files after "if changed:" changed (run_all.sh)
+docs/flags.md, web_pack's options if changed: docs/flags.md tools/web_pack/*

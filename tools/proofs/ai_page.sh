@@ -65,10 +65,14 @@ mode() { # mode() <name> <seed> <seconds> <rustyac.exe options>: the desktop's d
         || verdict "$name: native race_proof race_out.json" DIFFERENT "$(tail -n 1 "$m/$name/native.txt")"
 }
 # (the page's seed n is the desktop's --race-seed n --ai-seed n-28000; a drive alone has no AI seed: 28000)
-mode ta 28000 200 --track spa --car ks_ferrari_f2004
-mode drift 28000 90 --track spa --car ks_ferrari_f2004
-mode drag 28005 120 --track ks_drag --layout drag400 --car bmw_m3_e30 --ai-seed 5
+# (a quick run: the modes of tools/proofs/quick/ai_page.txt)
+keep ta && mode ta 28000 200 --track spa --car ks_ferrari_f2004
+keep drift && mode drift 28000 90 --track spa --car ks_ferrari_f2004
+keep drag && mode drag 28005 120 --track ks_drag --layout drag400 --car bmw_m3_e30 --ai-seed 5
+pages=1  # the Quick Race's page, then one a mode
 for name in ta drift drag; do
+    keep "$name" || continue
+    pages=$((pages + 1))
     seed=28000; [ "$name" = drag ] && seed=28005
     {
         printf 'for (let i = 0; i < 600 && !(window.rustyac && window.rustyac.frameProof && window.rustyac.launcher); i++) await new Promise((r) => setTimeout(r, 100));\n'
@@ -83,6 +87,6 @@ for name in ta drift drag; do
 done
 kill $sp 2>/dev/null
 rm -rf "$out"/chrome_profile*
-awk -v l=$mem_limit '!($2 ~ /^[0-9]+$/ && $2 < l) { bad = 1 } END { exit bad || NR != 4 }' "$out/peaks.txt" && verdict "page GPU process under $mem_limit MB" IDENTICAL "$(paste -sd, "$out/peaks.txt")" \
+awk -v l=$mem_limit -v n=$pages '!($2 ~ /^[0-9]+$/ && $2 < l) { bad = 1 } END { exit bad || NR != n }' "$out/peaks.txt" && verdict "page GPU process under $mem_limit MB" IDENTICAL "$(paste -sd, "$out/peaks.txt")" \
     || verdict "page GPU process under $mem_limit MB" DIFFERENT "$(paste -sd, "$out/peaks.txt")"
 summary

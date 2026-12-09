@@ -81,7 +81,7 @@ if [ -n "$tag" ]; then
     echo "files changed since $tag:"
     # committed since <tag>, not committed yet, new and not ignored, and (from the mark) uncommitted then
     picked=$({ git -C "$repo" diff --name-only "$tag"; git -C "$repo" ls-files --others --exclude-standard
-        [ -z "$since_mark" ] || tail -n +2 "$mark"; } | sort -u | PROOF_SINCE=$tag bash "$here/areas.sh" 2> "$out/changed.txt")
+        [ -z "$since_mark" ] || tail -n +2 "$mark"; } | sort -u | tee "$out/changed_files.txt" | PROOF_SINCE=$tag bash "$here/areas.sh" 2> "$out/changed.txt")
     sed 's/^/  /' "$out/changed.txt"
     left_out=$(for a in $areas; do case " $picked " in *" $a "*) ;; *) printf '%s ' "$a" ;; esac; done)
     areas=$(for a in $areas; do case " $picked " in *" $a "*) printf '%s ' "$a" ;; esac; done)
@@ -95,6 +95,22 @@ pass_mark() {
 # the YEBIS settings sweep (≈ 1h30m) runs in --full only, or when named
 [ "$mode" = full ] || [ -n "$want" ] || { areas=$(echo " $areas " | sed 's/ yebis_sweep / /'); left_out=$(echo " $left_out " | sed 's/ yebis_sweep / /'); }
 areas=$(echo $areas); left_out=$(echo $left_out)
+# a quick list's "<key> if changed: <globs>" line: a case left out of the quick samples that comes back
+# when a file it checks changed (lib.sh adds $PROOF_QUICK_BACK/<area>.txt to the quick keys)
+rm -rf "$out/quick_back"
+if [ "$mode" = quick ] && [ -n "$tag" ]; then
+    mkdir -p "$out/quick_back"
+    export PROOF_QUICK_BACK=$out/quick_back
+    for a in $areas; do
+        sed -n 's/ if changed: /\t/p' "$here/quick/$a.txt" 2> /dev/null | while IFS=$'\t' read -r k globs; do
+            read -ra gs <<< "$globs"  # (read: the globs stay words, never file names)
+            while read -r f; do for g in "${gs[@]}"; do
+                # shellcheck disable=SC2053
+                [[ $f == $g ]] && { echo "$k" >> "$out/quick_back/$a.txt"; echo "$a: \"$k\" back in the quick samples ($f changed)"; break 2; }
+            done; done < "$out/changed_files.txt"
+        done
+    done
+fi
 # --farm: the areas that may go to the proof farm
 farm_areas=
 if [ -n "$farm" ]; then

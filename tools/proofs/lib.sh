@@ -82,7 +82,9 @@ AO=tools/audio_oracle/target/release/audio_oracle.exe
 # PROOF_QUICK=1 (run_all.sh --quick): only the cases whose key matches a whole line (a regex) of
 # tools/proofs/quick/<area>.txt run; each area says what its keys look like in that file
 quick_re=$out/quick.re
-grep -vE '^\s*(#|$)' "${PROOF_QUICK_RE:-$repo/tools/proofs/quick/$area.txt}" > "$quick_re" 2>/dev/null
+grep -vE -e '^\s*(#|$)' -e ' if changed: ' "${PROOF_QUICK_RE:-$repo/tools/proofs/quick/$area.txt}" > "$quick_re" 2>/dev/null
+# and the keys run_all.sh --quick --changed brought back ("<key> if changed: <globs>" lines)
+[ -n "$PROOF_QUICK_RE" ] || cat "$PROOF_QUICK_BACK/$area.txt" >> "$quick_re" 2>/dev/null
 # keep <key>: whether a case runs (always, unless this is a quick run and the key is not listed)
 keep() {
     { [ -z "$PROOF_QUICK" ] || printf '%s
