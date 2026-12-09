@@ -13,8 +13,11 @@ need target/wasm-sysroot "the wasm sysroot (docs/port/web.md)"
 # docs/flags.md names what the page reads from its address and what web_pack accepts, and nothing else
 r=$(python tools/proofs/url_params.py 2>&1 | tr -d '\r'; exit "${PIPESTATUS[0]}") && verdict "docs/flags.md, the page's address parameters" IDENTICAL "$r" ||
     verdict "docs/flags.md, the page's address parameters" DIFFERENT "the lists differ: $(echo "$r" | head -n 4 | tr '\n' ' ')"
-cargo test --release --locked --quiet --manifest-path tools/web_pack/Cargo.toml usage_and_docs > "$out/web_pack_test.txt" 2>&1 && verdict "docs/flags.md, web_pack's options" IDENTICAL ||
-    verdict "docs/flags.md, web_pack's options" DIFFERENT "the lists differ: $(grep -m1 -A2 'assertion' "$out/web_pack_test.txt" | tr '\n' ' ')"
+# (out of the quick samples unless docs/flags.md or tools/web_pack changed: its quick list's "if changed:" line)
+if keep "docs/flags.md, web_pack's options"; then
+    cargo test --release --locked --quiet --manifest-path tools/web_pack/Cargo.toml usage_and_docs > "$out/web_pack_test.txt" 2>&1 && verdict "docs/flags.md, web_pack's options" IDENTICAL ||
+        verdict "docs/flags.md, web_pack's options" DIFFERENT "the lists differ: $(grep -m1 -A2 'assertion' "$out/web_pack_test.txt" | tr '\n' ' ')"
+fi
 build replay_hash cargo build --release --locked --quiet -p rustyac-game --bin replay_hash
 CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS="--sysroot $repo_w/target/wasm-sysroot" \
     cargo build --release --locked --quiet -p rustyac-game --bin replay_hash --target wasm32-wasip1 || exit 2
@@ -104,7 +107,7 @@ scale_case() {
     s=$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(r.script??r.error??null))' "$out/scale_$2.json" 2>&1 | tail -n 1)
     case "$r $s" in ok*'"after":"50","canvas":[1280,720],"frames":20,"bad":0}') verdict "$1" IDENTICAL "$r $s" ;; *) verdict "$1" DIFFERENT "$r $s" ;; esac
 }
-scale_case "Full mode at render scale 50 %" 50
+keep "Full mode at render scale 50 %" && scale_case "Full mode at render scale 50 %" 50  # (full run only: the next case ends at 50 % too)
 scale_case "Full mode's render scale 100 % to 50 % mid-drive" 100
 # the way back to AC's launcher (Task W1): 3 drives with sound left by AC's Exit (FMOD's late mix
 # once hung the page there), then 3 reloads from the launcher and 3 from a drive
@@ -124,8 +127,10 @@ r=$(imp "launcher=1&$four" theme --launcher --script tools/proofs/imports_page.j
 echo "$r" | grep -qF '"theme":["ks_mazda_miata","abarth500","bmw_1m","ks_toyota_gt86","magione","drift","bmw_z4_gt3"]' && verdict "the theme lists the imports" IDENTICAL "$r" || verdict "the theme lists the imports" DIFFERENT "$r"
 r=$(imp "launcher=0&testimport=/parts/zips/ks_toyota_gt86.zip&go=1&car=ks_toyota_gt86&track=ks_laguna_seca&spawn=pit&autodrive=1" zipdrive --seconds 8)
 echo "$r" | grep -qF '"state":"driving"' && verdict "a drive in a car from a zip" IDENTICAL "$r" || verdict "a drive in a car from a zip" DIFFERENT "$r"
-r=$(imp "launcher=0&testfolder=/ac-test/&testimport=/parts/renamed/&go=1&car=bmw_1m&track=w5_magione&spawn=pit&autodrive=1" folderdrive --seconds 8)
-echo "$r" | grep -qF '"state":"driving"' && verdict "a drive on a track added over the install" IDENTICAL "$r" || verdict "a drive on a track added over the install" DIFFERENT "$r"
+if keep "a drive on a track added over the install"; then  # (full run only: the zip drive above drives an import too)
+    r=$(imp "launcher=0&testfolder=/ac-test/&testimport=/parts/renamed/&go=1&car=bmw_1m&track=w5_magione&spawn=pit&autodrive=1" folderdrive --seconds 8)
+    echo "$r" | grep -qF '"state":"driving"' && verdict "a drive on a track added over the install" IDENTICAL "$r" || verdict "a drive on a track added over the install" DIFFERENT "$r"
+fi
 r=$(imp "launcher=0&testimport=/parts/dlc/&go=1&car=ks_mazda_mx5_cup&track=ks_laguna_seca&spawn=pit&autodrive=1" dlc --seconds 3)
 echo "$r" | grep -qF '"error":"this car needs the Japanese Pack DLC"' && verdict "an added car whose model needs a DLC" IDENTICAL "$r" || verdict "an added car whose model needs a DLC" DIFFERENT "$r"
 r=$(imp "launcher=0" list --menu --pick-folder "$(cygpath -w "$out/parts/copied")" --script tools/proofs/imports_page.js)

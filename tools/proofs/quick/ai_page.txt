@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# run_all.sh --quick: the game modes of ai_page.sh that run (ta, drift, drag), one a line; the Quick
+# Race (desktop, native race_proof, the page) always runs. Drift and drag run in the full run only
+# (Q1 Resume 1): Time Attack goes through the same mode code, desktop, native and page.
+ta
