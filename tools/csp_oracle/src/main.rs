@@ -45,6 +45,7 @@ mod end;
 mod finish;
 mod rayproc;
 mod dload;
+mod row8;
 mod inipp;
 use self::inipp as inipp_csp;
 mod lua;
@@ -1035,7 +1036,7 @@ unsafe fn arm_breaks(dll: usize) {
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1231,6 +1232,16 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             collider::start(context, dll, step, GetCurrentThreadId());
         } else {
             collider::end(step, GetCurrentThreadId());
+        }
+    } else if step != usize::MAX && dump == 'W' {
+        // Task C5l Resume 26: row 8's camber and static DY/DX against tyre_forces / tyre_d
+        let dll = DLL_BASE.load(Ordering::Relaxed);
+        match at - dll {
+            0x6a_8380 | 0x69_ed60 | 0x69_ec90 => row8::enter(dll, context, at - dll),
+            0x6a_65e0 => row8::dirty_enter(dll, context),
+            0x6a_65fa => row8::dirty_snap('a'),
+            0x6a_66d7 => row8::dirty_snap('w'),
+            _ => row8::leave(context, step, at),
         }
     } else if step != usize::MAX && dump == 'D' {
         // Task C5l row 6: CSP's Tyre::getDY / getDX hooks against tyre_d
@@ -2751,7 +2762,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {
@@ -3219,6 +3230,9 @@ unsafe fn maths(dll: usize) {
         one("log2f", Box::new(move |x| log2f(x)), rustyac_math::csp::log2f, f32::log2);
         let acosf = f(0x1e2_ef70);
         one("acosf", Box::new(move |x| acosf(x)), rustyac_math::csp::acosf, f32::acos);
+        // Task C5l Resume 26: CSP's asinf (+0x1e2f1b0, row 8's camber)
+        let asinf = f(0x1e2_f1b0);
+        one("asinf", Box::new(move |x| asinf(x)), rustyac_math::csp::asinf, f32::asin);
         return;
     }
     // Task C5l Resume 8: CSP_ORACLE_MATHS=sincosf: only the tyre grid's sincosf (0x1de4670), sin

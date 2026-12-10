@@ -59,6 +59,43 @@ pub fn acosf(x: f32) -> f32 {
     }
 }
 
+/// CSP's `asinf` (+0x1e2f1b0, its FMA3 body +0x1e2fc60; row 8's camber): MSVCR120's steps with `acosf`'s fused
+/// rational, the transform's `c` and `p − q` fused and the small path `u·y + y` fused, so it matches the UCRT, not
+/// `pure::asinf` (Task C5l Resume 26; all 2^32 by `CSP_ORACLE_MATHS=csp`).
+pub fn asinf(x: f32) -> f32 {
+    use pure::fma32;
+    let f = f32::from_bits;
+    let (ux, xexp) = (x.to_bits(), ((x.to_bits() >> 23) & 0xff) as i32 - 0x7f);
+    if ux & 0x7fff_ffff > 0x7f80_0000 || !(-14..0).contains(&xexp) {
+        // NaN, |x| < 2^-14, |x| >= 1: as MSVCR120
+        return pure::asinf(x);
+    }
+    let y = x.abs();
+    let transform = xexp >= -1;
+    let (r, s) = if transform {
+        let r = (1.0 - y) * 0.5;
+        (r, r.sqrt())
+    } else {
+        (y * y, 0.0)
+    };
+    let n = fma32(fma32(fma32(-r, f(0x3b81_ce6b), f(0xbc5b_3fe1)), r, -f(0x3d67_8bdd)), r, f(0x3e3c_94dc));
+    let u = n * r / fma32(-r, f(0x3f56_1f0d), f(0x3f8d_6fa5));
+    let v = if transform {
+        let s1 = f(s.to_bits() & 0xffff_0000);
+        let c = fma32(-s1, s1, r) / (s1 + s);
+        let q = f(0x33a2_2168) - (c + c);
+        let piby4 = f(0x3f49_0fda);
+        piby4 - (fma32(u, s + s, -q) - (piby4 - (s1 + s1)))
+    } else {
+        fma32(u, y, y)
+    };
+    if x.is_sign_negative() {
+        -v
+    } else {
+        v
+    }
+}
+
 /// CSP's `powf` (+0x1db47a0): MSVCR120's FMA3 body, but an invalid power (negative `x`, non-integer
 /// `y`) is x86's default NaN, sign set, and of two NaNs `x`'s is kept, quieted (held on 2^32 random
 /// pairs by `CSP_ORACLE_MATHS=pow`).

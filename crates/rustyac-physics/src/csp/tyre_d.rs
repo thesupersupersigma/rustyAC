@@ -38,18 +38,7 @@ pub fn d(i: &DIn) -> f32 {
     let share = ((i.blister * 0.009_999_999_776_482_582) as f32, 1.0f32);
     let share = if share.0 >= 0.0 { minss(share.0, share.1) } else { 0.0 };
     let d = if !i.values.is_empty() {
-        let pairs: Vec<(f32, f32)> = i.references.iter().copied().zip(i.values.iter().copied()).collect();
-        if i.spline {
-            match i.references.last() {
-                None => 0.0,
-                Some(&last) => {
-                    let x = if i.load >= i.references[0] { minss(last, i.load) } else { i.references[0] };
-                    Curve::from_pairs(&pairs).get_cubic_spline_value(x)
-                }
-            }
-        } else {
-            linear(&i.references, &i.values, i.tagged, i.load)
-        }
+        curve(i.spline, &i.references, &i.values, i.tagged, i.load)
     } else if i.ls_exp == 0.0 || i.ls_exp.is_nan() {
         (i.load * 0.0005) * i.d1 + i.d0
     } else if i.load == 0.0 || i.load.is_nan() {
@@ -58,6 +47,50 @@ pub fn d(i: &DIn) -> f32 {
         (powf(i.load, i.ls_exp) * i.ls_mult) / i.load
     };
     d / (share * 0.2 + 1.0)
+}
+
+/// The load curve: the cubic spline through slot +0x27f8cc8 (the load held inside the references) or
+/// `linear`
+fn curve(spline: bool, references: &[f32], values: &[f32], tagged: Option<f32>, load: f32) -> f32 {
+    if !spline {
+        return linear(references, values, tagged, load);
+    }
+    match references.last() {
+        None => 0.0,
+        Some(&last) => {
+            let x = if load >= references[0] { minss(last, load) } else { references[0] };
+            let pairs: Vec<(f32, f32)> = references.iter().copied().zip(values.iter().copied()).collect();
+            Curve::from_pairs(&pairs).get_cubic_spline_value(x)
+        }
+    }
+}
+
+/// Row 8's SCTM getStaticDY (+0x69ed60) and getStaticDX (+0x69ec90) on CSP's tyre model object: DY reads its
+/// curve at +0x40 (values at +0x60), +8 and +0xc; DX the curve at +0xc0 (values at +0xe0), +0x10 and +0x14.
+/// The spline flag is the object's +0x1c9.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StaticIn {
+    pub load: f32,
+    pub spline: bool,
+    pub references: Vec<f32>,
+    pub values: Vec<f32>,
+    pub tagged: Option<f32>,
+    pub mult: f32,
+    pub exp: f32,
+}
+
+/// The static D: the curve when it has values, else `powf(load, exp) · mult / load` (0 at a load of 0 or NaN).
+/// unproven: only row 8 calls it, which a race never reaches (Resume 26); unit tests only.
+pub fn static_d(i: &StaticIn) -> f32 {
+    static LOGGED: std::sync::Once = std::sync::Once::new();
+    LOGGED.call_once(|| eprintln!("CSP tyres: SCTM's static DX/DY (+0x69ed60 / +0x69ec90) ran (unproven: tyre_d.rs static_d)"));
+    if !i.values.is_empty() {
+        curve(i.spline, &i.references, &i.values, i.tagged, i.load)
+    } else if i.load == 0.0 || i.load.is_nan() {
+        0.0
+    } else {
+        (powf(i.load, i.exp) * i.mult) / i.load
+    }
 }
 
 /// +0x1805ad680: acs `Curve::getValue` (slot +0x27f8cb0), 0 without references, times the
@@ -139,6 +172,18 @@ mod tests {
         let spline = DIn { spline: true, load: 9000.0, ..i.clone() };
         assert_eq!(d(&spline), Curve::from_pairs(&[(1000.0, 1.4), (5000.0, 1.2)]).get_cubic_spline_value(5000.0));
         assert_eq!(d(&DIn { references: vec![], ..i }), 0.0);
+    }
+
+    #[test]
+    fn static_branches() {
+        // the power law (0 at a load of 0 or NaN), then the curve when it has values
+        let i = StaticIn { load: 3000.0, spline: false, references: vec![], values: vec![], tagged: None, mult: 2.0, exp: 0.8 };
+        assert_eq!(static_d(&i), powf(3000.0, 0.8) * 2.0 / 3000.0);
+        assert_eq!(static_d(&StaticIn { load: 0.0, ..i.clone() }), 0.0);
+        assert_eq!(static_d(&StaticIn { load: f32::NAN, ..i.clone() }), 0.0);
+        let c = StaticIn { references: vec![1000.0, 5000.0], values: vec![1.4, 1.2], ..i };
+        assert_eq!(static_d(&c), 1.3);
+        assert_eq!(static_d(&StaticIn { spline: true, load: 9000.0, ..c }), Curve::from_pairs(&[(1000.0, 1.4), (5000.0, 1.2)]).get_cubic_spline_value(5000.0));
     }
 
     #[test]

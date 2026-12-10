@@ -41,7 +41,7 @@ fn tally<R>(f: impl FnOnce(&mut Tally) -> R) -> R {
     f(TALLY.lock().unwrap().get_or_insert_with(Tally::default))
 }
 
-unsafe fn vec_f32(begin: usize) -> Vec<f32> {
+pub(crate) unsafe fn vec_f32(begin: usize) -> Vec<f32> {
     let (a, b) = (read::<usize>(begin), read::<usize>(begin + 8));
     (0..(b.saturating_sub(a)) / 4).map(|k| read::<f32>(a + 4 * k)).collect()
 }
@@ -51,19 +51,19 @@ fn forced() -> Vec<String> {
 }
 
 /// The 8 bytes at `at` saved for the return and replaced by `v`
-unsafe fn force(saved: &mut Vec<(usize, u64)>, at: usize, v: u64) {
+pub(crate) unsafe fn force(saved: &mut Vec<(usize, u64)>, at: usize, v: u64) {
     saved.push((at, read::<u64>(at)));
     *(at as *mut u64) = v;
 }
 
-unsafe fn force_f32(saved: &mut Vec<(usize, u64)>, at: usize, v: f32) {
+pub(crate) unsafe fn force_f32(saved: &mut Vec<(usize, u64)>, at: usize, v: f32) {
     // the word's other half kept
     let old = read::<u64>(at);
     force(saved, at, (old & !0xffff_ffff) | v.to_bits() as u64);
 }
 
 /// The thread's word CSP's +0x1805ad680 reads: TLS slot TlsIndex (+0x27a68d0), +0x198 / +0x1a0
-unsafe fn tagged(dll: usize, curve: usize) -> Option<f32> {
+pub(crate) unsafe fn tagged(dll: usize, curve: usize) -> Option<f32> {
     if read::<u8>(curve + 0x3d) != 0xd5 {
         return None;
     }
@@ -187,7 +187,7 @@ static TALLY_C: Mutex<Option<TallyC>> = Mutex::new(None);
 
 /// The car extension CSP's lookups find: +0x2817d90's +0xe0 when byte +0x26bad10 is set, else
 /// the table +0x28213f0 at `index`
-unsafe fn extension(dll: usize, index: usize) -> usize {
+pub(crate) unsafe fn extension(dll: usize, index: usize) -> usize {
     let g = read::<usize>(dll + 0x281_7d90);
     if g != 0 && read::<u8>(dll + 0x26b_ad10) != 0 {
         return read::<usize>(g + 0xe0);
