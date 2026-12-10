@@ -86,6 +86,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
+| C5l Resume 26. row 8 | not reached in a race: +0x6a84a0 runs only from CSP's detour of acs `addTyreForcesV10`, which acs's own `Tyre::step` calls, which CSP's record step runs only for a car without an extension, and the detour then finds none (one lookup by car+0x3e9c, one by t+0x654). Callees named (camber with CSP's UCRT `asinf`, `_fdtest`, SCTM static DY/DX, the dirt detour); ports kept as scratch patches, not committed; fresh area 67/67; NaN rules unit test from CSP's captured inputs |
 | C5l Resume 25. G7 part 2, the four branches | `csp::tyre_finish::torque` (+0x6a582b..+0x6a5bda: the wheel's gyroscopic torque to the suspension, the cosmic split, x86's NaN rules spelled out) kind `J` 0 differ on ten 4000-step laps (BDC S14, VRC alpha 2026, tc_thermal, tc_tester, tc_cosmic, natural and forced); part 1's four branches reached: volume curve = tyres.ini `PRESSURE_GAIN_MAP` on the default compound, +0x308 = CSP's tyre tester (`data/tyre_tester.ini`, offline races; forced on), cosmic = suspensions.ini `[COSMIC] ENABLE_WHEEL_BODIES=1`; row 8 surveyed |
 | C5l Resume 24. G7 part 1 | `csp::tyre_finish` (+0x6a511d..+0x6a57a3 + the debug write ..+0x6a582b: the brake limit, driven t+0x53c, the lock test, the gas-law pressure) kind `J` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; four branches unproven and logged (cosmic, +0x308 overrides, volume curve); part 2 (+0x6a582b..+0x6a5c47, the hub torque) not ported; the flag bytes +22/+17 named |
 | C5l Resume 23. Surfaces FX, three bytes | the extension's +0x268 = Surfaces FX (+0x43add0: `surfaces_fx.ini [BASIC] ENABLED`, default 0, and tyres.ini VERSION ≥ 10); VRC alpha 2026 takes `map` on every call with it on, 0 differ; port 2-3 sessions, not started (rule 32); +0x2803214/5/6 = `[PHYSICS_EXPERIMENTS_DONE]` `TYRE_SHIFT_SURFACE_PROPERLY` / `TYRE_SINE_ALTERS_NORMALS` / `TYRE_PERLIN_SURFACE_NOISE` (true); G7 sized, not started |
@@ -109,7 +110,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Next: row 8 (+0x6a84a0, 2-3 sessions; survey in "C5l Resume 25"), then the wiring (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3-4 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Next: the wiring (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3-4 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -3096,6 +3097,49 @@ return), +0x69f870 (476), +0x8cb850 (629), stepDirtyLevel +0x6a65e0 (138), the a
 helper +0x6a8380, CSP's sinf / atanf / expf / powf (ported, `rustyac_math::csp`), and +0xf4c6f0 / +0xf4ca00 / +0xf4cb70
 (not named) and the stack-cookie check +0x181a620. The layered thermal +0x8eed90 (0x8cd) is separate. About
 2-3 sessions as Resume 14 sized it: +0x6a84a0's body, then SCTM::solve, +0x69f870 and +0x8cb850.
+
+### C5l Resume 26: row 8 is not reached in a race
+
+**Fresh area's pass**: `run_all.sh --quick fresh` alone, 67 cases, 67 identical (25m46s), in the shared record.
+
+**Row 8 (+0x6a84a0) has one caller, and a race never gets there.** Its only call is in +0x6a8410, CSP's detour of
+acs `Tyre::addTyreForcesV10` (hook table entry made at +0x2477f6; the original's slot +0x27f9760). acs calls
+addTyreForcesV10 only from `Tyre::step` (call site 0x140283f94), and CSP detours `Tyre::step` to the record step
++0x6a0570, which runs acs's original step (slot +0x27f9780, the call at +0x6a57b7) only when +0xf2f660(car+0x3e9c)
+finds no extension for the car. The V10 detour looks the extension up in the same table by t+0x654 (written by CSP's
+Tyre constructor detour at +0x69df9d: the loading car's index, -1 without one) and hands over to acs's original
+when there is none. So row 8 runs only when the two lookups disagree: a Tyre with no car (t+0x640 null) but a car
+index. Measured: plain breaks at +0x6a8410 / +0x6a57ae / +0x6a0570 on BDC S14 (100 steps): the record step 400 times,
+the fallback and the detour never; the row 8 callee breaks (below) never ran on BDC S14 and VRC alpha 2026 (4000
+steps each) or abarth500 (400). +0x69f870, +0x8cb850 and the wet grip +0x8cc4c0 have no caller but row 8 (SCTM::solve
++0x68fd60 also has +0x69100e). Port nothing of it unless Super wants that case.
+
+**The callees, named** (ported with a break kind `W` for the camber, the static DY/DX and the dirt hook, then left
+out: unreachable code is not committed; the code is kept as patches in `re/scratch/taskC5l/r26/row8_pieces.patch`
+and `asinf.patch`):
+- +0x6a8380: CSP's `ks_calc_camber_rad`, with the record set (TLS +0x188) `-asinf((a.y·b.y + a.x·b.x) + a.z·b.z)` of
+  t+0x400 and t+0x3a8, -π/2 at ±1 or NaN; without it acs's own. Its `asinf` (+0x1e2f1b0, FMA3 body +0x1e2fc60) is
+  the UCRT's, not MSVCR120's: 493354 of 2^32 inputs differ from `pure::asinf`, 0 from the UCRT; a port with the
+  rational part, the transform's c and p − q, and the small path's u·y + y fused matched all 2^32
+  (`CSP_ORACLE_MATHS=csp`).
+- +0x1da9df0: a jump to the CRT's `_fdtest` (+0x1dd2000; above 0 = an infinity or a NaN): the force is zeroed then.
+- +0x69ed60 / +0x69ec90: SCTM getStaticDY / getStaticDX on the Tyre's SCTM at t+0x660 (not the compound, as the
+  Resume 25 survey said): the curve at +0x40 / +0xc0 when its values (+0x60 / +0xe0) are not empty (+0x1c9: the
+  cubic spline, else `Curve::getValue` with the thread-local scale), else `powf(load, +0xc) · +8 / load` (+0x14,
+  +0x10 for DX), 0 at a load of 0 or NaN. The same curve code as `csp::tyre_d`.
+- +0x6a65e0: CSP's `Tyre::stepDirtyLevel` detour: acs's own step, then with the extension's +0x210 object: VERSION
+  < 10 and a car and the object's +0x2280 + wheel: Fy, Fx / the grip (+0x2814e40 → +0x198 → +0x128); the wet grip
+  +0x8cc4c0 (rain: puddle depth, aquaplaning; 259 lines); the extension's +0xb4: a factor `((0.025 − w²·2.4414063e-5)
+  − ((1 − g)·0.5 − w²(1 − g)·2^-11))·(1 − (1/(e + 1))²) + 1` (w = +0x2814e40's +0x104, e = expf((t+0x62c − 1.7)·−3.3))
+  on Fy, Fx, t+0x31c, t+0x320 (and the debug data +0x264 + 4w); the per-wheel factors +0x21c0 · +0x21d0 / +0x21d4;
+  then t+0x5a4 bit 2: Fx, Fy, Mz · 1e-4, else t+0x41a: · (1 − b/255).
+- +0xf4ca00 / +0xf4c6f0 / +0xf4cb70: the debug point drawer (row 8's static friction block): renderer phase.
+- Row 8's second argument is the extension (r12 in the record step), not the record.
+
+**NaN rules on every target**: `tyre_finish::tests::torque_nans_as_csp` feeds part 2 inputs captured from CSP on
+tc_cosmic, forced (`CSP_ORACLE_FINISH=1`; natural laps have no NaN; `CSP_ORACLE_NAN=1` prints the calls with a NaN
+in CSP's answer) and asserts CSP's answer bits (NaN signs from the operand order), so `cargo test` holds the x86
+rules on Linux, Mac and wasm. Checked: with the rule taken out the test fails in a release build.
 
 ### Left for the renderer phase (C5l)
 
