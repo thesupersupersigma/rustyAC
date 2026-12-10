@@ -491,7 +491,7 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     # Task K2: the vanilla row is the lap with neither side on CSP (csp_oracle --vanilla, no csp=1; no CSP callback to check)
     van=; mode='\ncsp=1\ncsp_core=1'; [ $kind = vanilla ] && { van=--vanilla; mode=; }
     ( [ $kind = two ] && export CSP_ORACLE_PARK=last CSP_ORACLE_GAP=-5.5 CSP_ORACLE_LIFT=0.2
-      # +0x6a84a0 (row 8, CSP's addTyreForcesV10 past the detour's hand-back): a race never enters it (C5l Resume 26)
+      # +0x6a84a0 (row 8, CSP's addTyreForcesV10): counted in the line; VRC, RSS 3 and the test cars enter it every step (C5l Resume 28)
       [ -z "$van" ] && export CSP_ORACLE_RECORD=1 CSP_ORACLE_BREAK=587cc0f,6a84a0
       CSP_ROOT=$tc CSP_ORACLE_LOADER=use oracle "row_${car}_$kind" --car $car ${tc:+--car-data $tc/content/cars/$car/data} --track "${tc:-$ac}/content/tracks/spa" --drive "$(cygpath -w "$tape")" --workers 0 --cars $cars --steps $steps $van )
     # the tape for rustyac: this car (and the parked one), CSP mode on CSP's core unless vanilla, cut after its first $steps steps (40 bytes a step)
@@ -518,9 +518,7 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     # mass scales that differ, pinned in expected_skips.txt as "first callback" (a known contact-maker gap): then the states as usual
     scales=; echo "$hit" | grep -q " 0 mass scales differ" && scales=ok
     [ -z "$scales" ] && cpin=$(pinned "row $car $kind" callback) && [ -n "$cpin" ] && scales=pinned && hit="$hit (pinned: $cpin)"
-    if [ "$row8" != 0 ]; then
-        verdict "row $car $kind" DIFFERENT "$steps steps: row 8 (+0x6a84a0) entered $row8 times, which a race never does: its port is unproven"
-    elif ! echo "$hit" | grep -q " 0 differ from the port's csp_hit" || [ -z "$scales" ]; then
+    if ! echo "$hit" | grep -q " 0 differ from the port's csp_hit" || [ -z "$scales" ]; then
         verdict "row $car $kind" DIFFERENT "$steps steps: the callback: ${hit:-no line (the oracle did not finish?)}"
     elif [ -z "$first" ] && [ "$(tr -d '\r' < "$r.cmp.txt" | grep -cE '^car [0-9]+: [0-9]+ of [0-9]+ values')" = $cars ]; then
         # every value past the view list equal at every step (the view list's fields only one side fills)
