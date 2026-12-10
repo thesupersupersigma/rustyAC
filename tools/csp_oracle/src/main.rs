@@ -1215,7 +1215,13 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         let dll = DLL_BASE.load(Ordering::Relaxed);
         match at - dll {
             0x6a_511d => finish::start(context, dll, step, GetCurrentThreadId()),
-            0x6a_582b => finish::end(context, step, GetCurrentThreadId()),
+            0x6a_582b => {
+                finish::end(context, step, GetCurrentThreadId());
+                finish::torque_start(context, dll, step, GetCurrentThreadId());
+            }
+            // Resume 25: part 2 against csp::tyre_finish::torque
+            0x6a_5bda => finish::torque_end(context, step, GetCurrentThreadId()),
+            rva if rva > 0x6a_582b => finish::torque_call(context, rva, GetCurrentThreadId()),
             rva => finish::call(context, rva, GetCurrentThreadId()),
         }
     } else if step != usize::MAX && dump == 'M' {
@@ -2745,7 +2751,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &rayproc::finish() + &rayproc::alt_finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {

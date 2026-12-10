@@ -4,8 +4,8 @@
 //! from +0x6a511d (G5 and G6 both arrive here) to +0x6a57a3, then the common end's debug write
 //! (+0x6a5808..+0x6a582b). It is acs's `Tyre::step` tail with CSP's changes: the record's extra
 //! torque, a brake that cannot turn the wheel backwards (`SLIDING_FIX` / `BRAKES_LIMIT`), no sign
-//! lock on driven wheels but the t+0x53c torque, a gas-law pressure. Part 2 (+0x6a582b on, the
-//! wheel's gyroscopic torque and the cosmic suspension) is not here.
+//! lock on driven wheels but the t+0x53c torque, a gas-law pressure. Part 2 (`torque`, Resume 25,
+//! +0x6a582b..+0x6a5bda): the wheel's gyroscopic torque given to the suspension (cosmic ones split it).
 
 // CSP's compares: a NaN takes the branch the negated form says
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -63,6 +63,8 @@ pub struct Wheel {
     pub t684: f32,
     /// the tyre's own moment about the axle (VERSION ≥ 10)
     pub t854: f32,
+    /// G7 part 2's held object (r13)
+    pub t3a0: usize,
 }
 
 /// The extension's +0x308 object, CSP's tyre tester (+0x45f0f0: a car with data/tyre_tester.ini, offline
@@ -277,6 +279,135 @@ pub fn finish(t: &mut Wheel, i: &FinishIn, c: Calls) -> FinishOut {
     FinishOut { brake, debug, slip_deg: t.t2f4 * f32::from_bits(0x4265_2ee0) }
 }
 
+/// G7 part 2's inputs.
+pub struct TorqueIn {
+    /// t+0x640 and the extension (r12) both set
+    pub has_car: bool,
+    /// r13: the wheel's object in the extension's +0x338 (made when the record's +0x2280 + wheel is set)
+    pub held: usize,
+    /// the suspension's type (+0x36): 1 and 3 have no torque, 5 is cosmic
+    pub kind: u8,
+    /// a cosmic suspension's +0x78 flag (suspensions.ini [COSMIC] ENABLE_WHEEL_BODIES)
+    pub wheel_bodies: bool,
+    /// the extension's +0x1c0 object's +0x70 and +0x74, when it is set
+    pub split: Option<[f32; 2]>,
+    pub car_3e34: f32,
+    /// the extension's +0xb0 is 0
+    pub debug: bool,
+}
+
+/// What part 2 takes as given: the suspension's vtable and the cosmic suspension's calls.
+pub struct TorqueCalls<'a> {
+    /// vtable +0xa8's second vector (rbp-0x30, the debug dot's)
+    pub axis: &'a mut dyn FnMut() -> [f32; 3],
+    /// vtable +8's matrix, its first row
+    pub matrix: &'a mut dyn FnMut() -> [f32; 3],
+    /// vtable +0x38
+    pub angular: &'a mut dyn FnMut() -> [f32; 3],
+    /// vtable +0x20
+    pub apply: &'a mut dyn FnMut([f32; 3]),
+    /// +0x887da0 on the cosmic suspension
+    pub split: &'a mut dyn FnMut([f32; 3]),
+    /// +0x886be0's first float, +0x887030's two (wheel 0 of a cosmic suspension)
+    pub hub: &'a mut dyn FnMut() -> f32,
+    pub angles: &'a mut dyn FnMut() -> [f32; 2],
+    /// vtable +0x48's float
+    pub travel: &'a mut dyn FnMut() -> f32,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct TorqueOut {
+    /// the extension's +0x498 + 12·wheel
+    pub torque: Option<[f32; 3]>,
+    /// the extension's +0x320 object's +0xe48, +0xf44 (radians), +0xf48
+    pub cosmic: Option<[f32; 3]>,
+    /// the debug data's +0x184 and +0x22d0 (+ 4·wheel)
+    pub debug_dot: Option<f32>,
+    pub debug_travel: Option<f32>,
+}
+
+/// x86's SSE result: of NaNs the first operand's (quieted), else the second's, else the default NaN (sign
+/// set). Spelled out: LLVM swaps a product's operands and folds -(k·-x), and ARM's rule differs.
+fn x86(a: f32, b: f32, r: f32) -> f32 {
+    if !r.is_nan() {
+        r
+    } else if a.is_nan() {
+        f32::from_bits(a.to_bits() | 0x40_0000)
+    } else if b.is_nan() {
+        f32::from_bits(b.to_bits() | 0x40_0000)
+    } else {
+        f32::from_bits(0xffc0_0000)
+    }
+}
+fn mul(a: f32, b: f32) -> f32 {
+    x86(a, b, a * b)
+}
+fn sub(a: f32, b: f32) -> f32 {
+    x86(a, b, a - b)
+}
+fn add(a: f32, b: f32) -> f32 {
+    x86(a, b, a + b)
+}
+
+/// +0x2bbaf0; the scalar is the first operand
+fn scale(v: [f32; 3], k: f32) -> [f32; 3] {
+    v.map(|x| mul(k, x))
+}
+
+/// G7 part 2 (+0x6a582b to +0x6a5bda).
+pub fn torque(t: &mut Wheel, i: &TorqueIn, c: TorqueCalls) -> TorqueOut {
+    let mut out = TorqueOut::default();
+    if !i.has_car || i.held != 0 {
+        if i.held != 0 {
+            t.t3a0 = i.held;
+        }
+        return out;
+    }
+    let w = t.t628;
+    if !matches!(i.kind, 1 | 3) {
+        let axis = (c.axis)();
+        let m = (c.matrix)();
+        let ang = (c.angular)();
+        // +0x2be110: the row normalised, (y² + x²) + z²
+        let sum = add(add(mul(m[1], m[1]), mul(m[0], m[0])), mul(m[2], m[2]));
+        let root = x86(sum, sum, sum.sqrt());
+        let inv = x86(1.0, root, 1.0 / root);
+        let neg = |v: [f32; 3]| v.map(|x| -x);
+        let v = scale(neg(scale(neg(scale(m, inv)), t.t2fc)), t.t1c);
+        // +0x2be0a0: v × ang
+        let tq = [sub(mul(ang[2], v[1]), mul(v[2], ang[1])), sub(mul(v[2], ang[0]), mul(ang[2], v[0])), sub(mul(v[0], ang[1]), mul(ang[0], v[1]))];
+        out.torque = Some(tq);
+        if i.kind != 5 {
+            (c.apply)(if w < 2 { scale(tq, 1.0) } else { tq });
+        } else if !i.wheel_bodies {
+            match i.split.filter(|_| w < 2) {
+                Some([k70, k74]) => {
+                    // +0x35fe80: [0, 1], NaN 0
+                    let x = x86(i.car_3e34, k74, i.car_3e34 / k74).abs();
+                    let x = if x >= 0.0 { x.min(1.0) } else { 0.0 };
+                    let part = mul(sub(1.0, x), k70);
+                    (c.apply)(scale(tq, sub(1.0, part)));
+                    (c.split)(scale(tq, part));
+                }
+                None => (c.apply)(tq),
+            }
+        }
+        if i.kind == 5 && w == 0 {
+            let e48 = (c.hub)();
+            let a = (c.angles)();
+            out.cosmic = Some([e48, mul(mul(a[0], std::f32::consts::PI), f32::from_bits(0x3bb6_0b61)), a[1]]);
+        }
+        if !i.debug {
+            return out;
+        }
+        out.debug_dot = Some(add(add(mul(axis[1], tq[1]), mul(axis[0], tq[0])), mul(axis[2], tq[2])));
+    }
+    if i.debug {
+        out.debug_travel = Some((c.travel)());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,5 +422,24 @@ mod tests {
         // 10 N·m for 0.25 s would turn 1 rad/s into −1.5: the brake used is only what stops it
         assert_eq!(out.brake, 4.0);
         assert_eq!(t.t2fc, 0.0);
+    }
+
+    #[test]
+    fn torque_spin_axis_cross_body_rate_with_x86_nans() {
+        let mut t = Wheel { t2fc: 10.0, t1c: 2.0, t628: 2, ..Wheel::default() };
+        let i = TorqueIn { has_car: true, held: 0, kind: 0, wheel_bodies: false, split: None, car_3e34: 0.0, debug: true };
+        let applied = std::cell::Cell::new([0.0; 3]);
+        let out = torque(
+            &mut t,
+            &i,
+            TorqueCalls { axis: &mut || [0.0, 0.0, 1.0], matrix: &mut || [2.0, 0.0, 0.0], angular: &mut || [0.0, 1.0, 0.0], apply: &mut |v| applied.set(v), split: &mut |_| {}, hub: &mut || 0.0, angles: &mut || [0.0; 2], travel: &mut || 7.0 },
+        );
+        // axis (1,0,0)·20 × (0,1,0) = (0,0,20)
+        assert_eq!(out.torque, Some([0.0, 0.0, 20.0]));
+        assert_eq!(applied.get(), [0.0, 0.0, 20.0]);
+        assert_eq!((out.debug_dot, out.debug_travel), (Some(20.0), Some(7.0)));
+        // of two NaNs the first operand's; a NaN made from numbers is the default NaN, sign set
+        let (p, q) = (f32::from_bits(0x7fc0_0000), f32::from_bits(0xffc0_0000));
+        assert_eq!([mul(p, q), mul(q, p), mul(0.0, f32::INFINITY)].map(f32::to_bits), [0x7fc0_0000, 0xffc0_0000, 0xffc0_0000]);
     }
 }

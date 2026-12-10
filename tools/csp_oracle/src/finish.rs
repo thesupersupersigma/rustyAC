@@ -6,10 +6,11 @@
 //! after, or the value); at +0x6a582b the port runs on the start's Tyre with those answers, and every
 //! Tyre field, the record's two values and the debug data's are compared bit for bit, and the Tyre at
 //! each call too. CSP_ORACLE_FINISH=1 forces, step by step in turn, what a lap may not reach (see
-//! `force`); what it changes is put back at the end.
+//! `force`); what it changes is put back at the end. Resume 25: part 2 (+0x6a582b to +0x6a5bda,
+//! `csp::tyre_finish::torque`) the same way: `torque_start`, `torque_call`, `torque_end`.
 
 use crate::read;
-use rustyac_physics::csp::tyre_finish::{finish, Calls, FinishIn, Holder, Override, Wheel};
+use rustyac_physics::csp::tyre_finish::{finish, torque, Calls, FinishIn, Holder, Override, TorqueCalls, TorqueIn, Wheel};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
@@ -24,6 +25,11 @@ impl Bits for f32 {
 impl Bits for i32 {
     fn b(self) -> u64 {
         self as u32 as u64
+    }
+}
+impl Bits for usize {
+    fn b(self) -> u64 {
+        self as u64
     }
 }
 impl Bits for u8 {
@@ -41,7 +47,7 @@ macro_rules! fields {
         }
     };
 }
-fields!(t0: 0x0, t4: 0x4, t8: 0x8, t10: 0x10, t1c: 0x1c, t20: 0x20, t44: 0x44, t58: 0x58, t7c: 0x7c, t2f4: 0x2f4, t2fc: 0x2fc, t304: 0x304, t30c: 0x30c, t310: 0x310, t32c: 0x32c, t334: 0x334, t338: 0x338, t33c: 0x33c, t340: 0x340, t344: 0x344, t348: 0x348, t41c: 0x41c, t448: 0x448, t45c: 0x45c, t53c: 0x53c, t564: 0x564, t5a1: 0x5a1, t5b0: 0x5b0, t60c: 0x60c, t614: 0x614, t628: 0x628, t67c: 0x67c, t680: 0x680, t684: 0x684, t854: 0x854);
+fields!(t0: 0x0, t4: 0x4, t8: 0x8, t10: 0x10, t1c: 0x1c, t20: 0x20, t44: 0x44, t58: 0x58, t7c: 0x7c, t2f4: 0x2f4, t2fc: 0x2fc, t304: 0x304, t30c: 0x30c, t310: 0x310, t32c: 0x32c, t334: 0x334, t338: 0x338, t33c: 0x33c, t340: 0x340, t344: 0x344, t348: 0x348, t41c: 0x41c, t448: 0x448, t45c: 0x45c, t53c: 0x53c, t564: 0x564, t5a1: 0x5a1, t5b0: 0x5b0, t60c: 0x60c, t614: 0x614, t628: 0x628, t67c: 0x67c, t680: 0x680, t684: 0x684, t854: 0x854, t3a0: 0x3a0);
 
 /// A call the port takes as given: its id, the Tyre before and after, the value returned, its point
 struct Event {
@@ -391,3 +397,200 @@ pub fn finish_report() -> String {
     s
 }
 
+/// Part 2's open call: its inputs, the Tyre at the start, what each call gave (id, four words)
+struct TOpen {
+    tyre: usize,
+    ext: usize,
+    dll: usize,
+    i: TorqueIn,
+    w0: Wheel,
+    forced: usize,
+    events: Vec<(char, [u32; 4])>,
+    saved: Vec<(usize, Vec<u8>)>,
+}
+static TOPEN: Mutex<Vec<(u32, TOpen)>> = Mutex::new(Vec::new());
+const TBRANCHES: [&str; 12] = ["no car", "held", "type 1/3", "plain", "cosmic bodies", "cosmic split", "cosmic whole", "cosmic wheel 0", "debug", "no debug", "front", "forced"];
+static TTALLY: Mutex<Tally> = Mutex::new(Tally { checks: 0, wrong: 0, hits: [0; 26], lines: Vec::new() });
+
+/// CSP_ORACLE_FINISH=1 for part 2: step % 5 = 1 r13 a fake object (t+0x3a0 put back after), 2 no debug
+/// (ext+0xb0 = 1), 3 the extension's +0x1c0 a fake split {+0x70 0.6, +0x74 30} (a cosmic car), 4 the
+/// suspension's +0x36 type 1 or 3 made 0 (no car met another: every acs suspension has the slots used)
+pub unsafe fn torque_start(context: usize, dll: usize, step: usize, thread: u32) {
+    let (tyre, ext) = (read::<usize>(context + 0xf0), read::<usize>(context + 0xd8));
+    let forced = if std::env::var_os("CSP_ORACLE_FINISH").is_some() { step % 5 } else { 0 };
+    let mut saved = Vec::new();
+    match forced {
+        1 => {
+            put(&mut saved, tyre + 0x3a0, &read::<usize>(tyre + 0x3a0).to_le_bytes());
+            *((context + 0xe0) as *mut usize) = FAKE.as_ptr() as usize;
+        }
+        2 if ext != 0 => put(&mut saved, ext + 0xb0, &1i32.to_le_bytes()),
+        3 if ext != 0 => put(&mut saved, ext + 0x1c0, &(SPLIT.as_ptr() as usize).to_le_bytes()),
+        _ => {}
+    }
+    let car = read::<usize>(tyre + 0x640);
+    let w = read::<i32>(tyre + 0x628) as usize;
+    let has_car = car != 0 && ext != 0;
+    let susp = if has_car { read::<usize>(read::<usize>(car + 0x2c88) + 8 * w) } else { 0 };
+    if forced == 4 && has_car && matches!(read::<u8>(susp + 0x36), 1 | 3) {
+        put(&mut saved, susp + 0x36, &[0]);
+    }
+    let kind = if has_car { read::<u8>(susp + 0x36) } else { 0 };
+    let wheel_bodies = kind == 5 && {
+        let cast: extern "C" fn(usize, i32, usize, usize, i32) -> usize = std::mem::transmute(dll + 0x1d9_3344);
+        read::<u8>(read::<usize>(cast(susp, 0, dll + 0x276_7270, dll + 0x276_7298, 0) + 0x78)) != 0
+    };
+    let e1c0 = if ext != 0 { read::<usize>(ext + 0x1c0) } else { 0 };
+    let i = TorqueIn {
+        has_car,
+        held: read(context + 0xe0),
+        kind,
+        wheel_bodies,
+        split: (e1c0 != 0).then(|| [read(e1c0 + 0x70), read(e1c0 + 0x74)]),
+        car_3e34: if car != 0 { read(car + 0x3e34) } else { 0.0 },
+        debug: ext != 0 && read::<i32>(ext + 0xb0) == 0,
+    };
+    TOPEN.lock().unwrap().push((thread, TOpen { tyre, ext, dll, i, w0: wheel(tyre), forced, events: Vec::new(), saved }));
+}
+/// a split object for force 3: +0x70 0.6, +0x74 30 (the rest zero)
+static SPLIT: [u32; 32] = {
+    let mut a = [0u32; 32];
+    a[0x70 / 4] = 0x3f19_999a;
+    a[0x74 / 4] = 0x41f0_0000;
+    a
+};
+
+/// A call's answer (at its return) or argument (at the call: rdx)
+pub unsafe fn torque_call(context: usize, at: usize, thread: u32) {
+    let mut v = TOPEN.lock().unwrap();
+    let Some((_, o)) = v.iter_mut().rev().find(|(t, _)| *t == thread) else { return };
+    let rbp = read::<usize>(context + 0xa0);
+    let vec = |p: usize| [read::<u32>(p), read(p + 4), read(p + 8), 0];
+    let e = match at {
+        0x6a_58b8 => ('a', vec(rbp - 0x30)),
+        0x6a_58c8 => ('m', vec(rbp + 0x6b0)),
+        0x6a_58d5 => ('w', vec(rbp - 0x50)),
+        0x6a_59a9 | 0x6a_5a4e | 0x6a_5a9a => ('p', vec(read(context + 0x88))),
+        0x6a_5a89 => ('s', vec(read(context + 0x88))),
+        0x6a_5ad7 => ('h', vec(rbp + 0x220)),
+        0x6a_5b1f => ('g', vec(rbp + 0x210)),
+        0x6a_5bab => ('t', vec(read(context + 0x78))),
+        _ => return,
+    };
+    o.events.push(e);
+}
+
+pub unsafe fn torque_end(context: usize, step: usize, thread: u32) {
+    let _ = context;
+    let o = {
+        let mut v = TOPEN.lock().unwrap();
+        let Some(k) = v.iter().rposition(|(t, _)| *t == thread) else { return };
+        v.remove(k).1
+    };
+    let events = std::cell::RefCell::new(o.events.iter().copied().collect::<VecDeque<_>>());
+    let bad = std::cell::RefCell::new(Vec::<String>::new());
+    let take = |id: char| -> [f32; 4] {
+        match events.borrow_mut().pop_front() {
+            Some((e, v)) if e == id => v.map(f32::from_bits),
+            e => {
+                bad.borrow_mut().push(format!("call {id}: csp's next is {:?}", e.map(|e| e.0)));
+                [f32::NAN; 4]
+            }
+        }
+    };
+    let three = |v: [f32; 4]| [v[0], v[1], v[2]];
+    let check = |id: char, a: [f32; 3]| {
+        let c = three(take(id));
+        if c.map(f32::to_bits) != a.map(f32::to_bits) {
+            bad.borrow_mut().push(format!("{id}'s argument: csp {c:?} port {a:?}"));
+        }
+    };
+    let mut t = o.w0;
+    let out = torque(
+        &mut t,
+        &o.i,
+        TorqueCalls {
+            axis: &mut || three(take('a')),
+            matrix: &mut || three(take('m')),
+            angular: &mut || three(take('w')),
+            apply: &mut |a| check('p', a),
+            split: &mut |a| check('s', a),
+            hub: &mut || take('h')[0],
+            angles: &mut || {
+                let v = take('g');
+                [v[0], v[1]]
+            },
+            travel: &mut || take('t')[0],
+        },
+    );
+    if let Some(e) = events.borrow().front() {
+        bad.borrow_mut().push(format!("csp made a call the port did not: {}", e.0));
+    }
+    let (tyre, ext) = (o.tyre, o.ext);
+    let w = o.w0.t628 as usize;
+    let mut want = wbits(&t);
+    let mut got = wbits(&wheel(tyre));
+    if let Some(v) = out.torque {
+        want.extend(v.map(|x| x.to_bits() as u64));
+        got.extend([0, 4, 8].map(|k| read::<u32>(ext + 0x498 + 12 * w + k) as u64));
+    }
+    if let Some(v) = out.cosmic {
+        let e320 = read::<usize>(ext + 0x320);
+        want.extend(v.map(|x| x.to_bits() as u64));
+        got.extend([0xe48, 0xf44, 0xf48].map(|k| read::<u32>(e320 + k) as u64));
+    }
+    let debug = std::mem::transmute::<usize, extern "C" fn() -> usize>(o.dll + 0x72_d200)();
+    for (v, at) in [(out.debug_dot, 0x184), (out.debug_travel, 0x22d0)] {
+        if let Some(v) = v {
+            want.push(v.to_bits() as u64);
+            got.push(read::<u32>(debug + at + 4 * w) as u64);
+        }
+    }
+    let i = &o.i;
+    let runs = i.has_car && i.held == 0;
+    let hits = [
+        !i.has_car,
+        i.has_car && i.held != 0,
+        runs && matches!(i.kind, 1 | 3),
+        runs && !matches!(i.kind, 1 | 3 | 5),
+        runs && i.kind == 5 && i.wheel_bodies,
+        runs && i.kind == 5 && !i.wheel_bodies && w < 2 && i.split.is_some(),
+        runs && i.kind == 5 && !i.wheel_bodies && !(w < 2 && i.split.is_some()),
+        out.cosmic.is_some(),
+        out.debug_travel.is_some(),
+        runs && !i.debug,
+        runs && w < 2 && !matches!(i.kind, 1 | 3 | 5),
+        o.forced != 0,
+    ];
+    for (at, v) in o.saved.iter().rev() {
+        std::ptr::copy_nonoverlapping(v.as_ptr(), *at as *mut u8, v.len());
+    }
+    let bad = bad.into_inner();
+    let mut tl = TTALLY.lock().unwrap();
+    tl.checks += 1;
+    // which suspension types the lap met (bit per +0x36 value)
+    tl.hits[25] |= 1 << i.kind.min(15);
+    for (k, h) in hits.into_iter().enumerate() {
+        tl.hits[k] += h as usize;
+    }
+    if want != got || !bad.is_empty() {
+        tl.wrong += 1;
+        if tl.lines.len() < 20 {
+            let diff: Vec<String> = want.iter().zip(&got).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, b))| format!("#{k} csp {b:x} port {a:x}")).collect();
+            let ev: Vec<String> = o.events.iter().map(|(c, v)| format!("{c}{v:x?}")).collect();
+            tl.lines.push(format!("  step {step}: wheel {w} forced {} type {} {} {bad:?} calls {} t2fc {:x} t1c {:x} port {:x?}", o.forced, i.kind, diff.join(", "), ev.join(" "), o.w0.t2fc.to_bits(), o.w0.t1c.to_bits(), out.torque.map(|v| v.map(f32::to_bits))));
+        }
+    }
+}
+
+pub fn torque_report() -> String {
+    let t = TTALLY.lock().unwrap();
+    if t.checks == 0 {
+        return String::new();
+    }
+    let mut s = format!("tyre torque (+0x6a582b): {} calls, {} differ from the port's csp::tyre_finish::torque\n", t.checks, t.wrong);
+    let ran: Vec<String> = TBRANCHES.iter().zip(t.hits).map(|(n, h)| format!("{n} {h}")).collect();
+    s.push_str(&format!("  branches: {}; types met (bits) {:#x}\n", ran.join(", "), t.hits[25]));
+    t.lines.iter().for_each(|l| s.push_str(&format!("{l}\n")));
+    s
+}
