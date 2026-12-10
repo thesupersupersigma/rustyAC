@@ -180,7 +180,9 @@ open total at the top of section 1.
   `POSITION` written over the translation), `GraphicsManager::compile` and `Sim::trackNode->addChild`.
   The game reads all that from `content/tracks/<name>` under the working folder, so the oracle puts the
   track there (`mirror_track` in `ac.rs`): its models, pictures and big binaries as hard links, every
-  other file as a copy, so no write of the oracle or the game can reach the install. Nothing on the
+  other file as a copy, so no write of the oracle or the game can reach the install (Resume 1: each
+  link is held open with no writer shared while the oracle runs, and `render.sh` removes the mirror at
+  its start and end; `docs/disk.md`). Nothing on the
   game side comes from the port's `models.ini` reader or placing any more; what is still the
   oracle's: the DLC keys of the kn5 files (an input SteamInit gives the game) and the `Sim`/`Game`
   stand-ins `init3D` reads `graphics` and `trackNode` from.

@@ -9,6 +9,8 @@ area=render
 . "$(dirname "$0")/lib.sh"
 tool render_oracle
 root=$out/root
+# the mirror's hard links are the install's own files: none outlives a run, a failed or stopped one too
+rm -rf "$root"; trap 'rm -rf "$root"' EXIT
 
 # shellcheck disable=SC2086
 grep -vE '^\s*(#|$)' tools/proofs/render_list.txt | grep -E "^(${RENDER_ONLY:-.*}) " | while IFS='|' read -r name args; do
