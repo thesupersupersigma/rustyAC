@@ -339,7 +339,7 @@ fn driving(tape: &str) -> bool {
                         for (i, value) in c[at..at + 16].iter().enumerate() {
                             matrix[i / 4][i % 4] = *value;
                         }
-                        CarCamera { matrix, fov: c[at + 16] }
+                        CarCamera { matrix, fov: c[at + 16], exposure: c[at + 17] }
                     })
                     .collect(),
                 ..CarShape::plain()

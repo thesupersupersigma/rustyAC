@@ -227,6 +227,11 @@ pub struct CarShape {
     pub drivable_yaw: f32,
     /// `car.ini [GRAPHICS] SHAKE_MUL` (0: 1); the game keeps the last car's for every car.
     pub shake_mul: f32,
+    /// `CarAvatar::onBoardExposure`, `outBoardExposure` (car.ini `[GRAPHICS] ONBOARD_EXPOSURE`,
+    /// `OUTBOARD_EXPOSURE`, 0 meaning 40, `CarAvatar::init3D`) and `dashBoardExposure`
+    /// (dash_cam.ini `[DASH_CAM] EXP`): what the cockpit, the drivable views and the dash view put
+    /// on the scene camera's exposure (see [`DrivingCamera::exposure`]).
+    pub exposures: [f32; 3],
 }
 
 pub(crate) fn three(text: &str) -> Option<[f32; 3]> {
@@ -256,6 +261,7 @@ impl CarShape {
             drivable_look_back: [0.0, 0.6, 0.0],
             drivable_yaw: 0.0,
             shake_mul: 1.0,
+            exposures: [40.0, 40.0, 0.0],
         }
     }
 
@@ -382,6 +388,8 @@ impl CarShape {
             shape.dash_pos = [0.0; 3];
             let mul = ini.get_float("GRAPHICS", "SHAKE_MUL");
             shape.shake_mul = if mul == 0.0 { 1.0 } else { mul };
+            let exposure = |key: &str| Some(ini.get_float("GRAPHICS", key)).filter(|e| *e != 0.0).unwrap_or(40.0);
+            (shape.exposures[0], shape.exposures[1]) = (exposure("ONBOARD_EXPOSURE"), exposure("OUTBOARD_EXPOSURE"));
             // the look-back points (`CameraOnBoard` and `CameraDrivableManager` ctors): behind
             // the middle of the top of the collider's box (`modelBoundaries`), moved by the
             // car's offsets
@@ -393,6 +401,7 @@ impl CarShape {
         }
         if let Ok(ini) = ControlsIni::load_car_data(&data_path.join("dash_cam.ini")) {
             shape.dash_pos = three(ini.get_string("DASH_CAM", "POS")).unwrap_or([0.0; 3]);
+            shape.exposures[2] = ini.get_float("DASH_CAM", "EXP");
         }
         if let Ok(ini) = ControlsIni::load_car_data(&data_path.join("cameras.ini")) {
             shape.car_cameras = load_car_cameras(&ini);
@@ -983,6 +992,28 @@ impl DrivingCamera {
         (self.acc_gx_mul, self.acc_gz_mul, self.rotation_degrees, self.rotation_speed) = (gx_mul, gz_mul, degrees, speed);
     }
 
+    /// The exposure this camera puts on the scene camera every frame (+0x19c), after `update`:
+    /// `CameraOnBoard::update` 0x1400c9ea0 the car's `onBoardExposure`, `CameraDrivableManager::update`
+    /// 0x1400c6a30 its `outBoardExposure` (the dash view: `dashBoardExposure`, or `onBoardExposure`
+    /// when that is 0), `CameraCarManager::update` 0x1400c47d0 the car camera's own; `CameraTrack::update`
+    /// 0x1400cbe30 and `CameraModeStart::updateCar` 0x140060470 write 30.
+    pub fn exposure(&self, shape: &CarShape) -> f32 {
+        let [on_board, out_board, dash] = shape.exposures;
+        match self.mode {
+            CameraMode::Cockpit => on_board,
+            CameraMode::Drivable if self.drivable == Drivable::Dash => {
+                if dash == 0.0 {
+                    on_board
+                } else {
+                    dash
+                }
+            }
+            CameraMode::Drivable => out_board,
+            CameraMode::Car => shape.car_cameras.get(self.car_index).map_or(40.0, |c| c.exposure),
+            CameraMode::Track => 30.0,
+        }
+    }
+
     /// The camera for a car as it is drawn now; `dt` is the time since the last frame (the
     /// replay's time multiplier already in it), `acc_g` the car's acceleration in g (body axes).
     pub fn update(&mut self, view: &CarView, shape: &CarShape, acc_g: [f32; 3], dt: f32) -> CameraFrame {
@@ -1480,12 +1511,13 @@ pub fn camera_name_error(name: &str) -> String {
 pub struct CarCamera {
     pub matrix: Mat,
     pub fov: f32,
+    pub exposure: f32,
 }
 
 /// `CarAvatar::initCameraCar` @ 0x1400d47c0: the sections `[CAMERA_0]`, `[CAMERA_1]` ... up to
 /// the first one missing, at most six. `POSITION`, `FORWARD` and `UP` are in the model's axes
 /// (+x the car's left, +y up, +z forward) and nothing is mirrored; `UP` is made square to
-/// `FORWARD`; a field of view that is not above zero is 60.
+/// `FORWARD`; a field of view that is not above zero is 60, an exposure not above zero 40.
 pub fn load_car_cameras(ini: &ControlsIni) -> Vec<CarCamera> {
     let mut count = 0;
     while ini.has_section(&format!("CAMERA_{count}")) {
@@ -1514,6 +1546,7 @@ pub fn load_car_cameras(ini: &ControlsIni) -> Vec<CarCamera> {
             let up = unit(upright(s, forward));
             let s = unit(side(up, forward));
             let fov = ini.get_float(&section, "FOV");
+            let exposure = ini.get_float(&section, "EXPOSURE");
             CarCamera {
                 matrix: [
                     [s[0], s[1], s[2], 0.0],
@@ -1522,6 +1555,7 @@ pub fn load_car_cameras(ini: &ControlsIni) -> Vec<CarCamera> {
                     [position[0], position[1], position[2], 1.0],
                 ],
                 fov: if fov > 0.0 { fov } else { 60.0 },
+                exposure: if exposure > 0.0 { exposure } else { 40.0 },
             }
         })
         .collect()
@@ -1600,6 +1634,22 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn each_view_puts_the_cars_exposure_on_the_camera() {
+        // the 488 GT3's car.ini (ONBOARD 12, OUTBOARD 30) and dash_cam.ini (EXP 17), one car camera
+        let mut shape = CarShape { exposures: [12.0, 30.0, 17.0], ..CarShape::plain() };
+        shape.car_cameras.push(CarCamera { matrix: crate::view::IDENTITY, fov: 60.0, exposure: 25.0 });
+        let mut camera = DrivingCamera::from_name("cockpit", &shape).unwrap();
+        assert_eq!(camera.exposure(&shape), 12.0);
+        for (name, want) in [("chase", 30.0), ("chase2", 30.0), ("bonnet", 30.0), ("bumper", 30.0), ("dash", 17.0), ("car0", 25.0), ("track", 30.0)] {
+            camera = DrivingCamera::from_name(name, &shape).unwrap();
+            assert_eq!(camera.exposure(&shape), want, "{name}");
+        }
+        // the dash view without dash_cam.ini EXP: the cockpit's
+        shape.exposures[2] = 0.0;
+        assert_eq!(DrivingCamera::from_name("dash", &shape).unwrap().exposure(&shape), 12.0);
+    }
 
     fn close(a: [f32; 3], b: [f32; 3]) -> bool {
         (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)

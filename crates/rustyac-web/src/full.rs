@@ -438,7 +438,11 @@ pub fn draw(renderer: &mut AcRenderer, session: &mut Session, view: &CarView, se
             }
             shot.frame()
         }
-        (Some(start), _) => start.update(view, session.shape.eye_model[0], dt),
+        (Some(start), _) => {
+            // CameraModeStart::updateCar 0x140060470: exposure 30
+            *renderer.camera_exposure() = 30.0;
+            start.update(view, session.shape.eye_model[0], dt)
+        }
         (None, Some(free)) => {
             // (the held keys as rustyac.exe's GetAsyncKeyState: either Shift, either Ctrl)
             let keys = &session.input.lock().unwrap().keys;
@@ -458,9 +462,19 @@ pub fn draw(renderer: &mut AcRenderer, session: &mut Session, view: &CarView, se
             let look = t.update(&previous, &body, renderer.steer_place(0), view.lap.position, view.speed_ms, dt).expect("the track has cameras");
             let frame = rustyac_game::render::scene::CameraFrame { matrix: look.matrix, fov: look.fov, near: look.near };
             track_look = Some(look);
+            // CameraTrack::update 0x1400cbe30: exposure 30
+            *renderer.camera_exposure() = 30.0;
             frame
         }
-        (None, None) => session.camera_frame(view, seconds as f64),
+        (None, None) => {
+            // the cockpit, the drivable views and the car's cameras set dofFactor to 0 every frame
+            // (CameraOnBoard::update 0x1400c9ea0, CameraCarManager::update 0x1400c47d0)
+            renderer.dof_and_exposure().0[0] = 0.0;
+            let frame = session.camera_frame(view, seconds as f64);
+            // and their exposure (the car's onboard / outboard / dash one, or the car camera's)
+            *renderer.camera_exposure() = session.camera.exposure(&session.shape);
+            frame
+        }
     };
     gui.track_camera = track_look.as_ref().map_or(String::new(), |look| look.name.clone());
     renderer.set_track_look(track_look.as_ref());

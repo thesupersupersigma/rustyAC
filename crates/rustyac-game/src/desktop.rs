@@ -1298,6 +1298,9 @@ fn run_headless(options: &Options) -> Result<(), String> {
             let view = world[focus];
             let dt = (now - last).as_secs_f32();
             let frame = camera.update(&view, shape, view.acc_g, dt);
+            if let Some(exposure) = renderer.camera_exposure() {
+                *exposure = camera.exposure(shape);
+            }
             let info = HudInfo { fps: 0.0, #[cfg(windows)] timing: shared.timing(), camera: camera.name(), replay: replaying, notes: shared.online_hud.lock().unwrap().clone(), online: shared.online_gui.lock().unwrap().clone(), referee: shared.referee_hud.lock().unwrap().clone(), ..HudInfo::default() };
             renderer.draw_world(&world, focus, shape, camera, &frame, &info, dt);
             renderer.finish();
@@ -1316,6 +1319,9 @@ fn run_headless(options: &Options) -> Result<(), String> {
             let focus = options.focus.min(world.len() - 1);
             let view = world[focus];
             let frame = camera.update(&view, shape, view.acc_g, 1.0 / 60.0);
+            if let Some(exposure) = renderer.camera_exposure() {
+                *exposure = camera.exposure(shape);
+            }
             let info = HudInfo { fps: 0.0, #[cfg(windows)] timing: shared.timing(), camera: camera.name(), replay: replaying, notes: shared.online_hud.lock().unwrap().clone(), online: shared.online_gui.lock().unwrap().clone(), referee: shared.referee_hud.lock().unwrap().clone(), ..HudInfo::default() };
             renderer.draw_world(&world, focus, shape, camera, &frame, &info, 1.0 / 60.0);
             let pixels = renderer.read_pixels()?;
@@ -1483,7 +1489,10 @@ fn controls_devices(options: &Options) -> Result<(), String> {
 fn start_ffmpeg(path: &Path, width: u32, height: u32) -> Result<std::process::Child, String> {
     rustyac_content::guard::check(path).map_err(|e| format!("--video {}: {e}", path.display()))?;
     std::process::Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{width}x{height}"), "-r", "60", "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p"])
+        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{width}x{height}"), "-r", "60", "-i", "-"])
+        // converted and tagged as BT.709: an untagged HD file is BT.601 to ffmpeg and BT.709 to a browser
+        .args(["-vf", "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"])
+        .args(["-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p"])
         .arg(path)
         .stdin(std::process::Stdio::piped())
         .spawn()
@@ -2545,7 +2554,8 @@ fn run_window(options: &Options) -> Result<(), String> {
                 camera.select_index(mode, index, shapes[focus.index].car_cameras.len());
             }
             if let Some(l) = gui.gui.apps.camera_editor.as_mut().filter(|_| gui.apps.app("cameraeditor").is_some()) {
-                shapes[0].car_cameras = l.cameras.iter().map(|c| rustyac_game::render::scene::CarCamera { matrix: c.matrix.m, fov: c.fov }).collect();
+                shapes[0].car_cameras = l.cameras.iter().map(|c| rustyac_game::render::scene::CarCamera { matrix: c.matrix.m, fov: c.fov, exposure: if c.exposure > 0.0 { c.exposure } else { 40.0 } }).collect();
+                shapes[0].exposures = [l.on_board_exposure, l.out_board_exposure, l.dash_board_exposure];
                 (shapes[0].bumper_pos, shapes[0].bumper_pitch, shapes[0].bonnet_pos, shapes[0].bonnet_pitch) = (l.bumper_pos, l.bumper_pitch, l.bonnet_pos, l.bonnet_pitch);
                 (l.eyes, l.onboard_pitch) = (shapes[0].eye_model, shapes[0].eye_pitch);
                 l.body = rustyac_physics::vecmath::Mat44f { m: rustyac_game::render::scene::model_matrix(&world[0].body, &shapes[0]) };
@@ -2590,6 +2600,10 @@ fn run_window(options: &Options) -> Result<(), String> {
         }
         let mut blur_switched = false;
         let frame = if let Some(start) = start_camera.as_mut() {
+            // CameraModeStart::updateCar 0x140060470: exposure 30
+            if let Some(exposure) = renderer.camera_exposure() {
+                *exposure = 30.0;
+            }
             start.update(&world[0], shapes[0].eye_model[0], dt.as_secs_f32())
         } else if let Some(free) = mouse_camera.as_mut() {
             if shared.focused.load(Ordering::Relaxed) {
@@ -2610,6 +2624,10 @@ fn run_window(options: &Options) -> Result<(), String> {
             // and the photo app share)
             if let Some((dof, _)) = renderer.dof_and_exposure() {
                 [shot.dof[0], shot.dof[1]] = *dof;
+            }
+            // (and its exposure: F5 writes its own, the helicopter and F7 leave it)
+            if let Some(exposure) = renderer.camera_exposure() {
+                shot.exposure = *exposure;
             }
             let cursor = match (mode, cinematic.as_mut()) {
                 (4, _) => {
@@ -2640,6 +2658,9 @@ fn run_window(options: &Options) -> Result<(), String> {
             if let Some((dof, _)) = renderer.dof_and_exposure() {
                 *dof = [shot.dof[0], shot.dof[1]];
             }
+            if let Some(exposure) = renderer.camera_exposure() {
+                *exposure = shot.exposure;
+            }
             shot.frame()
         } else if let Some(still) = last_frame.filter(|_| camera.mode == rustyac_game::render::scene::CameraMode::Track && track_cameras.sets.is_empty()) {
             // CameraTrack::update without sets does nothing: the scene camera stays where it was
@@ -2655,6 +2676,10 @@ fn run_window(options: &Options) -> Result<(), String> {
             let look = track_cameras.update(&previous, &body, renderer.steer_place(focus.index), view.lap.position, view.speed_ms, speed.map_or(dt.as_secs_f32(), |speed| dt.as_secs_f32() * speed)).expect("the track has cameras");
             let frame = CameraFrame { matrix: look.matrix, fov: look.fov, near: look.near };
             track_look = Some(look);
+            // CameraTrack::update 0x1400cbe30: exposure 30
+            if let Some(exposure) = renderer.camera_exposure() {
+                *exposure = 30.0;
+            }
             frame
         } else {
             // the look keys are the focused car's (`actionsState`): the player's, or none
@@ -2665,7 +2690,18 @@ fn run_window(options: &Options) -> Result<(), String> {
             }
             rustyac_game::steam::run_callbacks();
             camera.head = head_tracker.as_ref().filter(|_| camera.mode == CameraMode::Cockpit).map(|t| t.poll());
-            camera.update(&view, &shapes[focus.index], view.acc_g, dt.as_secs_f32())
+            // CameraOnBoard::update 0x1400c9ea0, CameraDrivableManager's five views and
+            // CameraCarManager::update 0x1400c47d0 set the scene camera's dofFactor to 0 every frame
+            // (a track camera's depth of field does not stay on in the cockpit)
+            if let Some((dof, _)) = renderer.dof_and_exposure() {
+                dof[0] = 0.0;
+            }
+            let frame = camera.update(&view, &shapes[focus.index], view.acc_g, dt.as_secs_f32());
+            // and their exposure (the car's onboard / outboard / dash one, or the car camera's)
+            if let Some(exposure) = renderer.camera_exposure() {
+                *exposure = camera.exposure(&shapes[focus.index]);
+            }
+            frame
         };
         renderer.set_track_look(track_look.take().as_ref());
         let end_key = (shared.focused.load(Ordering::Relaxed) && key_async(0x23)) || renderer.gui().is_some_and(|g| g.end_held);
@@ -3116,12 +3152,19 @@ fn run_screenshot(options: &Options, path: &Path) -> Result<(), String> {
         }
         let old = &old_world[focus.min(old_world.len() - 1)];
         let frame = camera.update(old, &shape, old.acc_g, 1.0 / 60.0);
+        // the camera's exposure (a free camera keeps the one --camera's view left)
+        if let Some(exposure) = renderer.camera_exposure() {
+            *exposure = camera.exposure(&shape);
+        }
         let frame = free.unwrap_or(frame);
         renderer.draw_world(old_world, focus, &shape, &camera, &frame, &lead_info, 1.0 / 60.0);
     }
     // two frames, so that the chase camera has leaned into the car's acceleration
     camera.update(&previous, &shape, previous.acc_g, 1.0 / 60.0);
     let frame = camera.update(&view, &shape, view.acc_g, 1.0);
+    if let Some(exposure) = renderer.camera_exposure() {
+        *exposure = camera.exposure(&shape);
+    }
     let frame = free.unwrap_or(frame);
     let info = HudInfo { fps: 0.0, fps_counter: options.show_fps, camera: camera.name(), replay: steps.is_some(), hidden: text_hidden, referee: sim.referee_hud(), ..HudInfo::default() };
     // two frames: the second is a frame as the game draws them one after the other (the first

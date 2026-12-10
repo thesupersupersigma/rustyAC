@@ -100,6 +100,7 @@ thing is in view: that is B3's other lesson, and this table cannot tell it from 
 | Headlights, brake lights, flash | `--set lights` (4), `--set flash` (1) | |
 | Tyre blur, tyre smoke | 9, 13 cases | |
 | Waving track flags (`ksFlags`) | Imola is a case track and has them; **not checked** that a case has them in view | an Imola pose facing the flags |
+| The camera's exposure per view (car.ini `ONBOARD_EXPOSURE` / `OUTBOARD_EXPOSURE`, dash_cam.ini `EXP`, cameras.ini `EXPOSURE`, 30 for the track and start cameras) | **none**: the oracle leaves `Camera::Camera`'s 40 on both sides, so no case saw that `rustyac.exe` kept 40 in every view until Task D2 (2026-12-10). The eye adaptation over a chase to cockpit switch is checked (D2, 240 frames IDENTICAL, `--view-at`), at 40 | a case that sets the game camera's exposure per view on both sides (`--view-at 30:onboard` with the car's `ONBOARD_EXPOSURE`) |
 
 ### Render: shaders installed Kunos content uses that no case's car or track has
 
