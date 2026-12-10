@@ -316,7 +316,8 @@ impl GameTrack {
     ///
     /// `ghost`: every mesh gets collision category 0, which nothing but a ray meets, so the
     /// car's body passes through the track (and the walls) as it does in the Rust port so
-    /// far; the sub-space of a mesh is still chosen from its real category.
+    /// far; the sub-space of a mesh is still chosen from its real category, and the object's own
+    /// surface def (what the tyres and the state read) gets the real category back after creation.
     pub fn build(acs: &Acs, engine: *mut u8, folder: &Path, layout: &str, ghost: bool) -> Result<GameTrack, String> {
         GameTrack::build_with(acs, engine, folder, layout, ghost, &BuildPlan::default())
     }
@@ -396,8 +397,15 @@ impl GameTrack {
                     surface,
                     space,
                 );
+                // ICollisionObject::getUserPointer (slot 2): with CSP live the object is CSP's own class, not CollisionMeshODE
+                let get_user: extern "C" fn(*mut u8) -> *mut u8 = std::mem::transmute(*rd::<*const usize>(object, 0).add(2));
+                let user = get_user(object);
+                if ghost {
+                    // the geom's category bits are taken at creation; the copy the tyres and the state read keeps the game's
+                    wr(user, SD_COLLISION_CATEGORY, theirs.collision_category);
+                }
                 index_of.insert(object as usize, index);
-                surface_index_of.insert(rd::<usize>(object, CM_USER_POINTER), index);
+                surface_index_of.insert(user as usize, index);
                 objects.push(object);
             }
             let init_ai_spline: extern "C" fn(*mut u8) = std::mem::transmute(acs.va(VA_TRACK_INIT_AI_SPLINE));

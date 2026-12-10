@@ -206,10 +206,6 @@ does something else on purpose, each with its reason and the report that has the
     only: equal on the vanilla row, written over by CSP's own `getPhysicsState` hook (+0x590220),
     which the CSP mode does not port yet; and `ride_height` there, which the game takes over that
     ground plane (equal on f2004, whose minimum-height rule takes `RaceEngineer`'s estimate).
-  - `tyre_surface_def`'s `collisionCategory` on every row, only the value 0 against 1: csp_oracle's
-    `real_track` adds the game's meshes with category 0 (its "ghost" track), while the game keeps the
-    1 `SurfacesManager::loadSurfaceDefinitions` 0x1401afad0 sets, through `addPhysicsMesh` and
-    `Track::addSurface`'s copy, as the port does. An oracle side to fix (`proof_honesty.md` entry 19).
 
 ## Online
 

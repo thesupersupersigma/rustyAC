@@ -468,11 +468,9 @@ done
 # CSP_ORACLE_RECORD=1: RSS 3's record too (Task C5k; it holds the car on its Lua script, BDC S14's turns on CSP's own tyre contact, both pinned)
 # (Task A2: view.rs fills the rest as Car::getPhysicsState does; actions_state's buttons live in the input layer.
 # csp_view: on the CSP rows only, the members CSP's getPhysicsState hook +0x590220 writes, not ported yet, and the
-# ride height taken over its ground plane. oracle_only: real_track adds the game's meshes with collision category 0,
-# the game keeps the surfaces.ini's 1 as the port does: docs/port/differences.md)
+# ride height taken over its ground plane)
 view='actions_state'
 csp_view='ground_plane|normalized_spline_position|acc_g|wheel_angular_speed|ride_height'
-oracle_only='tyre_surface_def\[[0-9]+\]: game collision_category: 0, port collision_category: 1,'
 for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "tc_thermal lap 4000" "tc_inertia lap 4000" "tc_inertia vanilla 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
     set -- $row; car=$1; kind=$2; steps=$3
     keep "row $car $kind" || continue
@@ -493,7 +491,8 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     # Task K2: the vanilla row is the lap with neither side on CSP (csp_oracle --vanilla, no csp=1; no CSP callback to check)
     van=; mode='\ncsp=1\ncsp_core=1'; [ $kind = vanilla ] && { van=--vanilla; mode=; }
     ( [ $kind = two ] && export CSP_ORACLE_PARK=last CSP_ORACLE_GAP=-5.5 CSP_ORACLE_LIFT=0.2
-      [ -z "$van" ] && export CSP_ORACLE_RECORD=1 CSP_ORACLE_BREAK=587cc0f
+      # +0x6a84a0 (row 8, CSP's addTyreForcesV10 past the detour's hand-back): a race never enters it (C5l Resume 26)
+      [ -z "$van" ] && export CSP_ORACLE_RECORD=1 CSP_ORACLE_BREAK=587cc0f,6a84a0
       CSP_ROOT=$tc CSP_ORACLE_LOADER=use oracle "row_${car}_$kind" --car $car ${tc:+--car-data $tc/content/cars/$car/data} --track "${tc:-$ac}/content/tracks/spa" --drive "$(cygpath -w "$tape")" --workers 0 --cars $cars --steps $steps $van )
     # the tape for rustyac: this car (and the parked one), CSP mode on CSP's core unless vanilla, cut after its first $steps steps (40 bytes a step)
     perl -0777 -pe "s/^car=.*\$/car=$car/m; s/\nend\n/$more$mode\nend\n/" "$tape" > "$r.ryin.full"
@@ -508,9 +507,10 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     hit=$(tr -d '\r' < "$r.txt" | grep -m1 '^car collision callback' | sed 's/^car collision callback (+0x587cc0): //')
     # a run that drove but never called it (Task C5k: the oracle's CSP holds RSS 3 asleep) prints no line: none differ
     [ -z "$hit" ] && tr -d '\r' < "$r.txt" | grep -q '^drove ' && hit="0 calls, 0 differ from the port's csp_hit, 0 mass scales differ from the port's"
+    row8=0; [ -z "$van" ] && { row8=$(tr -d '\r' < "$r/car_root/breaks.txt" 2> /dev/null | grep -c ' 0x6a84a0 '); hit="$hit; row 8 entries: $row8"; }
     eq=$(tr -d '\r' < "$r.cmp.txt" | grep '^car [0-9]*: ' | sed 's/ values equal at every step//' | paste -sd ',')
     # the earliest first difference of any car, past the view list: "car <n> step <s> <value>: ..."
-    first=$(tr -d '\r' < "$r.cmp.txt" | grep -vE "^  step [0-9]+ (($view${van:-|$csp_view})\[|$oracle_only)" | awk '/^car [0-9]+:/ { c = $2; sub(":", "", c) }
+    first=$(tr -d '\r' < "$r.cmp.txt" | grep -vE "^  step [0-9]+ (($view${van:-|$csp_view})\[)" | awk '/^car [0-9]+:/ { c = $2; sub(":", "", c) }
         /^  step / && !(c in f) { f[c] = $2; l[c] = $0 }
         END { b = ""; for (k in f) if (b == "" || f[k] + 0 < f[b] + 0 || (f[k] + 0 == f[b] + 0 && k + 0 < b + 0)) b = k
               if (b != "") { s = l[b]; sub(/^  /, "", s); print "car " b " " s } }')
@@ -518,7 +518,9 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     # mass scales that differ, pinned in expected_skips.txt as "first callback" (a known contact-maker gap): then the states as usual
     scales=; echo "$hit" | grep -q " 0 mass scales differ" && scales=ok
     [ -z "$scales" ] && cpin=$(pinned "row $car $kind" callback) && [ -n "$cpin" ] && scales=pinned && hit="$hit (pinned: $cpin)"
-    if ! echo "$hit" | grep -q " 0 differ from the port's csp_hit" || [ -z "$scales" ]; then
+    if [ "$row8" != 0 ]; then
+        verdict "row $car $kind" DIFFERENT "$steps steps: row 8 (+0x6a84a0) entered $row8 times, which a race never does: its port is unproven"
+    elif ! echo "$hit" | grep -q " 0 differ from the port's csp_hit" || [ -z "$scales" ]; then
         verdict "row $car $kind" DIFFERENT "$steps steps: the callback: ${hit:-no line (the oracle did not finish?)}"
     elif [ -z "$first" ] && [ "$(tr -d '\r' < "$r.cmp.txt" | grep -cE '^car [0-9]+: [0-9]+ of [0-9]+ values')" = $cars ]; then
         # every value past the view list equal at every step (the view list's fields only one side fills)

@@ -46,7 +46,7 @@ Ordered by how much each one worries us: what a wrong port could hide there, and
 | 16 | render GUI: `ac.rs` 467 | Every `operator new` of the GUI oracle's game side returns zeroed memory (for FW1's index buffer); now listed in `differences.md` | narrow it to the one buffer | a GUI read of memory the game never sets | 3 hours |
 | 17 | sctm: `sctm.rs`, `ini.rs` | The SCTM's values copied in by the oracle's own small reader instead of `Tyre::init` | `Tyre::init` (tyre_oracle `coverage` already compares its loads with the Rust loader) | little | 2 hours |
 | 18 | render GUI: `gui_ac_hud2.rs` | `FlagManager`'s three checks cut out (a script sets the flag); `FuelLight` laid out by hand | the referee's checks (proven in Task 28) and `FuelLight`'s constructor | little | 2 hours |
-| 19 | csp: `csp_oracle` `real_track` | Adds every track mesh through `Track::addSurface` with collision category 0 (a "ghost" track), where the game keeps the `surfaces.ini`'s 1; found by A2 once the CSP rows compared the whole `tyre_surface_def` | the game's `TrackAvatar::addPhysicsMesh` path with each mesh's own category (as `render_oracle` now runs it), or the category only in the copy the tyres read | anything that reads a surface's category (the state, apps); the body's collisions with the track if the ghost is ever dropped | 2 hours |
+| 19 (done, C5l Resume 27) | csp: `csp_oracle` `real_track` | Adds every track mesh through `Track::addSurface` with collision category 0 (a "ghost" track), where the game keeps the `surfaces.ini`'s 1; found by A2 once the CSP rows compared the whole `tyre_surface_def` | the game's `TrackAvatar::addPhysicsMesh` path with each mesh's own category (as `render_oracle` now runs it), or the category only in the copy the tyres read | anything that reads a surface's category (the state, apps); the body's collisions with the track if the ghost is ever dropped | 2 hours |
 
 **Open work, added up:** 6 sessions and 30 hours (about 12 sessions in all at one session per
 5 hours of work; after Task A2: entries 1, 2 and 3 done, entry 19 added). In the order we would do them: 2, 1, 3, 5 with 6, 7, 9, 4, 11, 8, 10, 12, 13,
@@ -226,8 +226,9 @@ objects the oracle does not have yet.
   step. Everything else was missing, not wrong.
 - **What the mask had hidden on the oracle's side:** `collisionCategory` is 0 in the oracle's state and
   1 in the port's. The game's own code keeps 1 (`loadSurfaceDefinitions` sets it, `addPhysicsMesh` and
-  `Track::addSurface` copy it); csp_oracle's `real_track` adds the meshes with 0. New entry 19; the CSP
-  rows mask that one value until it is fixed (csp_oracle is the main window's).
+  `Track::addSurface` copy it); csp_oracle's `real_track` adds the meshes with 0. New entry 19, fixed in C5l Resume 27:
+  the geom keeps the ghost's category 0, and the object's own surface def (`getUserPointer`) gets the game's
+  category back after `Track::addSurface`; the mask is gone.
 - **Still masked** (`csp.sh` `view=`, `csp_view=`, listed in `differences.md`): `actions_state` on
   every row (the game's 25 buttons of `Car::controls` live in rustyAC's input layer; about 1 session to
   move them into the car's controls); on the CSP rows only, `ground_plane`,
