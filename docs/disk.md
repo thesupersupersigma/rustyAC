@@ -19,10 +19,26 @@ S1 (`re/scratch/taskS1/measure.sh` prints the same list, first line the free MB)
 | `target/full_wgpu`, `target/ro_wgpu` | 1,637 + 550 | Full-mode / render_oracle wgpu builds | not by `cargo sweep` (S1 keeps them); a manual rebuild costs one wgpu build each |
 | `IDA/` | 1,167 | `csp` 599, `acs` 550 databases | `IDA/acs` can be rebuilt from acs.exe (hours of auto-analysis plus lost names) |
 | `re/scratch/*` | 8,482 | per-task scratch | see "re/scratch" below |
-| `target/proofs` | 668 | proof run output, `archive/` lists (`render/root/content/tracks` holds hard links of the install's track models since Task A2: no space of their own, but a size tool counts them twice) | no: proofs read it |
+| `target/proofs` | 668 | proof run output, `archive/` lists (`render/root/content/tracks` holds hard links of the install's track models during a render run since Task A2: no space of their own, but a size tool counts them twice) | no: proofs read it |
 | `target/web-tools`, `target/wasm-sysroot`, `target/nuget`, `target/notices.json`, `target/tmp` | 606 + 352 + 147 + 2 + 100 | tools, the wasm sysroot, NuGet, licence notices, runtime files | no: not cargo output |
 | `re/gold/fresh/rec` | 1 | kept game recordings of the fresh proofs (re-recorded on the next `--full`) | `archive_kept.sh --move` |
 | `re/csp` | 299 | CSP work incl. `fakeac` junctions into AC | no (junctions: never a plain recursive delete) |
+
+## The render oracle's hard links (Task A2)
+
+During a render run, `target/proofs/render/root/content/tracks/<track>` holds hard links of the
+install's models, pictures and big binaries (`mirror_track` in `tools/render_oracle/src/ac.rs`). A hard
+link *is* the install's file: a write through it changes Assetto Corsa's own file. That is safe by
+construction, not by care:
+- **Locked while the oracle runs:** `lock_link` keeps every linked file open with only reading shared,
+  so any write or delete (the oracle's code, the game's, another program's) fails with a sharing
+  violation. The oracle refuses to start if a test write-open still succeeds (unit test
+  `a_locked_link_refuses_writes_and_deletes`). Not the read-only flag: it is one per file, so it would
+  land on the install's own file too and stay there.
+- **No link outlives a run:** `tools/proofs/render.sh` deletes the mirror at its start (a leftover of a
+  crashed run), at its end and on any exit (`trap ... EXIT`). Deleting a link never touches the install.
+- So never write, patch, re-save or compress anything under `target/proofs/render/root` by hand while it
+  exists (NTFS compression there would compress the install's files).
 
 ## How to free space again (in this order)
 

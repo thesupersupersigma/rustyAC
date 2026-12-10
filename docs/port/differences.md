@@ -195,6 +195,21 @@ does something else on purpose, each with its reason and the report that has the
   entries keep garbage in their tail padding (+0x5f4) and stack left-overs in the last 12 bytes of
   each FREQUENCY record. csp_oracle's row-1 compares mask those bytes. (csp/core.md, listed here
   by Task A1)
+- The CSP rows (`tools/proofs/csp.sh`, `view=` and `csp_view=`) still leave members of the car's
+  state out of their verdict (Task A2; every other member of `Car::getPhysicsState` is filled by
+  `rustyac-game/src/view.rs` as the game does and compared):
+  - `actions_state` on every row: the game sets its bits from `Car::controls`' 25 buttons (gear,
+    TC, ABS, turbo, brake balance, engine brake, MGU-K/H, DRS, KERS) and from the controls
+    provider's glances, horn, headlights and camera actions. rustyAC keeps most of those buttons in
+    its input layer, not in the car's controls, so the state cannot be filled until they move there.
+  - `ground_plane`, `normalized_spline_position`, `acc_g`, `wheel_angular_speed` on the CSP rows
+    only: equal on the vanilla row, written over by CSP's own `getPhysicsState` hook (+0x590220),
+    which the CSP mode does not port yet; and `ride_height` there, which the game takes over that
+    ground plane (equal on f2004, whose minimum-height rule takes `RaceEngineer`'s estimate).
+  - `tyre_surface_def`'s `collisionCategory` on every row, only the value 0 against 1: csp_oracle's
+    `real_track` adds the game's meshes with category 0 (its "ghost" track), while the game keeps the
+    1 `SurfacesManager::loadSurfaceDefinitions` 0x1401afad0 sets, through `addPhysicsMesh` and
+    `Track::addSurface`'s copy, as the port does. An oracle side to fix (`proof_honesty.md` entry 19).
 
 ## Online
 

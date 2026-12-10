@@ -189,6 +189,11 @@ pub trait SuspensionModel: Send {
     fn get_debug_lines(&self, _body: &Mat44f, _wheel: &Mat44f) -> Vec<DebugLine> {
         Vec::new()
     }
+    /// A double wishbone's pick-up points relative to the body (`dynamic_cast<Suspension*>`:
+    /// none for the other kinds).
+    fn data_rel_to_body(&self) -> Option<&DwbSuspensionData> {
+        None
+    }
     /// +0x08 `getHubWorldMatrix`: the hub's world matrix with the static camber applied.
     fn get_hub_world_matrix(&self, core: &PhysicsCore) -> Mat44f;
     /// +0x10 `getPointVelocity`: velocity of the hub body at a world point.
@@ -556,6 +561,10 @@ pub(super) fn add(a: &Vec3f, b: &Vec3f) -> Vec3f {
 }
 
 impl SuspensionModel for VanillaDwb {
+    fn data_rel_to_body(&self) -> Option<&DwbSuspensionData> {
+        Some(&self.data_rel_to_body)
+    }
+
     fn caster_rad(&self) -> f32 {
         let d = &self.data_rel_to_wheel;
         crate::math::atanf((d.tyre_top_wb.z - d.tyre_bottom_wb.z) / (d.tyre_top_wb.y - d.tyre_bottom_wb.y))

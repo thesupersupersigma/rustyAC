@@ -47,11 +47,8 @@ pub struct RenderState {
     pub contact_normal: [[f32; 3]; 4],
     /// the plane through the first three tyres' contact points: normal, offset
     pub ground_plane: [f32; 4],
-    /// the last surface each tyre touched
-    pub surface_grip_mod: [f32; 4],
-    pub surface_dirt_additive_k: [f32; 4],
-    pub surface_is_valid_track: [bool; 4],
-    pub surface_is_pitlane: [bool; 4],
+    /// the last surface each tyre touched, as the game copies it (its sound's file name too)
+    pub surfaces: [rustyac_physics::car_physics_state::SurfaceDef; 4],
     pub disc_temps: [f32; 4],
     pub core_temps: [f32; 4],
     /// `Car::getTyreThermalState` 0x1402727b0: the tread's temperatures as the game lays them
@@ -62,6 +59,13 @@ pub struct RenderState {
     pub static_pressure: [f32; 4],
     pub thermal_mult: [f32; 4],
     pub is_hot: [bool; 4],
+    /// the rest of `Car::getTyreThermalState`: `thermalInput` (with the road's temperature),
+    /// `cpTemperature`, `lastSetIMO`, `lastGrain`, `lastBlister`
+    pub thermal_input: [f32; 4],
+    pub cp_temperature: [f32; 4],
+    pub last_set_imo: [[f32; 3]; 4],
+    pub last_grain: [f32; 4],
+    pub last_blister: [f32; 4],
     /// `CarAvatar::getCurrentCompoundIdealPressure` 0x1400d3180: the compound's ideal
     /// pressure, cut to a whole number
     pub ideal_pressure: [i32; 4],
@@ -82,7 +86,19 @@ pub struct RenderState {
     pub is_gear_grinding: bool,
     pub is_engine_limiter_on: bool,
     pub cg_height: f32,
+    /// `ksPhysics->physicsTime`, ms
     pub time_stamp: f64,
+    pub last_ff_final: f32,
+    pub body_work_volume: f32,
+    pub ride_height: [f32; 2],
+    pub setup_state: i32,
+    pub gear_rpm_window: f32,
+    /// `lockControlsTime - physicsTime`, ms
+    pub lock_controls_time: f32,
+    /// `RaceEngineer::getAntiSquat` and the front wheels' caster in degrees: the player's car
+    /// only (the others keep 0)
+    pub anti_squat: f32,
+    pub caster: [f32; 2],
 }
 
 /// The car after one physics step.
@@ -516,16 +532,18 @@ impl CarView {
         let mut surfaces = [rustyac_physics::car_physics_state::SurfaceDef::default(); 4];
         let mut thermal = [rustyac_physics::car_physics_state::TyreThermalState::default(); 4];
         for i in 0..4 {
-            surfaces[i].grip_mod = r.surface_grip_mod[i];
-            surfaces[i].dirt_additive_k = r.surface_dirt_additive_k[i];
-            surfaces[i].is_valid_track = r.surface_is_valid_track[i];
-            surfaces[i].is_pitlane = r.surface_is_pitlane[i];
+            surfaces[i] = r.surfaces[i];
             thermal[i].core_temp = r.core_temps[i];
             thermal[i].temps = r.tyre_temps[i];
             thermal[i].dynamic_pressure = r.dynamic_pressure[i];
             thermal[i].static_pressure = r.static_pressure[i];
             thermal[i].mult = r.thermal_mult[i];
             thermal[i].is_hot = r.is_hot[i];
+            thermal[i].thermal_input = r.thermal_input[i];
+            thermal[i].cp_temperature = r.cp_temperature[i];
+            thermal[i].last_set_imo = r.last_set_imo[i];
+            thermal[i].last_grain = r.last_grain[i];
+            thermal[i].last_blister = r.last_blister[i];
         }
         rustyac_physics::car_physics_state::CarPhysicsState {
             world_matrix: m(&self.body),
@@ -603,6 +621,14 @@ impl CarView {
             drift_combo_counter: self.drift.combo_counter,
             drift_bonus_on: self.drift.extreme_drifting,
             performance_meter_speed_diff_ms: self.performance_meter.1,
+            last_ff_final: r.last_ff_final,
+            body_work_volume: r.body_work_volume,
+            ride_height: r.ride_height,
+            setup_state: r.setup_state,
+            gear_rpm_window: r.gear_rpm_window,
+            lock_controls_time: r.lock_controls_time,
+            anti_squat: r.anti_squat,
+            caster: r.caster,
             ..rustyac_physics::car_physics_state::CarPhysicsState::at_origin()
         }
     }
@@ -678,10 +704,11 @@ impl CarView {
             r.contact_normal[wheel] = state.tyre_contact_normal[wheel];
             r.inflation[wheel] = 1.0;
             if let Some(surface) = &state.tyre_surface_def[wheel] {
-                r.surface_grip_mod[wheel] = surface.grip_mod;
-                r.surface_dirt_additive_k[wheel] = surface.dirt_additive_k;
-                r.surface_is_valid_track[wheel] = surface.is_valid_track;
-                r.surface_is_pitlane[wheel] = surface.is_pitlane;
+                let s = &mut r.surfaces[wheel];
+                s.grip_mod = surface.grip_mod;
+                s.dirt_additive_k = surface.dirt_additive_k;
+                s.is_valid_track = surface.is_valid_track;
+                s.is_pitlane = surface.is_pitlane;
             }
         }
         view.render.velocity = state.velocity;
@@ -859,6 +886,11 @@ impl CarView {
             r.static_pressure[index] = s.pressure_static;
             r.thermal_mult[index] = model.thermal_mult_d;
             r.is_hot[index] = tyre.data.blister_threshold <= model.practical_temp;
+            r.thermal_input[index] = (car.env.road_temperature + s.thermal_input) * 0.07692308;
+            r.cp_temperature[index] = model.get_current_cp_temp(s.camber_rad);
+            r.last_set_imo[index] = s.last_temp_imo;
+            r.last_grain[index] = s.last_grain;
+            r.last_blister[index] = s.last_blister;
             // Car::getPhysicsState 0x140270d70: the wear
             let max = tyre.model_data.max_wear_km;
             if max == 0.0 {
@@ -868,11 +900,29 @@ impl CarView {
                 r.wear[index] = if 1.0 <= w { 1.0 } else { w as f32 };
                 r.wear_mult[index] = s.wear_mult;
             }
-            if let Some(surface) = &tyre.surface_def {
-                r.surface_grip_mod[index] = surface.grip_mod;
-                r.surface_dirt_additive_k[index] = surface.dirt_additive_k;
-                r.surface_is_valid_track[index] = surface.is_valid_track;
-                r.surface_is_pitlane[index] = surface.is_pitlane;
+            if let Some(d) = &car.state_surfaces[index] {
+                let mut wav_string = [0u16; 64];
+                let wav = sim.track.as_ref().and_then(|t| t.surfaces.get(d.user_pointer as usize)).map_or("", |t| t.wav.as_str());
+                for (slot, c) in wav_string.iter_mut().zip(wav.encode_utf16().take(63)) {
+                    *slot = c;
+                }
+                r.surfaces[index] = rustyac_physics::car_physics_state::SurfaceDef {
+                    wav_string,
+                    wav_pitch_speed: d.wav_pitch_speed,
+                    grip_mod: d.grip_mod,
+                    sector_id: d.sector_id,
+                    dirt_additive_k: d.dirt_additive_k,
+                    collision_category: d.collision_category,
+                    is_valid_track: d.is_valid_track,
+                    black_flag_time: d.black_flag_time,
+                    sin_height: d.sin_height,
+                    sin_length: d.sin_length,
+                    is_pitlane: d.is_pitlane,
+                    damping: d.damping,
+                    granularity: d.granularity,
+                    vibration_gain: d.vibration_gain,
+                    vibration_length: d.vibration_length,
+                };
             }
             if let Some(brakes) = car.brake_system.as_deref() {
                 r.disc_temps[index] = brakes.disc_temperatures()[index];
@@ -895,7 +945,22 @@ impl CarView {
                 r.cg_height = car.core.get_position(car.body).y - sum * 0.25;
             }
             r.water = car.water.t;
-            r.time_stamp = sim.sim_seconds() * 1000.0;
+            // Car::getPhysicsState 0x140270d70
+            r.time_stamp = car.physics_time;
+            r.lock_controls_time = (car.lock_controls_time - car.physics_time) as f32;
+            r.last_ff_final = car.last_ff_final();
+            r.ride_height = car.state_ride_height();
+            r.setup_state = car.setup_manager.setup_state;
+            let m = car.core.get_world_matrix(car.body).m;
+            let v = car.core.get_velocity(car.body);
+            for suspension in &car.suspensions {
+                let h = suspension.get_velocity(&car.core);
+                r.body_work_volume += ((v.y - h.y) * m[1][1] + (v.x - h.x) * m[1][0] + (v.z - h.z) * m[1][2]).abs();
+            }
+            if car.physics_guid == 0 && car.suspensions.len() >= 2 {
+                r.anti_squat = car.anti_squat();
+                r.caster = [0, 1].map(|k| car.suspensions[k].caster_rad() * 57.29578);
+            }
         }
         if let Some(drivetrain) = &car.drivetrain {
             view.rpm = drivetrain.get_engine_rpm();
@@ -909,6 +974,8 @@ impl CarView {
             view.render.drivetrain_speed = (drivetrain.base().drive.velocity as f32).abs();
             view.render.is_gear_grinding = drivetrain.base().is_gear_grinding;
             view.render.is_engine_limiter_on = engine.is_limiter_on();
+            // Drivetrain::getRpmWindowStatus 0x140266d70
+            view.render.gear_rpm_window = (drivetrain.base().valid_shift_rpm_window / drivetrain.base().org_rpm_window) as f32;
         }
         if let Some(track) = &sim.track {
             for index in 0..4.min(car.tyres.len()) {

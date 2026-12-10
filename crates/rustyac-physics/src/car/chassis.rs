@@ -559,6 +559,12 @@ pub struct RollingChassis {
     /// The writer of the `acpmf_physics` telemetry page, when the car has one
     /// ([`RollingChassis::install_telemetry`]).
     pub telemetry: Option<PhysicsPageWriter>,
+    /// Without a page writer: the snapshot part of one, so that every car's
+    /// `CarPhysicsState::rideHeight` is taken after each step as the game's physics thread does.
+    pub state_snapshot: Option<Box<PhysicsPageWriter>>,
+    /// `CarPhysicsState::tyreSurfaceDef`: `getPhysicsState` copies a tyre's surface only while the
+    /// tyre has one, so the state keeps the last surface each tyre touched.
+    pub state_surfaces: [Option<crate::tyre::SurfaceDef>; 4],
     /// The track the car is on (its timing lines and AI line); `None` on the endless road
     /// of the test rigs. Set with [`RollingChassis::set_track`].
     pub track: Option<Arc<Track>>,
@@ -1119,6 +1125,8 @@ impl RollingChassis {
             slip_stream_effect_gain: 1.0,
             slip_stream: SlipStream::default(),
             telemetry: None,
+            state_snapshot: None,
+            state_surfaces: [None; 4],
             track: None,
             transponder: TimeTransponder::default(),
             spline_locator: SplineLocator::default(),
@@ -2428,11 +2436,23 @@ impl RollingChassis {
         // what the game's physics thread does after each step: the state snapshot, then the
         // shared-memory page
         self.ff_global_gain = feed.get_ff_global_gain();
+        for (slot, tyre) in self.state_surfaces.iter_mut().zip(&self.tyres) {
+            if tyre.surface_def.is_some() {
+                *slot = tyre.surface_def;
+            }
+        }
         if let Some(mut writer) = self.telemetry.take() {
             writer.step_tyres_out(self);
             writer.snapshot(self);
             self.physics_page = writer.update_physics(self);
             self.telemetry = Some(writer);
+        } else {
+            // shortcut: a car.ini without [RIDE] retries the read every step; such cars have not been seen
+            let made = self.state_snapshot.take().or_else(|| PhysicsPageWriter::new(self, &self.data_path.clone()).ok().map(Box::new));
+            if let Some(mut writer) = made {
+                writer.snapshot(self);
+                self.state_snapshot = Some(writer);
+            }
         }
     }
 
@@ -2629,7 +2649,46 @@ impl RollingChassis {
     /// `Car::getPhysicsState`'s `lastFF_Final`: the device's global gain times the user's times
     /// the last force feedback value.
     pub fn last_ff_final(&self) -> f32 {
-        self.ff_global_gain * self.user_ff_gain * self.last_ff
+        self.ff_global_gain * (self.user_ff_gain * self.last_ff)
+    }
+
+    /// `RaceEngineer::getAntiSquat` @ 0x14027b710: the rear left double wishbone's instant
+    /// centre in the side view (the lines through its upper and lower pick-ups) against the
+    /// hub and the centre of gravity's height; -666 without a double wishbone there.
+    pub fn anti_squat(&self) -> f32 {
+        let Some(d) = self.suspensions.get(2).and_then(|s| s.data_rel_to_body()) else {
+            return -666.0;
+        };
+        // (ucomiss/je: NaN counts as 0 too)
+        let zero = |x: f32| !(x < 0.0 || x > 0.0);
+        let slope = |dy: f32, dz: f32| if zero(dz) { 1.0e10 } else { dy / dz };
+        let bottom = slope(d.car_bottom_wb_r.y - d.car_bottom_wb_f.y, d.car_bottom_wb_r.z - d.car_bottom_wb_f.z);
+        let top = slope(d.car_top_wb_r.y - d.car_top_wb_f.y, d.car_top_wb_r.z - d.car_top_wb_f.z);
+        let bottom_at = d.car_bottom_wb_f.y - d.car_bottom_wb_f.z * bottom;
+        let top_at = d.car_top_wb_f.y - d.car_top_wb_f.z * top;
+        let det = bottom * -1.0 - top * -1.0;
+        let inv = if zero(det) { 0.0 } else { 1.0 / det };
+        let centre_y = (bottom_at * top - top_at * bottom) * inv;
+        let centre_z = (top_at * -1.0 - bottom_at * -1.0) * inv;
+        let hub = self.suspensions[2].get_hub_world_matrix(&self.core).m[3];
+        let wpos = self.core.world_to_local(self.body, &Vec3f::new(hub[0], hub[1], hub[2]));
+        let cg = self.get_cg_height();
+        if self.torque_mode_ex != TorqueModeEx::Original {
+            return crate::math::atanf((centre_y - wpos.y) / (centre_z - wpos.z)) / crate::math::atanf(-(cg / wpos.z));
+        }
+        let ground = wpos.y - self.tyres[2].status.loaded_radius;
+        let dz = centre_z - wpos.z;
+        let line = if zero(dz) { 1.0e10 } else { (centre_y - ground) / dz };
+        let at = ground - line * wpos.z;
+        let det = line * -1.0 - -1.0e10;
+        let inv = if zero(det) { 0.0 } else { 1.0 / det };
+        1.0 - -(((at * 1.0e10 - line * 10.0) * inv) / cg)
+    }
+
+    /// `Car::getPhysicsState`'s `rideHeight` after the last step (front, rear): the page
+    /// writer's snapshot, or the one [`RollingChassis::state_snapshot`] keeps.
+    pub fn state_ride_height(&self) -> [f32; 2] {
+        self.telemetry.as_ref().or(self.state_snapshot.as_deref()).map_or([0.0; 2], |w| w.ride_height)
     }
 
     /// `PerformanceMeter::getCurrentSplit` 0x14026b700: (seconds behind the best lap, m/s

@@ -28,9 +28,9 @@ Ordered by how much each one worries us: what a wrong port could hide there, and
 
 | # | Where | What the oracle does by hand | The game's own code | What a wrong port could hide | Size |
 |---|---|---|---|---|---|
-| 1 | render: `frames.rs` (track spec), `ac.rs` 856-874 | Which track models load, in which order and where, comes from the **port's** `models.ini` reader (`loader::track_models`) and the port's placing (`loader::top_node_matrix` via `frames::placed`); a missing file is dropped by the port's rule | the loop over `models.ini` in `TrackAvatar::init3D` 0x1401c8740, on the game's `INIReader` | a model left out, loaded twice, in the wrong order or in the wrong place, on every track case | 1 session |
-| 2 | render: `ac.rs` 789 `hide_helpers` | Hides every node whose name starts with `AC_`: the same code as the port's `Scene::hide_helpers` (`scene.rs` 579). B3's twin, the "hide" half | `TrackAvatar::processPhysicsNode` 0x1401cc5e0 (376 bytes) | a helper drawn that the game hides, or a real object hidden | 1-2 hours |
-| 3 | proof script: `csp.sh` 469 (`view=`) | The CSP rows' verdict leaves out 16 members of the car's state (whole `tyre_thermal_states`, `wheel_angular_speed`, `acc_g`, `ride_height`, `normalized_spline_position`, `caster` and more), because rustyAC's state record (`rustyac-game/src/view.rs`) does not fill them like the game | nothing to call: the port must fill them (they are also what apps and shared memory read), or the compare must mask only the half that is the view's | any CSP-mode difference in those values, including CSP's own tyre thermal model | 1 session |
+| 1 (done, A2) | render: `frames.rs` (track spec), `ac.rs` 856-874 | Which track models load, in which order and where, comes from the **port's** `models.ini` reader (`loader::track_models`) and the port's placing (`loader::top_node_matrix` via `frames::placed`); a missing file is dropped by the port's rule | the loop over `models.ini` in `TrackAvatar::init3D` 0x1401c8740, on the game's `INIReader` | a model left out, loaded twice, in the wrong order or in the wrong place, on every track case | 1 session |
+| 2 (done, A2) | render: `ac.rs` 789 `hide_helpers` | Hides every node whose name starts with `AC_`: the same code as the port's `Scene::hide_helpers` (`scene.rs` 579). B3's twin, the "hide" half | `TrackAvatar::processPhysicsNode` 0x1401cc5e0 (376 bytes) | a helper drawn that the game hides, or a real object hidden | 1-2 hours |
+| 3 (done, A2) | proof script: `csp.sh` 469 (`view=`) | The CSP rows' verdict leaves out 16 members of the car's state (whole `tyre_thermal_states`, `wheel_angular_speed`, `acc_g`, `ride_height`, `normalized_spline_position`, `caster` and more), because rustyAC's state record (`rustyac-game/src/view.rs`) does not fill them like the game | nothing to call: the port must fill them (they are also what apps and shared memory read), or the compare must mask only the half that is the view's | any CSP-mode difference in those values, including CSP's own tyre thermal model | 1 session |
 | 4 | car: `game/pit.rs` (`GamePit::window`) | The mandatory pit window's opening, closing and black flag are "written out here a second time from the listing" | the online path of `RaceManager::update` (needs `Sim::client`; `net.rs` already builds an `ACClient`) | a wrong pit window or a black flag that never comes | 1 session |
 | 5 | car: `setup_screen.rs` 27, `game.rs` 1828 | What the setup screen does to every car at session start: the default compound and each setup item's round trip through its spinner, mirrored from the listing | `SetupScreen::loadINI` 0x14017d950, `SetupTab::addItem` 0x140183850, the spinner job 0x140183620 (the GUI oracle already builds setup screens) | a wrong start value of any setup item: every physics case starts from these | 1 session |
 | 6 | car: `game.rs` 1856 `load_saved_setup` | A saved setup's gear, tyre, fuel and TC tabs by hand: gear ratios from the port's `.rto` reader, the compound count, a 30 l tank when `MAX_FUEL` is 0, the TC steps | the setup screen's tab handlers (lambda 0x140171560 and the others) | a saved setup applied differently | 3 hours (with 5) |
@@ -46,9 +46,10 @@ Ordered by how much each one worries us: what a wrong port could hide there, and
 | 16 | render GUI: `ac.rs` 467 | Every `operator new` of the GUI oracle's game side returns zeroed memory (for FW1's index buffer); now listed in `differences.md` | narrow it to the one buffer | a GUI read of memory the game never sets | 3 hours |
 | 17 | sctm: `sctm.rs`, `ini.rs` | The SCTM's values copied in by the oracle's own small reader instead of `Tyre::init` | `Tyre::init` (tyre_oracle `coverage` already compares its loads with the Rust loader) | little | 2 hours |
 | 18 | render GUI: `gui_ac_hud2.rs` | `FlagManager`'s three checks cut out (a script sets the flag); `FuelLight` laid out by hand | the referee's checks (proven in Task 28) and `FuelLight`'s constructor | little | 2 hours |
+| 19 | csp: `csp_oracle` `real_track` | Adds every track mesh through `Track::addSurface` with collision category 0 (a "ghost" track), where the game keeps the `surfaces.ini`'s 1; found by A2 once the CSP rows compared the whole `tyre_surface_def` | the game's `TrackAvatar::addPhysicsMesh` path with each mesh's own category (as `render_oracle` now runs it), or the category only in the copy the tyres read | anything that reads a surface's category (the state, apps); the body's collisions with the track if the ghost is ever dropped | 2 hours |
 
-**Open work, added up:** 8 sessions and 30 hours (about 14 sessions in all at one session per
-5 hours of work). In the order we would do them: 2, 1, 3, 5 with 6, 7, 9, 4, 11, 8, 10, 12, 13,
+**Open work, added up:** 6 sessions and 30 hours (about 12 sessions in all at one session per
+5 hours of work; after Task A2: entries 1, 2 and 3 done, entry 19 added). In the order we would do them: 2, 1, 3, 5 with 6, 7, 9, 4, 11, 8, 10, 12, 13,
 16, 14, 15, 17, 18. Entry 2 comes first because it is small and is exactly B3's kind of copy.
 
 **The CSP oracle** came out clean: CSP's code runs on its own, the oracle only reads its memory into
@@ -134,9 +135,7 @@ objects the oracle does not have yet.
 
 ## 4. Task A2: entries 2, 1 and 3 (2026-12-09)
 
-**Resume here:** Parts 1 and 2 (entries 2 and 1) done. Next: Part 3 (entry 3, the CSP rows' `view=`
-mask in `csp.sh`, the members in `rustyac-game/src/view.rs`), then this section's totals and the
-open total at the top of section 1.
+**Done** (Resume 1): entries 2, 1 and 3; the open total at the top of section 1 updated.
 
 ### Entry 2: hiding the helpers (done)
 
@@ -180,7 +179,9 @@ open total at the top of section 1.
   `POSITION` written over the translation), `GraphicsManager::compile` and `Sim::trackNode->addChild`.
   The game reads all that from `content/tracks/<name>` under the working folder, so the oracle puts the
   track there (`mirror_track` in `ac.rs`): its models, pictures and big binaries as hard links, every
-  other file as a copy, so no write of the oracle or the game can reach the install. Nothing on the
+  other file as a copy, so no write of the oracle or the game can reach the install (Resume 1: each
+  link is held open with no writer shared while the oracle runs, and `render.sh` removes the mirror at
+  its start and end; `docs/disk.md`). Nothing on the
   game side comes from the port's `models.ini` reader or placing any more; what is still the
   oracle's: the DLC keys of the kn5 files (an input SteamInit gives the game) and the `Sim`/`Game`
   stand-ins `init3D` reads `graphics` and `trackNode` from.
@@ -205,3 +206,35 @@ open total at the top of section 1.
   reads the failed stream (version 1, values the read never set) and returned an inactive, empty,
   childless node; the port leaves the model out. Nothing that draws differs; listed in
   `differences.md` ("Crashes and stops").
+
+### Entry 3: the CSP rows look at the whole car (done)
+
+- **What the port fills now** (`rustyac-game/src/view.rs`, from `Car::getPhysicsState` 0x140270d70
+  and `Car::getTyreThermalState` 0x1402727b0): the whole `tyre_surface_def` (the sound's file name,
+  `sectorID`, pitch, vibration and the rest, not four members), `thermalInput` (with the road's
+  temperature), `cpTemperature`, `lastSetIMO`, `lastGrain`, `lastBlister`, `timeStamp` (the physics
+  clock in ms, not the seconds driven), `lockControlsTime`, `lastFF_Final`, `bodyWorkVolume`,
+  `rideHeight` (every car's snapshot after each step, `RollingChassis::state_snapshot`, not only a
+  car with the shared-memory writer), `setupState`, `gearRpmWindow` (`Drivetrain::getRpmWindowStatus`),
+  `antiSquat` (`RaceEngineer::getAntiSquat` 0x14027b710, ported: `RollingChassis::anti_squat`) and
+  `caster`, the last two for the player's car only, as the game does.
+- **What the port had wrong:** `lastFF_Final` multiplied in the wrong order (`(gain * user) * ff`;
+  the game rounds `user * ff` first), which the shared memory's page reads too; and a tyre in the air
+  handed out an empty surface (grip 0, not valid track), where the game's state keeps the last surface
+  the tyre touched (`getPhysicsState` copies it only while the tyre has one): the f2004 wall row turned
+  DIFFERENT on it at step 4252, after the hit. Now `RollingChassis::state_surfaces`, kept after every
+  step. Everything else was missing, not wrong.
+- **What the mask had hidden on the oracle's side:** `collisionCategory` is 0 in the oracle's state and
+  1 in the port's. The game's own code keeps 1 (`loadSurfaceDefinitions` sets it, `addPhysicsMesh` and
+  `Track::addSurface` copy it); csp_oracle's `real_track` adds the meshes with 0. New entry 19; the CSP
+  rows mask that one value until it is fixed (csp_oracle is the main window's).
+- **Still masked** (`csp.sh` `view=`, `csp_view=`, listed in `differences.md`): `actions_state` on
+  every row (the game's 25 buttons of `Car::controls` live in rustyAC's input layer; about 1 session to
+  move them into the car's controls); on the CSP rows only, `ground_plane`,
+  `normalized_spline_position`, `acc_g`, `wheel_angular_speed` (CSP's `getPhysicsState` hook
+  +0x590220, equal on the vanilla row) and `ride_height` (taken over that plane).
+- **Cases:** the csp area's quick run 77 of 77 (5 expected skips): `row ks_ferrari_f2004 lap`, `wall`,
+  `two` and `row tc_inertia lap` IDENTICAL with every filled member compared at every step (1089, 1089,
+  1089 + 1092 and 1087 of 1106 values equal; the rest are the masks above); the four pinned rows
+  (`rss_formula_rss_3_v6_2026`, `bdc_streetspec_s14_v4`, `tc_thermal`, `tc_inertia vanilla`) keep
+  their pinned first difference.

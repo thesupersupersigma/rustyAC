@@ -131,7 +131,7 @@ unsafe fn ray_table(acs: &Acs) -> *mut u8 {
 /// Files of the game the pit crew opens by paths under the current folder (the scratch root).
 /// `content/tracks/<name>` of the game under the working folder, where `TrackAvatar::init3D`
 /// and the rest of the game's track code look: the models, pictures and big binaries as hard
-/// links (nothing writes them), every other file as a copy, so that no write of the oracle or the
+/// links ([`lock_link`] keeps every writer out of them), every other file as a copy, so that no write of the oracle or the
 /// game ever reaches the install. `dlc` is told every kn5.
 fn mirror_track(game: &std::path::Path, name: &str, dlc: &dyn Fn(&std::path::Path)) -> Result<(), String> {
     const LINKED: [&str; 13] = ["kn5", "dds", "png", "jpg", "jpeg", "bmp", "tga", "bank", "mp4", "zip", "vao-patch", "bin", "opt"];
@@ -164,10 +164,37 @@ fn mirror_track(game: &std::path::Path, name: &str, dlc: &dyn Fn(&std::path::Pat
                 std::fs::copy(&source, &target).map_err(|e| format!("{}: {e}", target.display()))?;
             }
         }
+        // every link, the ones an earlier run left too
+        for entry in std::fs::read_dir(to).map_err(|e| format!("{}: {e}", to.display()))?.filter_map(|e| e.ok()) {
+            let extension = entry.path().extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            if entry.file_type().is_ok_and(|t| t.is_file()) && LINKED.contains(&extension.as_str()) {
+                lock_link(&entry.path())?;
+            }
+        }
         Ok(())
     }
     let relative = format!("content/tracks/{name}");
     walk(&game.join(&relative), std::path::Path::new(&relative), dlc)
+}
+
+/// A hard link of the mirror is the install's own file (the read-only flag would be the
+/// install's too), so it stays open until the oracle exits with no writer or deleter shared: any
+/// write, ours, the game's or another program's, fails with a sharing violation instead of
+/// changing Assetto Corsa's install. Refuses if a write can still open the file.
+fn lock_link(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    static LOCKS: std::sync::Mutex<Vec<(std::path::PathBuf, std::fs::File)>> = std::sync::Mutex::new(Vec::new());
+    let mut locks = LOCKS.lock().map_err(|e| e.to_string())?;
+    if locks.iter().any(|(p, _)| p == path) {
+        return Ok(());
+    }
+    const FILE_SHARE_READ: u32 = 1;
+    let file = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if std::fs::OpenOptions::new().write(true).open(path).is_ok() {
+        return Err(format!("{}: a hard link into the install is writable while locked; refusing to start", path.display()));
+    }
+    locks.push((path.to_path_buf(), file));
+    Ok(())
 }
 
 fn copy_into_root(game: &std::path::Path, relative: &str) -> Result<(), String> {
@@ -1937,5 +1964,24 @@ impl Game {
         }
         context.Unmap(&staging, 0);
         Ok((desc.Width, desc.Height, pixels))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_locked_link_refuses_writes_and_deletes() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/lock_link_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let (install, link) = (dir.join("install.kn5"), dir.join("link.kn5"));
+        let _ = std::fs::remove_file(&link);
+        std::fs::write(&install, b"kn5").unwrap();
+        std::fs::hard_link(&install, &link).unwrap();
+        super::lock_link(&link).unwrap();
+        super::lock_link(&link).unwrap(); // a second call is a no-op
+        assert!(std::fs::OpenOptions::new().append(true).open(&link).is_err());
+        assert!(std::fs::OpenOptions::new().write(true).open(&install).is_err(), "the install's own name is locked too");
+        assert!(std::fs::remove_file(&link).is_err());
+        assert_eq!(std::fs::read(&link).unwrap(), b"kn5");
     }
 }
