@@ -32,7 +32,7 @@ pub struct LoadCurve {
 impl LoadCurve {
     /// +0x8cd9f0: without values `scale * x^exponent / x` (0 at x = 0 or NaN), else the curve at x
     /// held inside its references (acs `Curve::getCubicSplineValue` 0x1402068f0, through slot +0x27f8cc8).
-    fn at(&self, x: f32) -> f32 {
+    pub(crate) fn at(&self, x: f32) -> f32 {
         if self.values.is_empty() {
             return if x == 0.0 || x.is_nan() { 0.0 } else { (powf(x, self.exponent) * self.scale) / x };
         }

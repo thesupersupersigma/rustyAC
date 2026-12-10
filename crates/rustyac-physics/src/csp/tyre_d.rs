@@ -51,7 +51,7 @@ pub fn d(i: &DIn) -> f32 {
 
 /// The load curve: the cubic spline through slot +0x27f8cc8 (the load held inside the references) or
 /// `linear`
-fn curve(spline: bool, references: &[f32], values: &[f32], tagged: Option<f32>, load: f32) -> f32 {
+pub(crate) fn curve(spline: bool, references: &[f32], values: &[f32], tagged: Option<f32>, load: f32) -> f32 {
     if !spline {
         return linear(references, values, tagged, load);
     }
