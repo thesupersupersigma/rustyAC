@@ -30,11 +30,19 @@ quick samples (docs/flags.md changed)`), and vanished.sh does not count it as va
 
 `--quick --changed [<ref>]` takes the files changed since `<ref>` (committed, uncommitted and new
 files not ignored), the areas `areas.map` gives them, and runs those areas' quick samples. Without
-`<ref>` it starts from `target/proofs/quick_passed`: the commit a passed (exit 0) `--quick` or
-`--full` run of this checkout started from, with the files that were uncommitted then (asked for
-again). Only a run of every area, or a `--quick --changed` without `<ref>`, writes it; one that
-names areas or a `<ref>` does not. No such file, or a commit not in HEAD's history: it says so and
-runs every area. The table's "left out" row names the areas the change did not ask for.
+`<ref>` it asks, area by area, which commits no passed run covers. Every run that exits 0 (any mode,
+named areas or not, but not one cut to some cases by `GUI_ONLY`, `FRESH_PARTS` and the like) adds a line to
+`rustyac-proofs/passed` in the git store both checkouts share (`git rev-parse --git-common-dir`): the
+commit it started from, the areas it ran, the files uncommitted then. Such a run covers its commit and
+every ancestor, for the areas it ran only. A merge of a branch whose tip passed adds only what the merge
+itself changed (a conflict's resolution, `git log --diff-merges=remerge`); a commit that passed with fewer
+areas than the map now asks for its files still counts for the rest; the files uncommitted at the covering
+run are asked for again. An area no record covers runs (no record at all: every area). The dry run prints,
+per group of areas with the same covering runs, the runs and each file's areas. Two changes that each
+passed can still break together once merged: that is what the full run and the release gate are for.
+The table's "left out" row names the areas the change did not ask for.
+`vanished.sh` writes each case it reports (from a clean tree) to `rustyac-proofs/vanished` in the same
+store, and the other checkout does not report it again once it has that commit.
 A crash, out of memory or error exit is ERROR, not DIFFERENT: run_all.sh runs each ERROR case again
 alone at the end, and with less than 12 GB free it runs half the lanes (lib.sh's `room` holds a heavy
 case until 6 GB are free). A case the game cannot run on purpose is listed in `expected_skips.txt`

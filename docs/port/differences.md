@@ -77,6 +77,14 @@ does something else on purpose, each with its reason and the report that has the
 
 ## Crashes and stops the game has that rustyAC avoids
 
+- **A track model file that `models.ini` names and the folder lacks** (Task A2; installed:
+  `shuto_revival_project_beta`, `models_tatsumi_pa_traffic.ini` `[MODEL_4]` `srp_mirai_0_9_2.kn5`): the game's
+  `KN5IO::load` 0x1402151a0 opens the missing file anyway, keeps version 1 and reads materials and nodes
+  from the failed stream, so what it returns comes from values the read never set (the render oracle's
+  game side got an inactive node with an empty name and no children; `TrackAvatar::init3D` then
+  places it with that model's `POSITION`/`ROTATION`). rustyAC leaves the model out (and the physics
+  loader says so in its report): nothing that draws differs, the scene tree has one node fewer. No
+  render row has it: the vanilla game cannot draw that track at all (a shader only CSP has).
 - **A post-processing filter with fewer numbers than a key takes** (video.ini `[POST_PROCESS]
   FILTER`, issue #4): the game crashes at start on a filter key that should hold two numbers and
   holds fewer (`INIReader::getVector2` reads a null token; render row `rb1_06` is that crash, an

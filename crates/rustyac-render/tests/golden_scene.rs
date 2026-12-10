@@ -144,7 +144,7 @@ fn the_scene_at_magione_is_the_games() {
     }
     scene.compile(&graphics, model);
     scene.add_child(track_node, model);
-    scene.hide_helpers(model);
+    scene.process_physics_node(model);
     scene.show_track_objects(model);
     // TrackAvatar::TrackAvatar: the grooves, then the crowds (rand() from 0, then the oracle's 22)
     let mut grooves = rustyac_render::crowds::DynamicTrackManager::new(&mut scene, &folder, track_node, None);

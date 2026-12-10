@@ -1006,6 +1006,9 @@ FILTER=default
         let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let model = self.scene.node(&format!("TRACK {name}"));
         let mut io = Kn5Io::new();
+        if let Some(game) = rustyac_physics::track::loader::game_root(folder) {
+            io.skin_override_path = rustyac_physics::track::loader::track_skin_folders(&game, &name)?;
+        }
         for entry in &models {
             let filename = path_text(&entry.file);
             io.skin_override_path.push(format!("{}/texture", rustyac_render::model::get_path(&filename)));
@@ -1015,7 +1018,7 @@ FILTER=default
         }
         self.scene.compile(&self.graphics, model);
         self.scene.add_child(self.track_node, model);
-        self.scene.hide_helpers(model);
+        self.scene.process_physics_node(model);
         // TrackAvatar::TrackAvatar: a TrackObject per AC_POBJECT node, which is switched on again
         self.object_nodes = self.scene.show_track_objects(model);
         // TrackAvatar::initDynamicObjects

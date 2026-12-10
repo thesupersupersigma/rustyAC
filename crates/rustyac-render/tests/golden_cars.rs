@@ -156,7 +156,7 @@ fn three_cars_at_magione_are_the_games() {
     }
     scene.compile(&graphics, model);
     scene.add_child(track_node, model);
-    scene.hide_helpers(model);
+    scene.process_physics_node(model);
     scene.show_track_objects(model);
     let folder_text = path_text(&folder);
     let mut dynamic_objects = rustyac_render::crowds::init_dynamic_objects(&mut graphics, &mut scene, &folder, "", model);

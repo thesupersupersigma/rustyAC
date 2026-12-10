@@ -56,6 +56,25 @@ const VA_GROOVE_SHOW_HANDLER: usize = 0x1_4019_6bc0; // … and of evOnRenderEnd
 const VA_INIT_DYNAMIC_OBJECTS: usize = 0x1_401c_9840; // TrackAvatar::initDynamicObjects()
 const VA_UPDATE_DYNAMIC_OBJECTS: usize = 0x1_401c_cb30; // TrackAvatar::updateDynamicObjects(float)
 const VA_NODE_SET_ACTIVE: usize = 0x1_400a_44f0; // Node::setActive(bool)
+const VA_PHYSICS_ENGINE_CTOR: usize = 0x1_4026_2430; // PhysicsEngine::PhysicsEngine()
+const VA_TRACK_CTOR: usize = 0x1_4027_7100; // Track::Track(PhysicsEngine*, const wstring& name, const wstring& config)
+const VA_SURFACES_MANAGER_CTOR: usize = 0x1_401a_e9b0; // SurfacesManager::SurfacesManager(TrackAvatar*)
+const VA_PHYSICS_GROUPS_HEAD: usize = 0x1_401c_6d30; // std::map<int, int>'s _Buyheadnode (TrackAvatar::TrackAvatar)
+const VA_PROCESS_PHYSICS_NODE: usize = 0x1_401c_c5e0; // TrackAvatar::processPhysicsNode(Node*)
+const VA_TRACK_AVATAR_INIT_3D: usize = 0x1_401c_8740; // TrackAvatar::init3D()
+const TA_GAME: usize = 0x08;
+const TA_SIM: usize = 0xe8;
+const VA_RT_DYNAMIC_CAST: usize = 0x1_4039_994a; // __RTDynamicCast
+const VA_NODE_TYPE_DESCRIPTOR: usize = 0x1_4152_6c88; // Node's RTTI type descriptor
+const VA_MESH_TYPE_DESCRIPTOR: usize = 0x1_4152_6ca8; // Mesh's RTTI type descriptor
+const PE_SIZE: usize = 0x278;
+const TRACK_AVATAR_SIZE: usize = 0x308;
+const TA_NAME: usize = 0x10;
+const TA_CONFIG: usize = 0xa0;
+const TA_MODEL: usize = 0xf0;
+const TA_PHYSICS_TRACK: usize = 0xf8;
+const TA_SURFACES_MANAGER: usize = 0x250;
+const TA_PHYSICS_GROUPS: usize = 0x2c0;
 const VA_KS_RANDOMIZE: usize = 0x1_4004_b290; // ksRandomize(unsigned int): srand
 const VA_SKYBOX_UPDATE_CLOUDS_ANIMATION: usize = 0x1_4021_dad0; // SkyBox::updateCloudsAnimation(float)
 pub(crate) const VA_AI_SPLINE_CTOR: usize = 0x1_402a_4d70; // AISpline::AISpline()
@@ -110,6 +129,47 @@ unsafe fn ray_table(acs: &Acs) -> *mut u8 {
 }
 
 /// Files of the game the pit crew opens by paths under the current folder (the scratch root).
+/// `content/tracks/<name>` of the game under the working folder, where `TrackAvatar::init3D`
+/// and the rest of the game's track code look: the models, pictures and big binaries as hard
+/// links (nothing writes them), every other file as a copy, so that no write of the oracle or the
+/// game ever reaches the install. `dlc` is told every kn5.
+fn mirror_track(game: &std::path::Path, name: &str, dlc: &dyn Fn(&std::path::Path)) -> Result<(), String> {
+    const LINKED: [&str; 13] = ["kn5", "dds", "png", "jpg", "jpeg", "bmp", "tga", "bank", "mp4", "zip", "vao-patch", "bin", "opt"];
+    fn walk(from: &std::path::Path, to: &std::path::Path, dlc: &dyn Fn(&std::path::Path)) -> Result<(), String> {
+        std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+        for entry in std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let (source, target) = (entry.path(), to.join(entry.file_name()));
+            let kind = entry.file_type().map_err(|e| e.to_string())?;
+            if kind.is_dir() {
+                walk(&source, &target, dlc)?;
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let extension = source.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            if extension == "kn5" {
+                dlc(&source);
+            }
+            // the same file already (a link shares its size and time; a copy keeps the time)
+            let (a, b) = (std::fs::metadata(&source).map_err(|e| e.to_string())?, std::fs::metadata(&target).ok());
+            if b.is_some_and(|b| b.len() == a.len() && b.modified().ok() == a.modified().ok()) {
+                continue;
+            }
+            let _ = std::fs::remove_file(&target);
+            if LINKED.contains(&extension.as_str()) {
+                std::fs::hard_link(&source, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+            } else {
+                std::fs::copy(&source, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+            }
+        }
+        Ok(())
+    }
+    let relative = format!("content/tracks/{name}");
+    walk(&game.join(&relative), std::path::Path::new(&relative), dlc)
+}
+
 fn copy_into_root(game: &std::path::Path, relative: &str) -> Result<(), String> {
     let from = game.join(relative);
     if from.is_dir() {
@@ -570,6 +630,8 @@ pub struct Rendered {
     pub triple: String,
     /// Task 47b: the stand-in OpenVR runtime's calls and the VR camera's matrices of each frame
     pub vr: String,
+    /// Task A2: the track's nodes' `isActive` and `isStatic` after `processPhysicsNode`
+    pub nodes: String,
 }
 
 /// The VR camera's matrices of a frame, one line each, as the bits of their numbers.
@@ -747,8 +809,56 @@ impl Game {
 
     /// The game's own `KN5IO::load` of a model file (an absolute path into the game's folder).
     pub unsafe fn load_kn5(&self, io: *mut u8, path: &str) -> Result<*mut u8, String> {
-        // a version 6 file carries a number that must be one the game was told at start-up (by
-        // SteamInit, per owned pack): the oracle tells it the file's own
+        self.add_dlc_key(std::path::Path::new(path));
+        let load: extern "C" fn(*mut u8, *const u8) -> *mut u8 = std::mem::transmute(self.acs.va(VA_KN5IO_LOAD));
+        let node = load(io, wstring(&self.acs, path));
+        if node.is_null() {
+            return Err(format!("the game's KN5IO::load gave nothing for {path}"));
+        }
+        Ok(node)
+    }
+
+    /// The game's own `TrackAvatar::init3D` 0x1401c8740 (which `models.ini` or
+    /// `models_<layout>.ini`, which models in which order, where each goes, the compile, the
+    /// track node) and then `TrackAvatar::initPhysics` 0x1401ca440's `processPhysicsNode`
+    /// 0x1401cc5e0 on the model (`addPhysicsMesh` marks the surfaces static, every `AC_` node is
+    /// switched off), on a `TrackAvatar` that holds a real `PhysicsEngine`'s `Track` and the
+    /// game's `SurfacesManager`. The game reads everything from `content/tracks/<name>` under
+    /// the working folder: [`mirror_track`] puts the track there. Not the game's: the AI spline
+    /// `initPhysics` loads after the nodes (nothing in the picture reads it) and the frame's
+    /// rays, the stand-in's of entry 15 of `proof_honesty.md`. Returns the track's `Model`.
+    unsafe fn track_avatar(&self, track: &crate::frames::TrackSpec, game: *mut u8, sim: *mut u8) -> Result<*mut u8, String> {
+        let acs = &self.acs;
+        mirror_track(&self.game_folder, &track.name, &|kn5| self.add_dlc_key(kn5))?;
+        // SurfacesManager::SurfacesManager: system/data/surfaces.ini, then the track's
+        std::fs::create_dir_all("system/data").map_err(|e| e.to_string())?;
+        copy_into_root(&self.game_folder, "system/data/surfaces.ini")?;
+        let engine = acs.alloc(PE_SIZE);
+        let engine_ctor: extern "C" fn(*mut u8) -> *mut u8 = std::mem::transmute(acs.va(VA_PHYSICS_ENGINE_CTOR));
+        engine_ctor(engine);
+        let avatar = acs.alloc(TRACK_AVATAR_SIZE);
+        wr(avatar, TA_GAME, game);
+        wr(avatar, TA_SIM, sim);
+        write_wstring(acs, avatar.add(TA_NAME), &track.name);
+        write_wstring(acs, avatar.add(TA_CONFIG), &track.layout);
+        let track_ctor: extern "C" fn(*mut u8, *mut u8, *const u8, *const u8) -> *mut u8 = std::mem::transmute(acs.va(VA_TRACK_CTOR));
+        track_ctor(avatar.add(TA_PHYSICS_TRACK), engine, wstring(acs, &track.name), wstring(acs, &track.layout));
+        let manager_ctor: extern "C" fn(*mut u8, *mut u8) -> *mut u8 = std::mem::transmute(acs.va(VA_SURFACES_MANAGER_CTOR));
+        manager_ctor(avatar.add(TA_SURFACES_MANAGER), avatar);
+        // TrackAvatar::TrackAvatar: physicsStats.groups, a std::map<int, int>
+        let head: extern "C" fn(*mut u8) -> *mut u8 = std::mem::transmute(acs.va(VA_PHYSICS_GROUPS_HEAD));
+        wr(avatar, TA_PHYSICS_GROUPS, head(avatar.add(TA_PHYSICS_GROUPS)));
+        let init_3d: extern "C" fn(*mut u8) = std::mem::transmute(acs.va(VA_TRACK_AVATAR_INIT_3D));
+        init_3d(avatar);
+        let model: *mut u8 = rd(avatar, TA_MODEL);
+        let process: extern "C" fn(*mut u8, *mut u8) = std::mem::transmute(acs.va(VA_PROCESS_PHYSICS_NODE));
+        process(avatar, model);
+        Ok(model)
+    }
+
+    /// A version 6 kn5 carries a number that must be one the game was told at start-up (by
+    /// SteamInit, per owned pack): the oracle tells it the file's own.
+    unsafe fn add_dlc_key(&self, path: &std::path::Path) {
         if let Ok(mut file) = std::fs::File::open(path) {
             let mut head = [0u8; 14];
             if std::io::Read::read_exact(&mut file, &mut head).is_ok() && i32::from_le_bytes(head[6..10].try_into().unwrap()) >= 6 {
@@ -759,39 +869,27 @@ impl Game {
                 }
             }
         }
-        let load: extern "C" fn(*mut u8, *const u8) -> *mut u8 = std::mem::transmute(self.acs.va(VA_KN5IO_LOAD));
-        let node = load(io, wstring(&self.acs, path));
-        if node.is_null() {
-            return Err(format!("the game's KN5IO::load gave nothing for {path}"));
-        }
-        Ok(node)
     }
 
-    /// The name of a node of the game.
-    pub unsafe fn node_name(&self, node: *const u8) -> String {
+    /// The track's nodes after `processPhysicsNode` and the track objects, one line each:
+    /// depth, name, `isActive`, `isStatic` for what the game's own `dynamic_cast<Mesh>` takes,
+    /// and the matrix of each model's top node.
+    unsafe fn node_flags(&self, node: *mut u8, depth: usize, out: &mut String) {
+        let cast: extern "C" fn(*mut u8, i32, usize, usize, i32) -> *mut u8 = std::mem::transmute(self.acs.va(VA_RT_DYNAMIC_CAST));
         let s = node.add(0xb8);
         let (length, capacity): (usize, usize) = (rd(s, 0x10), rd(s, 0x18));
         let text = if capacity >= 8 { rd::<*const u16>(s, 0) } else { s as *const u16 };
-        String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
-    }
-
-    /// The children of a node of the game.
-    pub unsafe fn children(&self, node: *const u8) -> Vec<*mut u8> {
+        let name = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        let mesh = cast(node, 0, self.acs.va(VA_NODE_TYPE_DESCRIPTOR), self.acs.va(VA_MESH_TYPE_DESCRIPTOR), 0);
+        let is_static = if mesh.is_null() { String::new() } else { format!(" static={}", rd::<u8>(mesh, 0x100)) };
+        // the models' top nodes: where init3D put them
+        let matrix = if depth == 1 { format!(" matrix={}", rd::<[f32; 16]>(node, 8).map(|v| format!("{:08x}", v.to_bits())).join(" ")) } else { String::new() };
+        out.push_str(&format!("{depth} {name:?} active={}{is_static}{matrix}\n", rd::<u8>(node, 0xd8)));
         let (begin, end): (*const *mut u8, *const *mut u8) = (rd(node, 0x90), rd(node, 0x98));
-        if begin.is_null() {
-            return Vec::new();
-        }
-        std::slice::from_raw_parts(begin, end.offset_from(begin) as usize).to_vec()
-    }
-
-    /// `TrackAvatar::processPhysicsNode` 0x1401cc5e0, the part the picture sees: every node
-    /// whose name starts with `AC_` (spawn points, timing gates, loose objects …) is switched off.
-    unsafe fn hide_helpers(&self, node: *mut u8) {
-        if self.node_name(node).starts_with("AC_") {
-            wr(node, 0xd8, 0u8);
-        }
-        for child in self.children(node) {
-            self.hide_helpers(child);
+        if !begin.is_null() {
+            for &child in std::slice::from_raw_parts(begin, end.offset_from(begin) as usize) {
+                self.node_flags(child, depth + 1, out);
+            }
         }
     }
 
@@ -853,30 +951,22 @@ impl Game {
         self.add_child(unblurred, render_finished);
 
         let compile: extern "C" fn(*mut u8, *mut u8) = std::mem::transmute(acs.va(VA_GRAPHICS_COMPILE));
-        // TrackAvatar::init3D 0x1401c8740: one importer, the files of models.ini in order
+        // the Sim and the Game the track's objects read (Sim::trackNode, Game::graphics)
+        let track_sim = acs.alloc(0x2d0);
+        wr(track_sim, 0x128, track_node);
+        let game = acs.alloc(0x278);
+        wr(game, 0x138, self.graphics);
         let mut track_model = std::ptr::null_mut::<u8>();
+        let mut node_flags = String::new();
         if let Some(track) = &frame.track {
-            let model = self.node(&format!("TRACK {}", track.name));
-            let io = self.kn5io();
-            // Model::load 0x140217d30 adds `<folder of the model>/texture` before every load
-            let add_folder: extern "C" fn(*mut u8, *const u8) = std::mem::transmute(acs.va(VA_KN5IO_ADD_TEXTURE_FOLDER));
-            for entry in &track.models {
-                add_folder(io, wstring(acs, &format!("{}/texture", rustyac_render::model::get_path(&entry.filename))));
-                let top = self.load_kn5(io, &entry.filename)?;
-                self.add_child(model, top);
-                let matrix: [f32; 16] = rd(top, 8);
-                wr(top, 8, crate::frames::placed(&matrix, entry));
-            }
-            compile(self.graphics, model);
-            self.add_child(track_node, model);
-            self.hide_helpers(model);
+            let model = self.track_avatar(track, game, track_sim)?;
             self.show_track_objects(model);
+            self.node_flags(model, 0, &mut node_flags);
             track_model = model;
         }
         // TrackAvatar::TrackAvatar 0x1401c5250: the game's own DynamicTrackManager (grooves) and
         // CameraFacing (crowds), on a Sim and a TrackAvatar that hold what those two read
         let console = self.prepare_cars();
-        let track_sim = acs.alloc(0x2d0);
         let mut grooves = std::ptr::null_mut::<u8>();
         let mut dynamic_track = std::ptr::null_mut::<u8>();
         let mut ideal_line = std::ptr::null_mut::<u8>();
@@ -889,8 +979,6 @@ impl Game {
         let mut track_game = std::ptr::null_mut::<u8>();
         let track_race_manager = acs.alloc(0x400);
         if let Some(track) = &frame.track {
-            let game = acs.alloc(0x278);
-            wr(game, 0x138, self.graphics);
             track_game = game;
             wr(track_sim, 0x08, game);
             wr(track_sim, 0x120, root);
@@ -928,40 +1016,12 @@ impl Game {
             write_wstring(acs, track_avatar.add(0x200), &track.data_folder);
             wr(track_sim, 0x150, track_avatar);
             // TrackAvatar::initDynamicObjects 0x1401c9840: the game's own, on the files of the
-            // scratch root (models.ini and the models its [DYNAMIC_OBJECT_n] sections name)
+            // scratch root (models.ini and the models its [DYNAMIC_OBJECT_n] sections name, put
+            // there by mirror_track with their DLC keys)
             {
                 let ini_name = if track.layout.is_empty() { "models.ini".to_string() } else { format!("models_{}.ini", track.layout) };
-                let from = std::path::Path::new(&track.folder);
-                let to = std::path::PathBuf::from(format!("content/tracks/{}", track.name));
-                if let Ok(text) = std::fs::read_to_string(from.join(&ini_name)) {
+                if let Ok(text) = std::fs::read_to_string(std::path::Path::new(&track.folder).join(&ini_name)) {
                     if text.contains("[DYNAMIC_OBJECT_") {
-                        std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-                        std::fs::write(to.join(&ini_name), &text).map_err(|e| e.to_string())?;
-                        let mut in_object = false;
-                        for line in text.lines() {
-                            let line = line.trim();
-                            if line.starts_with('[') {
-                                in_object = line.starts_with("[DYNAMIC_OBJECT_");
-                            } else if let (true, Some(file)) = (in_object, line.strip_prefix("FILE=")) {
-                                let file = file.split(';').next().unwrap_or("").trim();
-                                if from.join(file).is_file() {
-                                    if !to.join(file).is_file() {
-                                        std::fs::copy(from.join(file), to.join(file)).map_err(|e| e.to_string())?;
-                                    }
-                                    // (a version 6 file's number, as load_kn5 tells it)
-                                    let mut head = [0u8; 14];
-                                    if let Ok(mut f) = std::fs::File::open(from.join(file)) {
-                                        if std::io::Read::read_exact(&mut f, &mut head).is_ok() && i32::from_le_bytes(head[6..10].try_into().unwrap()) >= 6 {
-                                            let key = u32::from_le_bytes(head[10..14].try_into().unwrap());
-                                            if key != 0 {
-                                                let add: extern "C" fn(u32) = std::mem::transmute(acs.va(VA_KN5IO_ADD_DLC_KEY));
-                                                add(key);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                         wr(track_avatar, 0x08, game);
                         write_wstring(acs, track_avatar.add(0x10), &track.name);
                         write_wstring(acs, track_avatar.add(0xa0), &track.layout);
@@ -1473,7 +1533,7 @@ impl Game {
         let traverse: extern "C" fn(*mut u8, *mut u8) = std::mem::transmute(acs.va(VA_WORLD_MATRIX_TRAVERSE));
         let set_splits: extern "C" fn(*mut u8, f32, f32, f32, f32) = std::mem::transmute(acs.va(VA_CAMERA_SET_SHADOW_MAPS_SPLITS));
         let traverser = acs.alloc(0x40);
-        let mut rendered = Rendered { cube_log, frames: Vec::new(), width: 0, height: 0, triple: String::new(), vr: String::new() };
+        let mut rendered = Rendered { cube_log, frames: Vec::new(), width: 0, height: 0, triple: String::new(), vr: String::new(), nodes: node_flags };
         let (mut lights_pause, mut lights_status) = (false, -1);
         let mut told_new_session = 0;
         let mut last_console = [(0u8, 0.0f32); 4];

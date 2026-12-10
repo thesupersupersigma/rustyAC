@@ -540,6 +540,9 @@ fn run_side(args: &Args) -> Result<(), String> {
     if !rendered.vr.is_empty() {
         std::fs::write(file("vr"), &rendered.vr).map_err(|e| e.to_string())?;
     }
+    if !rendered.nodes.is_empty() {
+        std::fs::write(file("nodes"), &rendered.nodes).map_err(|e| e.to_string())?;
+    }
     if !rendered.triple.is_empty() {
         std::fs::write(file("triple"), &rendered.triple).map_err(|e| e.to_string())?;
     }

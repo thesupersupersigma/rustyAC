@@ -13,6 +13,21 @@ use crate::ac::{Captured, Rendered};
 use crate::frames::Frame;
 use crate::Args;
 
+/// The port's side of `Game::node_flags`: the track's nodes' `is_active`, and `is_static` of a `Mesh`.
+fn flags_of(scene: &Scene, node: rustyac_render::scene::NodeId, depth: usize) -> String {
+    let n = &scene.nodes[node];
+    let is_static = match (&n.kind, &n.renderable) {
+        (rustyac_render::scene::NodeKind::Mesh(_), Some(r)) => format!(" static={}", r.is_static as u8),
+        _ => String::new(),
+    };
+    let matrix = if depth == 1 { format!(" matrix={}", n.matrix.m.as_flattened().iter().map(|v| format!("{:08x}", v.to_bits())).collect::<Vec<_>>().join(" ")) } else { String::new() };
+    let mut out = format!("{depth} {:?} active={}{is_static}{matrix}\n", n.name, n.is_active as u8);
+    for &child in &n.children {
+        out.push_str(&flags_of(scene, child, depth + 1));
+    }
+    out
+}
+
 fn mat(flat: &[f32; 16]) -> Mat44f {
     let mut m = Mat44f::default();
     for r in 0..4 {
@@ -156,10 +171,12 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
     // TrackAvatar::init3D
     let mut dynamic_objects = Vec::new();
     let mut track_model = None;
+    let mut node_flags = String::new();
     if let Some(track) = &frame.track {
         let model = scene.node(&format!("TRACK {}", track.name));
         track_model = Some(model);
         let mut io = Kn5Io::new();
+        io.skin_override_path = rustyac_physics::track::loader::track_skin_folders(&args.game, &track.name)?;
         for entry in &track.models {
             io.skin_override_path.push(format!("{}/texture", rustyac_render::model::get_path(&entry.filename)));
             let top = io.load(&mut graphics, &mut scene, &entry.filename, std::path::Path::new(&entry.filename))?;
@@ -174,8 +191,9 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
         }
         scene.compile(&graphics, model);
         scene.add_child(track_node, model);
-        scene.hide_helpers(model);
+        scene.process_physics_node(model);
         scene.show_track_objects(model);
+        node_flags = flags_of(&scene, model, 0);
         // TrackAvatar::initDynamicObjects
         dynamic_objects = rustyac_render::crowds::init_dynamic_objects(&mut graphics, &mut scene, std::path::Path::new(&track.folder), &track.layout, model);
     }
@@ -425,7 +443,7 @@ fn render_frames(args: &Args, frame: &Frame) -> Result<(Vec<u8>, Rendered), Stri
         }
         _ => None,
     };
-    let mut rendered = Rendered { cube_log, frames: Vec::new(), width: 0, height: 0, triple: String::new(), vr: String::new() };
+    let mut rendered = Rendered { cube_log, frames: Vec::new(), width: 0, height: 0, triple: String::new(), vr: String::new(), nodes: node_flags };
     let (mut last_pause, mut last_status) = (false, -1);
     let (mut lights_pause, mut lights_status) = (false, -1);
     let mut told_new_session = 0;

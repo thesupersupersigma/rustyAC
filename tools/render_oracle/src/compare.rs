@@ -132,6 +132,22 @@ pub fn compare(args: &Args) -> Result<(), String> {
         }
     }
 
+    // Task A2: the track's nodes' isActive and isStatic after TrackAvatar::processPhysicsNode
+    if let (Ok(na), Ok(np)) = (read("ac", "nodes"), read("port", "nodes")) {
+        let (na, np) = (String::from_utf8_lossy(&na), String::from_utf8_lossy(&np));
+        match na.lines().zip(np.lines()).position(|(a, p)| a != p) {
+            None if na.lines().count() == np.lines().count() => println!("track nodes: {} nodes' flags, the same on both sides", na.lines().count()),
+            at => {
+                let at = at.unwrap_or(na.lines().count().min(np.lines().count()));
+                println!("track nodes: DIFFERENT at line {}\n  ac:   {}\n  port: {}", at + 1, na.lines().nth(at).unwrap_or("(end)"), np.lines().nth(at).unwrap_or("(end)"));
+                failed = true;
+            }
+        }
+    } else if read("ac", "nodes").is_ok() != read("port", "nodes").is_ok() {
+        println!("track nodes: DIFFERENT (one side wrote none)");
+        failed = true;
+    }
+
     // the start-up: state objects, samplers
     let (init_ac, init_port) = (read("ac", "init.gpulog")?, read("port", "init.gpulog")?);
     let (sa, sp) = (state_lines(&init_ac), state_lines(&init_port));

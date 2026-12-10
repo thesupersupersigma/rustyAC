@@ -138,7 +138,7 @@ fn magione_post_frame_is_the_games() {
     }
     scene.compile(&graphics, model);
     scene.add_child(track_node, model);
-    scene.hide_helpers(model);
+    scene.process_physics_node(model);
 
     // Sim::createCamera, RaceManager::initLighting, TrackAvatar::TrackAvatar, the weather
     // StartingLights: two numbers of rand(), the lamps' picture

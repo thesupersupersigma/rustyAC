@@ -145,7 +145,7 @@ fn the_leftovers_at_magione_are_the_games() {
     }
     scene.compile(&graphics, model);
     scene.add_child(track_node, model);
-    scene.hide_helpers(model);
+    scene.process_physics_node(model);
     scene.show_track_objects(model);
     // the track as the physics has it: the rays, the pit boxes on the road, the time lines
     let (physical, _) = loader::load_track(&folder, "").expect("the physics track");
