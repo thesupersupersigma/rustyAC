@@ -613,7 +613,11 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
                 break;
             }
         };
-        timing.last_step_ms = begin.elapsed().as_secs_f64() * 1000.0;
+        // (--video: steps follow the frames, not the clock, so their wall time is no occupancy and
+        // must not raise "CPU OCCUPANCY > 99%")
+        if !config.video {
+            timing.last_step_ms = begin.elapsed().as_secs_f64() * 1000.0;
+        }
         if let Some(steam) = &mut steam {
             steam.events(&mut sim);
         }
