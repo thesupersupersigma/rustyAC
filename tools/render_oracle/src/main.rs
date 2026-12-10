@@ -62,7 +62,7 @@ const USAGE: &str = "usage:
                                                      <out>/<frame>.<side>.gpulog / .init.gpulog / .png
   render_oracle compare [frame options] [--loose] [--own-textures]    both sides (a process each), then the logs line
                                                      by line and the pictures byte by byte
-     frame options: [--track <folder name>] [--layout <l>] [--view chase|cockpit|free|eyes|sun|far|side|rear|front] [--capture <n>]
+     frame options: [--track <folder name>] [--layout <l>] [--view chase|cockpit|free|eyes|sun|far|side|rear|front] [--view-at <frame>:<view>] [--capture <n>]
                     [--car <folder name> --pose <file> [--skin <folder name>]]
                     a sequence: --car <c> --tape <file.audiotape> [--tape-from <frame>] [--frames <count>] (every
                     frame from --capture on is compared; --dump <i,j> also writes those frames whole)
@@ -125,6 +125,8 @@ pub struct Args {
     pub set: Vec<(String, String, usize)>,
     pub layout: String,
     pub view: String,
+    /// `--view-at <frame>:<view>`: the view from that frame on (a camera switch, both sides alike)
+    pub view_at: Option<(usize, String)>,
     pub capture: usize,
     pub sun_angle: f32,
     pub weather: String,
@@ -183,6 +185,7 @@ fn parse() -> Result<Args, String> {
         set: Vec::new(),
         layout: String::new(),
         view: "chase".into(),
+        view_at: None,
         capture: 1,
         sun_angle: -16.0,
         weather: "3_clear".into(),
@@ -320,6 +323,11 @@ fn parse() -> Result<Args, String> {
             "--layout" => {
                 text = value()?;
                 a.layout = if text == "-" { String::new() } else { text.clone() };
+            }
+            "--view-at" => {
+                text = value()?;
+                let (frame, view) = text.split_once(':').ok_or("--view-at <frame>:<view>")?;
+                a.view_at = Some((frame.parse().map_err(|_| "--view-at <frame>:<view>")?, view.to_string()));
             }
             "--view" => {
                 text = value()?;
