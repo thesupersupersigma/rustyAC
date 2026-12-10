@@ -80,10 +80,8 @@ pub struct StaticIn {
 }
 
 /// The static D: the curve when it has values, else `powf(load, exp) · mult / load` (0 at a load of 0 or NaN).
-/// unproven: only row 8 calls it, which a race never reaches (Resume 26); unit tests only.
+/// Proven in a race from row 8 (oracle kind `%`, Resume 28): power law, load 0 / NaN, curve, spline, tagged.
 pub fn static_d(i: &StaticIn) -> f32 {
-    static LOGGED: std::sync::Once = std::sync::Once::new();
-    LOGGED.call_once(|| eprintln!("CSP tyres: SCTM's static DX/DY (+0x69ed60 / +0x69ec90) ran (unproven: tyre_d.rs static_d)"));
     if !i.values.is_empty() {
         curve(i.spline, &i.references, &i.values, i.tagged, i.load)
     } else if i.load == 0.0 || i.load.is_nan() {

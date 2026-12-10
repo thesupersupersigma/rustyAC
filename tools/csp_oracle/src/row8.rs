@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Task C5l Resume 26, row 8's callees (+0x6a84a0, CSP's addTyreForcesV10): break kind `W` at the entry of
+//! Task C5l Resume 26, row 8's callees (+0x6a84a0, CSP's addTyreForcesV10): break kind `%` (not `W`: row 7's return kind, which swallowed it until C5l Resume 28) at the entry of
 //! the camber (+0x6a8380, against `tyre_forces::camber`) and of SCTM's getStaticDY / getStaticDX
 //! (+0x69ed60 / +0x69ec90, against `tyre_d::static_d`); the port runs on the entry's registers and CSP's
 //! xmm0 is compared bit for bit at the return.
@@ -123,7 +123,7 @@ pub unsafe fn enter(dll: usize, context: usize, at: usize) {
         (static_d(&input), if dx { 2 } else { 1 })
     };
     OPEN.with(|o| *o.borrow_mut() = Some((out, which, saved)));
-    crate::arm_return(read::<usize>(rsp), 'W');
+    crate::arm_return(read::<usize>(rsp), '%');
 }
 
 /// The dirt hook's open call: the Tyre, its fields at the start, the inputs, the snapshots after acs's step and
@@ -196,7 +196,7 @@ pub unsafe fn dirty_enter(dll: usize, context: usize) {
         m: if obj != 0 { [read(obj + 0x21c0 + 4 * w), read(obj + 0x21d0 + 8 * w), read(obj + 0x21d4 + 8 * w)] } else { [0.0; 3] },
     };
     DOPEN.with(|o| *o.borrow_mut() = Some(DOpen { ret: read::<usize>(rsp), tyre, dll, t0: dirty(tyre), i, snaps: Vec::new(), saved }));
-    crate::arm_return(read::<usize>(rsp), 'W');
+    crate::arm_return(read::<usize>(rsp), '%');
 }
 
 /// After acs's step ('a') or the wet grip ('w')
@@ -271,7 +271,7 @@ pub fn finish() -> String {
         d.lines.iter().for_each(|l| out.push_str(&format!("{l}\n")));
     }
     let Some(t) = TALLY.lock().unwrap().take() else {
-        return if !out.is_empty() { out } else if crate::never_ran('W') { "row8 callees (+0x6a8380/+0x69ed60/+0x69ec90): FAILED, armed and never ran\n".to_string() } else { String::new() };
+        return if !out.is_empty() { out } else if crate::never_ran('%') { "row8 callees (+0x6a8380/+0x69ed60/+0x69ec90): FAILED, armed and never ran\n".to_string() } else { String::new() };
     };
     let (c, s) = (t.checks, t.seen);
     out += &format!(

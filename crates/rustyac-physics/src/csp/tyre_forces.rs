@@ -3,9 +3,9 @@
 //! Task C5l row 8: dwrite.dll 4305's +0x6a84a0, CSP's version of acs `Tyre::addTyreForcesV10` for the record's
 //! tyres (survey in docs/csp/core.md "C5l Resume 25"). Resume 26 ports its small callees first: the camber
 //! (+0x6a8380), the force's finite test (+0x1da9df0) and the static DX/DY (`tyre_d::static_d`).
-//! unproven: row 8 runs only for a Tyre whose two extension lookups disagree (never in a race, Resume 26), so
-//! these are checked by unit tests only; each logs once when it first runs. Row 8's body, SCTM::solve
-//! (+0x68fd60), +0x69f870 and +0x8cb850 are owed after the wiring, proven by forcing in the oracle.
+//! Resume 28 proved them in a race (Resume 26's "row 8 is never reached" was wrong: VRC alpha 2026 and the
+//! test cars run it every step): oracle kind `%`, five 4000-step laps and twelve forced keys, 0 differ. Row 8's
+//! body, SCTM::solve (+0x68fd60), +0x69f870 and +0x8cb850 are owed.
 
 // CSP's compares: a NaN takes the branch the negated form says
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -14,8 +14,6 @@
 /// camber from the Tyre's +0x400 (the road normal) and +0x3a8 (the suspension matrix's first row), CSP's own
 /// `asinf` (+0x1e2f1b0); a dot of ±1 or NaN gives -π/2.
 pub fn camber(a: [f32; 3], b: [f32; 3]) -> f32 {
-    static LOGGED: std::sync::Once = std::sync::Once::new();
-    LOGGED.call_once(|| eprintln!("CSP tyres: row 8's camber (+0x6a8380) ran (unproven: tyre_forces.rs camber)"));
     let dot = (a[1] * b[1] + a[0] * b[0]) + a[2] * b[2];
     if dot > -1.0 && dot < 1.0 {
         -rustyac_math::csp::asinf(dot)
@@ -76,12 +74,13 @@ pub struct DirtyCalls<'a> {
 /// +0x6a65e0: acs's dirt step, then CSP's scales of the forces; returns the debug data's +0x264 + 4·wheel
 /// (written when `wet`)
 pub fn step_dirty_level(t: &mut Dirty, i: &DirtyIn, c: DirtyCalls) -> Option<f32> {
-    static LOGGED: std::sync::Once = std::sync::Once::new();
-    LOGGED.call_once(|| eprintln!("CSP tyres: the stepDirtyLevel hook (+0x6a65e0) ran (unproven: tyre_forces.rs step_dirty_level)"));
     (c.acs)(t);
     let mut debug = None;
     if i.ext {
         if t.t58 < 10 && t.car && i.b2280 {
+            // unproven: no lap reaches it (forcing +0x2280 is not enough: t+0x58 is 10 or more by then)
+            static LOGGED: std::sync::Once = std::sync::Once::new();
+            LOGGED.call_once(|| eprintln!("CSP tyres: the dirt hook's divided grip (+0x6a65e0) ran (unproven: tyre_forces.rs step_dirty_level)"));
             t.t304 /= i.grip;
             t.t300 /= i.grip;
         }

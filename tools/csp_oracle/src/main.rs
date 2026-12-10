@@ -1061,7 +1061,7 @@ unsafe fn arm_breaks(dll: usize) {
         let (rva, dump) = match rva.chars().last() {
             // Task C5l Resume 28: `.` = a plain break at an rva whose last digit is a kind letter
             Some('.') => (&rva[..rva.len() - 1], ' '),
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W' | 'Z')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W' | 'Z' | '%')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1288,7 +1288,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         } else {
             collider::end(step, GetCurrentThreadId());
         }
-    } else if step != usize::MAX && dump == 'W' {
+    } else if step != usize::MAX && dump == '%' {
         // Task C5l Resume 26: row 8's camber and static DY/DX against tyre_forces / tyre_d
         let dll = DLL_BASE.load(Ordering::Relaxed);
         match at - dll {
