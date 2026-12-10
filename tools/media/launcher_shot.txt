@@ -1,0 +1,10 @@
+# The README's launcher picture: AC's launcher in rustyAC's window, its video settings page (no car
+# or track lists, which would show the install's mods, and no player name). The player folder's
+# cfg/launcher.ini has [WINDOW] LANGUAGE=en, so no first-run wizard. docs/media/README.md has the command.
+log launcher_shot
+until 120000 window.jQuery&&!$('body').hasClass('loading')&&$('#menu li[data-panel=options]').length>0
+wait 3000
+js try{UI.checkVideomode=false}catch(e){}
+click #menu li[data-panel=options]
+wait 3000
+shot launcher.png

@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 use rustyac_content::guard;
 use rustyac_game::cli::Options;
 
-const PATH_OPTIONS: [&str; 8] = ["--out-dir", "--cfg-dir", "--documents", "--replay-dir", "--setups-dir", "--screenshot", "--telemetry-dir", "--save-replay"];
+const PATH_OPTIONS: [&str; 9] = ["--out-dir", "--cfg-dir", "--documents", "--replay-dir", "--setups-dir", "--screenshot", "--telemetry-dir", "--save-replay", "--video"];
 
 fn paths(o: &Options) -> Vec<PathBuf> {
-    [&o.out_dir, &o.cfg_dir, &o.documents, &o.replay_dir, &o.setups_dir, &o.screenshot, &o.telemetry_dir, &o.save_replay].into_iter().map(|p| p.clone().unwrap()).collect()
+    [&o.out_dir, &o.cfg_dir, &o.documents, &o.replay_dir, &o.setups_dir, &o.screenshot, &o.telemetry_dir, &o.save_replay, &o.video].into_iter().map(|p| p.clone().unwrap()).collect()
 }
 
 #[test]

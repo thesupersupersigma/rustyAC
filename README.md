@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/media/logo.webp" width="480" alt="The rustyAC logo: two red chrome strokes above the word RUSTYAC and the line Assetto Corsa Rust Rewrite"></p>
+
 # rustyAC — Assetto Corsa rewritten in Rust
 
 [![CI](https://github.com/thesupersupersigma/rustyAC/actions/workflows/ci.yml/badge.svg)](https://github.com/thesupersupersigma/rustyAC/actions/workflows/ci.yml)
@@ -10,9 +12,24 @@
 
 **rustyAC** is an open-source rewrite of the racing simulator **Assetto Corsa** (Kunos Simulazioni, 2014) in **Rust**. It aims to be a 1:1, **bit-exact** copy of the original game, `acs.exe` 1.16: the same physics, renderer, sound, AI, multiplayer, HUD and launcher. Every part is checked against the original game's own code.
 
+<p align="center"><img src="docs/media/proof_spa.webp" alt="The Ferrari F2004 at Spa twice: on the left drawn by Assetto Corsa's own renderer (acs.exe), on the right by rustyAC. Under them: render proof case ry6_03, 0 of 2,764,800 pixels differ in 3 frames, 18,468 Direct3D 11 calls the same on both sides"></p>
+
+A proof runs the original game's own code next to rustyAC's and compares what both produce, bit for bit; above, one frame of one render case ([how the proofs work](tools/proofs/README.md)).
+The v1.1.8 release gate was the quick run (14 areas, 1 h 18 min): **297 cases, 297 identical, 0 different, 0 errors**. Five CSP cases are known gaps the gate expects and lists in [expected_skips.txt](tools/proofs/expected_skips.txt): a car's Lua script, CSP's extended tyre contact on two cars, `[EXPLICIT_INERTIA]` without CSP, and one CSP car that parts from the game at step 909.
+
 It runs on Windows with your own Assetto Corsa install, and in the browser through WebAssembly at **[rustyac.com](https://rustyac.com)**.
 
 > Not affiliated with or endorsed by Kunos Simulazioni or 505 Games. No game files are included: rustyAC loads the cars, tracks, sounds and shaders from **your own legal copy** of Assetto Corsa.
+
+<!-- VIDEO: replace the poster with the uploaded video's address -->
+<p align="center"><img src="docs/media/video_poster.webp" width="800" alt="A frame of rustyAC's video: an AI race drawn by rustyAC with Assetto Corsa's renderer and its sound"></p>
+
+| | |
+|---|---|
+| <img src="docs/media/shot_cockpit.webp" alt="The cockpit view with the dashboard working, drawn by rustyAC"> | <img src="docs/media/shot_race.webp" alt="A race with several AI cars close together, drawn by rustyAC"> |
+| <img src="docs/media/shot_launcher.webp" alt="Assetto Corsa's own launcher, its video settings page, running in rustyAC's launcher"> | <img src="docs/media/shot_hud.webp" alt="Driving with the in-game HUD and apps open in rustyAC"> |
+
+Every picture and the video here are rustyAC's own output, except the left half of the proof picture, which is the game's own frame; Kunos cars and tracks only ([how each was made](docs/media/README.md)).
 
 ---
 
@@ -67,7 +84,9 @@ Where rustyAC behaves differently from Assetto Corsa on purpose (it never writes
 
 ## How it's verified
 
-rustyAC isn't "inspired by" Assetto Corsa: each part is ported from the original game's code and then **proven identical**.
+rustyAC isn't "inspired by" Assetto Corsa: each part is ported from the original game's code and then **proven identical** where a proof case covers it.
+
+"Identical" means the game's own code (`acs.exe`, and CSP for the CSP mode) ran in the same process beside the port on the same inputs, and every compared value, call and pixel came out the same. [docs/port/proof_honesty.md](docs/port/proof_honesty.md) lists where a proof's game side still does one of the game's steps by hand, and what no proof case looks at yet.
 
 - **Oracles:** test tools load the original `acs.exe` into the same process and run its own functions side by side with the Rust port, comparing every value bit for bit (physics, AI, referee, pit stops, replays).
 - **Renderer and UI:** every D3D11 call and every pixel (on Microsoft's WARP software renderer) is compared frame by frame against the original.

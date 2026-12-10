@@ -13,6 +13,7 @@ Sizes are Opus sessions. "Later" means after v1.0's open items, not scheduled.
 | Feature | Windows | Linux | macOS (planned / not yet) | Browser | Why | Plan and size |
 |---|---|---|---|---|---|---|
 | **Post-processing (YEBIS)** | AC's YEBIS on Direct3D 11, every filter (`yebis*.rs`) | none (the picture without post-processing) | none | none | its draws are ported to Direct3D 11 only | YEBIS on `kgl_wgpu` once, for Linux, macOS and the browser: 2-3, later |
+| **Offline video (`--video`, not AC)** | the window's frames drawn off screen in a hidden window, piped to ffmpeg (`tools/media/video.sh`) | none (the option says so) | none | none | it needs a hidden window of any size; only Windows' window code has one so far (Task D2) | a hidden SDL window, same loop: 0.2, when a Linux video is wanted |
 | **Python apps** | the player's `python33.dll` (AC's own) | none | none | none | the apps run on AC's Windows CPython 3.3 DLL | our own CPython 3.3 build per system, `dlopen` of the same 28 functions: 0.3 + 2, later |
 | **VR** | OpenVR and Oculus (`vr.rs`, `oculus.rs`) on Direct3D 11 | none | none | none | AC's VR DLLs, Direct3D 11 textures; Oculus is Windows only | OpenXR on wgpu (SteamVR on Linux): not sized, later |
 | **Triple screens** | `triple.rs` on Direct3D 11 | none | none | none | only made and proved on Direct3D 11 | triple screens on wgpu: 0.3, later |

@@ -227,6 +227,11 @@ pub struct Shared {
     pub setup_debug_focus: std::sync::atomic::AtomicUsize,
     /// The end report's force feedback line, when the thread ends.
     pub ff_report: Mutex<Option<String>>,
+    /// `--video`: the paced steps the display's clock allows so far, the paced steps run, and
+    /// the clock's start (paced step `n` is due at `video_epoch + n x 3 ms`)
+    pub video_steps: AtomicU64,
+    pub video_done: AtomicU64,
+    pub video_epoch: Instant,
 }
 
 impl Shared {
@@ -263,6 +268,9 @@ impl Shared {
             setup_debug: Mutex::new(None),
             setup_debug_focus: std::sync::atomic::AtomicUsize::new(0),
             ff_report: Mutex::new(None),
+            video_steps: AtomicU64::new(0),
+            video_done: AtomicU64::new(0),
+            video_epoch: Instant::now(),
             timing: Mutex::new(Timing::default()),
             steps: AtomicU64::new(0),
             driver_text: Mutex::new(String::new()),
@@ -357,6 +365,9 @@ pub struct LoopConfig {
     pub drawn_frames: Option<u32>,
     /// Task 47d: the game's Steam achievements (`--steam-achievements on`), their GUI messages
     pub achievements: Option<crate::achievements::Messages>,
+    /// `--video` (not AC's): the steps follow the display's clock ([`Shared::video_steps`]), not
+    /// the wall's
+    pub video: bool,
 }
 
 /// Steps of lying still on its roof (or side) before the car is put back: 3 s.
@@ -410,6 +421,8 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
     if let (Some(_), Some(referee)) = (config.drawn_frames, sim.referee.as_mut()) {
         referee.record_mode_frames();
     }
+    // --video: the paced steps run so far
+    let mut video_paced = 0u64;
     let mut steam = config.achievements.clone().and_then(|messages| crate::achievements::Live::new(&sim, messages, config.replay.is_some()));
     {
         shared.publish_start(&sim);
@@ -476,6 +489,11 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
             }
             // (paused, Time Attack and Drift skip their frames)
             shared.drawn_frames.lock().unwrap().clear();
+            // --video: the clock goes on without steps (as the wall's schedule starts again)
+            if config.video {
+                video_paced = shared.video_steps.load(Ordering::Acquire);
+                shared.video_done.store(video_paced, Ordering::Release);
+            }
             sim.car.device.source.idle();
             std::thread::sleep(Duration::from_millis(5));
             continue;
@@ -510,7 +528,14 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
         // nor does a car an AI driver drives, which never asks the sequence)
         let burst = sim.car.device.source.in_spawn_sequence() && !sim.car.car.is_controls_locked && sim.car.device.ai.is_none() && sim.car.device.drag.is_none();
         let mut due = Instant::now();
-        if burst {
+        if config.video && !burst {
+            // --video: each step waits for the frame that shows it, however long frames take
+            while video_paced >= shared.video_steps.load(Ordering::Acquire) && !shared.quit.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_micros(500));
+            }
+            video_paced += 1;
+            due = shared.video_epoch + STEP * video_paced as u32;
+        } else if burst {
             if !fresh {
                 close(&mut timing, n, origin);
                 n = 0;
@@ -588,7 +613,11 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
                 break;
             }
         };
-        timing.last_step_ms = begin.elapsed().as_secs_f64() * 1000.0;
+        // (--video: steps follow the frames, not the clock, so their wall time is no occupancy and
+        // must not raise "CPU OCCUPANCY > 99%")
+        if !config.video {
+            timing.last_step_ms = begin.elapsed().as_secs_f64() * 1000.0;
+        }
         if let Some(steam) = &mut steam {
             steam.events(&mut sim);
         }
@@ -677,6 +706,9 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
                     others.prev.clone_from(&others.curr);
                 }
             }
+        }
+        if config.video && !burst {
+            shared.video_done.store(video_paced, Ordering::Release);
         }
         let (steps, seconds) = (sim.steps, sim.sim_seconds());
         if let Some(session) = &mut sim.online {
