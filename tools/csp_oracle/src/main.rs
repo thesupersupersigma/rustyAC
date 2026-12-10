@@ -969,6 +969,21 @@ unsafe fn through(address: usize) -> String {
     hops.join(" -> ")
 }
 
+/// An indirect call's target, through a hook trampoline (stolen bytes, then MinHook's `ff 25 0` + absolute
+/// address) to the code it ends in: `stub>acs.exe+0x...`, one token (C5l Resume 28's inventory)
+unsafe fn stub_place(target: usize) -> String {
+    let here = place(target);
+    if !here.starts_with("outside") {
+        return here;
+    }
+    for k in 0..64 {
+        if read::<[u8; 6]>(target + k) == [0xff, 0x25, 0, 0, 0, 0] {
+            return format!("stub>{}", place(read::<usize>(target + k + 6)).replace(' ', "_"));
+        }
+    }
+    "stub>unknown".to_string()
+}
+
 /// Says where a fault happened and which code addresses are on the stack above it, then lets
 /// the loader's own handler report the fault and end the run.
 unsafe extern "system" fn fault_places(pointers: *const *const usize) -> i32 {
@@ -1026,29 +1041,44 @@ static WATCHED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 unsafe fn arm_breaks(dll: usize) {
     let watch = std::env::var("CSP_ORACLE_WATCH").ok().map(|rva| usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_WATCH takes a hex offset"));
     let list = std::env::var("CSP_ORACLE_BREAK").unwrap_or_default();
+    // `@file`: a list longer than an environment variable holds (C5l Resume 28's inventory)
+    let list = match list.strip_prefix('@') {
+        Some(path) => std::fs::read_to_string(path).expect("CSP_ORACLE_BREAK=@file").trim().to_string(),
+        None => list,
+    };
     if list.is_empty() && watch.is_none() {
         return;
     }
     // before the first int3: CSP's own threads may hit one while the rest are armed
     let add_handler: extern "system" fn(u32, usize) -> *mut c_void = std::mem::transmute(GetProcAddress(GetModuleHandleA(c"kernel32.dll".as_ptr().cast()), c"AddVectoredExceptionHandler".as_ptr().cast()));
     add_handler(1, break_hit as *const () as usize);
-    let mut breaks = BREAKS.lock().unwrap();
+    // the table is filled before any int3 is written and nothing allocates under its lock: a hit on another
+    // thread, or on this one inside CSP code the allocator runs, must find it free (C5l Resume 28, armed at step 0)
+    let mut added = Vec::new();
     for rva in list.split(',').filter(|rva| !rva.is_empty()) {
         let rva = rva.trim();
         let (rva, dump) = match rva.chars().last() {
+            // Task C5l Resume 28: `.` = a plain break at an rva whose last digit is a kind letter
+            Some('.') => (&rva[..rva.len() - 1], ' '),
             Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
-        breaks.push((address, read::<u8>(address), dump));
+        added.push((address, read::<u8>(address), dump));
+    }
+    let mut table = BREAKS.lock().unwrap().clone();
+    table.extend_from_slice(&added);
+    let count = table.len();
+    let old_table = std::mem::replace(&mut *BREAKS.lock().unwrap(), table);
+    drop(old_table);
+    for &(address, ..) in &added {
         let mut old = 0;
         // left writable: hits on two threads must not race a protection change back to read-only
         VirtualProtect(address as *mut c_void, 1, 0x40, &mut old);
         set_byte(address, 0xcc);
     }
-    println!("{} breakpoints armed", breaks.len());
+    println!("{count} breakpoints armed");
     if let Some(rva) = watch {
-        drop(breaks);
         WATCH.store(dll + rva, Ordering::Relaxed);
         std::arch::asm!("int3"); // the handler sets the debug registers in this thread's context
         println!("watch armed on CSP's +{rva:#x}");
@@ -1076,6 +1106,30 @@ unsafe fn script_return() -> usize {
         SCRIPT_RETURN.store(page, Ordering::Relaxed);
     }
     SCRIPT_RETURN.load(Ordering::Relaxed)
+}
+
+/// Task C5l Resume 28: where `[rex] ff /2` (call) or `ff /4` (jmp) at `at` goes, from the registers
+/// before it runs (`first` = the byte under the int3); None for other instructions and SIB forms.
+unsafe fn indirect_target(context: usize, at: usize, first: u8) -> Option<usize> {
+    let byte = |i: usize| if i == 0 { first } else { read::<u8>(at + i) };
+    let (rex, i) = if first & 0xf0 == 0x40 { (first, 1) } else { (0, 0) };
+    let modrm = byte(i + 1);
+    if byte(i) != 0xff || !matches!((modrm >> 3) & 7, 2 | 4) || modrm & 7 == 4 && modrm >> 6 != 3 {
+        return None;
+    }
+    // CONTEXT's Rax..R15 in encoding order from +0x78
+    let reg = |n: u8| read::<usize>(context + 0x78 + 8 * n as usize);
+    let rm = (modrm & 7) | (rex & 1) << 3;
+    let disp8 = || read::<i8>(at + i + 2) as isize;
+    let disp32 = || read::<i32>(at + i + 2) as isize;
+    let slot = match modrm >> 6 {
+        3 => return Some(reg(rm)),
+        0 if modrm & 7 == 5 => (at as isize + i as isize + 6 + disp32()) as usize,
+        0 => reg(rm),
+        1 => (reg(rm) as isize + disp8()) as usize,
+        _ => (reg(rm) as isize + disp32()) as usize,
+    };
+    Some(read::<usize>(slot))
 }
 
 unsafe fn set_byte(address: usize, byte: u8) {
@@ -1292,6 +1346,9 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         let mut line = format!("{step} {} {:#x} {} {rcx:#x} {rdx:#x} {r8:#x} {r9:#x}", tag_of(GetCurrentThreadId()), at - DLL_BASE.load(Ordering::Relaxed), place(caller));
         if dump == 'd' {
             (0..12).for_each(|i| line.push_str(&format!(" {}", read::<f64>(rdx + i * 8))));
+        }
+        if let Some(target) = indirect_target(context, at, original) {
+            line.push_str(&format!(" -> {}", stub_place(target)));
         }
         if dump == 'b' {
             line.push_str(&format!(" {} {}", read::<f64>(context + 0x1b0), read::<u32>(rcx + 0x38)));
@@ -1564,7 +1621,9 @@ unsafe fn checkpoint(label: &str, before: &[Section], functions: &[(usize, usize
     let name = |address: usize| functions.binary_search_by_key(&address, |function| function.0).map_or("?", |index| functions[index].2.as_str());
     let line = |address: usize| {
         let now = std::slice::from_raw_parts((address - acs::GHIDRA_BASE + base) as *const u8, 16);
-        format!("{address:#x} {} | {} bytes | {} -> {}", name(address), patched[&address], old(address), hex(now))
+        // a function's start holds real code (a hook's jump or its own), a lone changed byte may not
+        let target = if name(address) == "?" { String::new() } else { through(address - acs::GHIDRA_BASE + base) };
+        format!("{address:#x} {} | {} bytes | {} -> {} | {target}", name(address), patched[&address], old(address), hex(now))
     };
     let list: String = patched.keys().map(|address| line(*address) + "\n").collect();
     let _ = std::fs::write(format!("{}\\patched_{label}.txt", host().run), &list);
@@ -2665,6 +2724,9 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
         if let Some(air) = &mut air {
             air.before(i);
         }
+        if i == 0 && std::env::var_os("CSP_ORACLE_BREAK_LATE").is_some() {
+            arm_breaks(DLL_BASE.load(Ordering::Relaxed));
+        }
         BREAK_STEP.store(i, Ordering::Relaxed);
         if i == 0 && !BREAKS.lock().unwrap().is_empty() {
             // names the bodies in the log's geom dumps
@@ -3523,7 +3585,10 @@ fn main() {
             stop(2, &format!("Windows did not load {root}\\dwrite.dll: error {}", GetLastError()));
         }
         println!("CSP's DLL loaded at {:#x}, size {:#x}", dll as usize, DLL_SIZE.load(Ordering::Relaxed));
-        arm_breaks(dll as usize);
+        // CSP_ORACLE_BREAK_LATE: armed at step 0 instead (C5l Resume 28's inventory: thousands of breaks through the load)
+        if std::env::var_os("CSP_ORACLE_BREAK_LATE").is_none() {
+            arm_breaks(dll as usize);
+        }
         if std::env::var_os("CSP_ORACLE_BREAK_SETUP").is_some() {
             // the set-up's hits too, logged as step SETUP
             BREAK_STEP.store(SETUP, Ordering::Relaxed);
