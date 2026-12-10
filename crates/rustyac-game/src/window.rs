@@ -186,6 +186,23 @@ impl Window {
         }
     }
 
+    /// `--video`: a window that is never shown, its client area exactly `width` x `height` (a
+    /// popup: no frame, not held to the screen's size), for the swap chain only.
+    pub fn create_hidden(title: &str, width: u32, height: u32) -> Result<Window, String> {
+        // SAFETY: as in `create`; the window is never shown.
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let instance: HINSTANCE = GetModuleHandleW(None).map_err(|e| e.to_string())?.into();
+            let class = WNDCLASSEXW { cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32, style: CS_HREDRAW | CS_VREDRAW, lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: w!("rustyAC"), ..Default::default() };
+            RegisterClassExW(&class);
+            let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
+            let handle = CreateWindowExW(WS_EX_NOACTIVATE, w!("rustyAC"), windows::core::PCWSTR(title.as_ptr()), WS_POPUP, 0, 0, width as i32, height as i32, None, None, Some(instance), None)
+                .map_err(|e| format!("the window could not be created: {e}"))?;
+            push(Event::Focus(false));
+            Ok(Window { handle })
+        }
+    }
+
     /// The client area's size, pixels.
     pub fn client_size(&self) -> (u32, u32) {
         let mut rect = RECT::default();

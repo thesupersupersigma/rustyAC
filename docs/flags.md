@@ -34,6 +34,11 @@ Take a screenshot five seconds into a drive, with nobody at the wheel:
 
     rustyac.exe --car bmw_z4_gt3 --track spa --autodrive --screenshot shot.png --width 1920 --height 1080 --at 5
 
+Draw an AI race into a video, 1920 x 1080 at 60 frames a second with its sound, not in real time
+(**not AC**; needs ffmpeg on the PATH):
+
+    bash tools/media/video.sh race.mp4 -- --car ks_ferrari_488_gt3 --track ks_laguna_seca --ai-cars 9 --ai-drive --duration 30 --focus-script chase@0,cockpit@10,track@20
+
 Run without a window for a minute (a line follower drives):
 
     rustyac.exe --car bmw_z4_gt3 --track spa --autodrive --headless --duration 60
@@ -148,6 +153,7 @@ are read from Assetto Corsa's own settings (see "VR, screens and input").
 | `--boxes` | | Draws the car as boxes, not with its 3D model. |
 | `--language <code>` | the game's, else `en` | The language of the menus and apps: `en`, `it`, `de`, `fr`, `es`, `chs`, `cht`. |
 | `--dev-apps` | | Assetto Corsa's developer apps get their icons in the app bar. |
+| `--video <mp4>` | | **not AC.** Draws every frame of the window's loop off screen at `--width` x `--height` (no window is shown), on a clock of its own: each frame is 1/60 s of the game however long it takes to draw, and the physics waits for it. The frames go to ffmpeg (on the PATH) as H.264. With `--audio-wav` the same frames' sound is written; `tools/media/video.sh` joins the two. Ends at `--duration` (seconds of video) or at the end of a recorded drive. The physics is the same with and without it (`--state-hash`). Windows only for now. |
 | `--debug-hud` | | rustyAC's own panels and numbers too (F10 switches them in the window). **not AC** |
 | `--no-gui` | | Without Assetto Corsa's apps, messages, flags and name tags. |
 | `--screenshot <png>` | | Draws one frame off screen into a PNG and stops. |
@@ -286,7 +292,7 @@ All **checks**: for the project's tests and for developers.
 | `--realtime` | | With `--replay --headless`: keeps to the clock and publishes shared memory. |
 | `--dump-states <file>` | | With `--replay --headless`: writes the car's state after every step. |
 | `--physics-states <file>` | | With `--replay --headless`: writes every car's `CarPhysicsState` (the game's 0xb70-byte layout, the player's car first) after every step (Task C5i-b). |
-| `--state-hash` | | With `--replay --headless`: prints a hash over every car's state of every step, and how long a step took. |
+| `--state-hash` | | With `--replay --headless`: prints a hash over every car's state of every step, and how long a step took. With `--video`: the same hash over the steps of the run. |
 | `--drawn-frames <seed>` | | With `--headless`: Time Attack, Drift and Drag on drawn frames of uneven length. |
 | `--bench-render` | | With `--headless`: also draws frames off screen and reports their rate. |
 | `--bench-shot <png>` | | With `--headless --bench-render`: writes the last frame drawn to a PNG. |
@@ -298,7 +304,7 @@ All **checks**: for the project's tests and for developers.
 | `--pose-out <file>` | | With `--screenshot`: also writes the car's state the picture is made from. |
 | `--gui-do <commands>` | | Things done to the apps and menus before the first frame (clicks, keys, messages), `;` between them. |
 | `--replay-script <list>` | | With `--replay` in a window: presses the replay's keys by the clock. Example: `--replay-script slow@2,pause@4,ffwd@5,stop@8`. |
-| `--focus-script <list>` | | The camera's car keys by the clock. Example: `--focus-script next@2,previous@4,player@6`. |
+| `--focus-script <list>` | | The camera's car keys by the clock. Example: `--focus-script next@2,previous@4,player@6`; also `track` (F3), `random` (F2), `onboard` (F5) and the views of `--camera` (`cockpit@10`, `chase@14`, `car0@18`). |
 | `--new-session-at <s>` | | In a window: a new session after this many seconds. |
 | `--next-session-at <s>`, `--restart-session-at <s>` | | The referee's two buttons, pressed after this many seconds. |
 | `--ai-pit-at <s>` | | Calls the AI driver of your car (`--ai-drive`) in for a pit stop after this many seconds. |
@@ -312,7 +318,8 @@ All **checks**: for the project's tests and for developers.
 - `--supersample`, `--free-camera`, `--no-hud`, `--at`, `--lead-in`, `--flat-out`, `--show-lights`,
   `--show-damage` and `--pose-out` need `--screenshot`. `--flat-out-brake` needs `--flat-out`.
 - `--layout` and `--autodrive` need `--track <name>`.
-- `--state-hash`, `--dump-states`, `--physics-states` and `--realtime` need `--replay` and `--headless`.
+- `--state-hash`, `--dump-states`, `--physics-states` and `--realtime` need `--replay` and `--headless` (`--state-hash` also works with `--video`).
+- `--video` does not go with `--headless` (`--screenshot` wins over it), and needs an even `--width` and `--height`.
 - `--bench-render` and `--drawn-frames` need `--headless`; `--bench-shot` needs `--bench-render`.
 - `--sound-tape` needs `--audio-wav`. `--replay-script` needs `--replay` in a window.
 - `--record` with `--screenshot` needs `--autodrive` or `--flat-out` (somebody has to drive).

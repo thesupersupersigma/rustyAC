@@ -161,8 +161,12 @@ pub struct Options {
     /// `--focus <n>`: the car the camera is on at the start (0: yours; `Sim::focusedCarIndex`).
     pub focus: usize,
     /// `--focus-script next@2,previous@4,player@6`: the focus keys by the clock (for unattended
-    /// checks; seconds since the window opened); `track@8`: F3, `random@8`: F2, `onboard@8`: F5
+    /// checks; seconds since the window opened); `track@8`: F3, `random@8`: F2, `onboard@8`: F5;
+    /// a name of `--camera` (`cockpit@10`, `chase@14`, `car0@18`): that view from then on
     pub focus_script: Vec<(f64, String)>,
+    /// `--video <mp4>` (not AC's): every frame of the window drawn off screen on a clock of its
+    /// own, 1/60 s a frame however long a frame takes, piped to ffmpeg as H.264
+    pub video: Option<PathBuf>,
     /// `--auto-shifter`: the automatic gearbox aid on at start.
     pub auto_shifter: bool,
     /// `--clutch-override` (not AC's): the automatic clutch stands back while the driver holds
@@ -471,6 +475,7 @@ impl Default for Options {
             no_race_cars: false,
             focus: 0,
             focus_script: Vec::new(),
+            video: None,
             auto_shifter: false,
             clutch_override: false,
             no_auto_clutch: false,
@@ -750,7 +755,7 @@ usage: rustyac [options]
                         leaves the worker nothing). Default: as the game, [PHYSICS_THREADING]
                         THREADS of its assetto_corsa.ini (half the logical processors; none
                         below four). The result never depends on it
-  --state-hash          with --replay --headless: print a hash over every car's state of
+  --state-hash          with --replay --headless (or --video): print a hash over every car's state of
                         every step, and how long a step took
   --width <px>          size of the picture (default 1280 x 720; with --windowed the window's
   --height <px>         client area, otherwise the off-screen picture of --screenshot)
@@ -939,7 +944,11 @@ for checks, without anybody at the controls:
   --no-focus            show the window without activating it and keep running unfocused
   --pose-out <file>     with --screenshot: also write the car's state the picture is made from
   --focus-script <list> the focus keys by the clock, seconds since the window opened:
-                        next@2,previous@4,player@6 (also track: F3, random: F2, onboard: F5)
+                        next@2,previous@4,player@6 (also track: F3, random: F2, onboard: F5,
+                        and the views of --camera: cockpit@10,chase@14,car0@18)
+  --video <mp4>         not AC's: draw every frame off screen at --width x --height, 1/60 s of
+                        the game a frame however long it takes, and pipe them to ffmpeg (H.264);
+                        with --audio-wav the sound of the same frames (tools/media/video.sh joins them)
   --ai-pit-at <s>       call the AI driver of your car (--ai-drive) in for a pit stop after s
                         seconds (repeat it for more)
   --pit-key <key>@<s>   a key of the pit menu pressed after s seconds: left, up, right, down, or
@@ -1103,8 +1112,9 @@ impl Options {
                 "--focus-script" => {
                     for item in value("--focus-script")?.split(',').filter(|s| !s.is_empty()) {
                         let (name, at) = item.split_once('@').ok_or("--focus-script next@2,previous@4,player@6")?;
-                        if !matches!(name, "next" | "previous" | "player" | "track" | "random" | "onboard") {
-                            return Err(format!("--focus-script: {name:?} is not next, previous, player, track (F3), random (F2) or onboard (F5)"));
+                        let view = matches!(name, "cockpit" | "chase" | "chase2" | "bonnet" | "bumper" | "dash") || name.strip_prefix("car").is_some_and(|n| n.parse::<usize>().is_ok());
+                        if !view && !matches!(name, "next" | "previous" | "player" | "track" | "random" | "onboard") {
+                            return Err(format!("--focus-script: {name:?} is not next, previous, player, track (F3), random (F2), onboard (F5) or a view of --camera"));
                         }
                         o.focus_script.push((at.parse().map_err(|_| format!("--focus-script {name}@<seconds>"))?, name.to_string()));
                     }
@@ -1238,6 +1248,7 @@ impl Options {
                 "--stand-in-drivers" => o.stand_in_drivers = true,
                 "--physics-threads" => o.physics_threads = Some(value("--physics-threads")?.parse().map_err(|e| format!("--physics-threads: {e}"))?),
                 "--state-hash" => o.state_hash = true,
+                "--video" => o.video = Some(absolute(value("--video")?)),
                 "--no-race-ini" => o.race_ini = Some(false),
                 "--air" => o.air = Some(value("--air")?.parse().map_err(|e| format!("--air: {e}"))?),
                 "--road" => o.road = Some(value("--road")?.parse().map_err(|e| format!("--road: {e}"))?),
@@ -1315,8 +1326,11 @@ impl Options {
         if (o.cars.is_some_and(|n| n > 1) || !o.opponents.is_empty()) && o.replay.is_some() {
             return Err("a recorded drive names its own other cars: --cars and --opponent cannot be used with --replay".to_string());
         }
-        if o.state_hash && !(o.replay.is_some() && o.headless) {
-            return Err("--state-hash needs --replay and --headless".to_string());
+        if o.state_hash && !(o.replay.is_some() && o.headless) && o.video.is_none() {
+            return Err("--state-hash needs --replay and --headless, or --video".to_string());
+        }
+        if o.video.is_some() && (o.headless || o.width % 2 == 1 || o.height % 2 == 1) {
+            return Err("--video draws the window's frames: not with --headless, and an even --width and --height".to_string());
         }
         if o.autodrive && o.replay.is_some() {
             return Err("--autodrive and --replay cannot be used together".to_string());

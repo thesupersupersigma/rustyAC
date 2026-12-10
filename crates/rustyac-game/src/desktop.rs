@@ -969,6 +969,9 @@ fn sinks(options: &Options, setup: &SimSetup, feed: &Option<Arc<Mutex<Feed>>>, r
         sinks.push(Box::new(rustyac_game::ai_record::AiRecordSink::new(ai)));
     }
     sinks.push(Box::new(TempRunSink { folder: cfg_dir(options).join("TempRuns"), file: None }));
+    if options.state_hash {
+        sinks.push(Box::new(StateHashSink { hash: 0xcbf2_9ce4_8422_2325, steps: 0 }));
+    }
     if let Some(rig) = rig {
         sinks.push(Box::new(ReplaySink { rig: Arc::clone(rig), save: options.save_replay.clone() }));
     }
@@ -1225,6 +1228,7 @@ fn run_headless(options: &Options) -> Result<(), String> {
         pit_clicks: options.pit_clicks.clone(),
         drawn_frames: options.drawn_frames,
         achievements: steam_achievements(options),
+        video: false,
     };
     if options.duration.is_none() && options.replay.is_none() {
         println!("no --duration: running until Ctrl+C");
@@ -1474,11 +1478,49 @@ fn controls_devices(options: &Options) -> Result<(), String> {
 }
 
 /// The normal way to run: a window, the live devices (or a recorded drive to watch).
+/// `--video <mp4>`: ffmpeg on the PATH, taking raw RGBA frames of `width` x `height` at 60 a
+/// second on its standard input and writing H.264 (yuv420p) to `path`.
+fn start_ffmpeg(path: &Path, width: u32, height: u32) -> Result<std::process::Child, String> {
+    rustyac_content::guard::check(path).map_err(|e| format!("--video {}: {e}", path.display()))?;
+    std::process::Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{width}x{height}"), "-r", "60", "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("--video: ffmpeg could not be started ({e}); it must be on the PATH (scoop install ffmpeg)"))
+}
+
+/// `--state-hash` in a window: the hash `--replay --headless --state-hash` prints, over the steps
+/// run here (to compare a `--video` run with a run without a picture).
+struct StateHashSink {
+    hash: u64,
+    steps: u64,
+}
+
+impl StepSink for StateHashSink {
+    fn after_step(&mut self, sim: &GameSim, _input: &StepInput) -> Result<(), String> {
+        self.hash = sim.state_hash(self.hash);
+        self.steps = sim.steps;
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), String> {
+        eprintln!("state hash {:016x}: {} steps", self.hash, self.steps);
+        Ok(())
+    }
+}
+
 fn run_window(options: &Options) -> Result<(), String> {
     let joined = join_server(options)?;
-    let (options, online) = match joined {
+    let (mut options, online) = match joined {
         Some((online_options, session)) => (online_options, Some(session)),
         None => (options.clone(), None),
+    };
+    // --video: nobody is at the window; ffmpeg is started before anything loads
+    options.no_focus |= options.video.is_some();
+    let mut video = match &options.video {
+        Some(path) => Some(start_ffmpeg(path, options.width, options.height)?),
+        None => None,
     };
     let options = &options;
     let (mut setup, replay) = match &online {
@@ -1531,7 +1573,10 @@ fn run_window(options: &Options) -> Result<(), String> {
             None => {}
         }
     }
-    let window = Window::create("rustyAC", options.width, options.height, options.windowed, options.no_focus)?;
+    #[cfg(windows)]
+    let window = if options.video.is_some() { Window::create_hidden("rustyAC", options.width, options.height)? } else { Window::create("rustyAC", options.width, options.height, options.windowed, options.no_focus)? };
+    #[cfg(not(windows))]
+    let window = if options.video.is_some() { return Err("--video: on Windows only for now".to_string()) } else { Window::create("rustyAC", options.width, options.height, options.windowed, options.no_focus)? };
     let window_handle = window.handle.0 as isize;
     // a pad does not count as "somebody is at the PC": keep the display on while the window is open
     // (SDL keeps the screen saver off while its window is open)
@@ -1569,7 +1614,7 @@ fn run_window(options: &Options) -> Result<(), String> {
     }
     // the window says when it has the keyboard (and Windows may not have given it)
     shared.focused.store(false, Ordering::Relaxed);
-    let config = LoopConfig { replay: replay.clone(), duration: None, max_steps: None, pause_unfocused: !options.no_focus, auto_reset: true, net_tape: options.net_tape.clone(), chat: options.chat.clone(), referee_out: referee_out(options), session_script: session_script(options), pit_clicks: options.pit_clicks.clone(), drawn_frames: None, achievements: steam_achievements(options) };
+    let config = LoopConfig { replay: replay.clone(), duration: None, max_steps: None, pause_unfocused: !options.no_focus, auto_reset: true, net_tape: options.net_tape.clone(), chat: options.chat.clone(), referee_out: referee_out(options), session_script: session_script(options), pit_clicks: options.pit_clicks.clone(), drawn_frames: None, achievements: steam_achievements(options), video: options.video.is_some() };
     let steam_messages = config.achievements.clone();
     let source = {
         let (bindings, shared, rumble, ffb, live) = (bindings.clone(), Arc::clone(&shared), !options.no_rumble, bindings.ffb, replay.is_none());
@@ -1756,7 +1801,11 @@ fn run_window(options: &Options) -> Result<(), String> {
     let mut new_session_at = options.new_session_at;
     script.sort_by(|a, b| a.0.total_cmp(&b.0));
     let started = Instant::now();
-    let mut last = Instant::now();
+    // --video: the clock is the frames drawn, 1/60 s each
+    let video_frames = std::cell::Cell::new(0u64);
+    let mut wav_start: Option<u64> = None;
+    let elapsed = || if options.video.is_some() { video_frames.get() as f64 / 60.0 } else { started.elapsed().as_secs_f64() };
+    let mut last = if options.video.is_some() { shared.video_epoch } else { Instant::now() };
     let mut game_time = rustyac_gui::app_stats::GameTime::default();
     // MouseHider (Sim::Sim 0x14019457b)
     // the ESC menu asked for the player's controls to be locked
@@ -1791,7 +1840,7 @@ fn run_window(options: &Options) -> Result<(), String> {
                 // ksgui::GUI's listeners of the mouse and the keyboard
                 Event::Mouse { x, y, action } => {
                     if let Some(gui) = renderer.gui() {
-                        let now_ms = started.elapsed().as_secs_f64() * 1000.0;
+                        let now_ms = elapsed() * 1000.0;
                         match action {
                             MouseAction::Move => {
                                 mouse_hider.on_mouse_move(&mut gui.gui, now_ms);
@@ -2101,7 +2150,7 @@ fn run_window(options: &Options) -> Result<(), String> {
             // MouseHider::update, once a frame
             mouse_hider.mouse_steering = shared.mouse_steering.load(Ordering::Relaxed);
             let menu_up = gui.esc_menu_visible() || gui.pause_menu_visible();
-            mouse_hider.update(&mut gui.gui, started.elapsed().as_secs_f64() * 1000.0, shared.focused.load(Ordering::Relaxed), menu_up, rig.as_ref().is_some_and(|rig| rig.lock().unwrap().in_replay_mode()) || transport.is_some() || replay.is_some());
+            mouse_hider.update(&mut gui.gui, elapsed() * 1000.0, shared.focused.load(Ordering::Relaxed), menu_up, rig.as_ref().is_some_and(|rig| rig.lock().unwrap().in_replay_mode()) || transport.is_some() || replay.is_some());
             // Task 33: the recorder's best and last laps for the ESC menu's page "Telemetry"
             if let Some(rig) = &telemetry {
                 if let Ok(rig) = rig.try_lock() {
@@ -2315,10 +2364,30 @@ fn run_window(options: &Options) -> Result<(), String> {
             // the pad's camera button is F1 in the game too
             onboard_free::f1(&mut camera, &mut start_camera, &mut mouse_camera);
         }
-        if thread.is_finished() || STOP.load(Ordering::Relaxed) || options.duration.is_some_and(|d| started.elapsed().as_secs_f64() >= d) {
+        if thread.is_finished() || STOP.load(Ordering::Relaxed) || options.duration.is_some_and(|d| elapsed() >= d) {
             break;
         }
-        let now = Instant::now();
+        // --video: a recorded drive's end is the video's
+        if options.video.is_some() && replay.is_some() && shared.finished.load(Ordering::Relaxed) {
+            break;
+        }
+        let now = if options.video.is_some() {
+            // --video: frame k shows k/60 s of the clock; the physics first runs the steps up to it
+            let k = video_frames.get();
+            let want = k * 50 / 9;
+            shared.video_steps.store(want, Ordering::Release);
+            let waiting = Instant::now();
+            while shared.video_done.load(Ordering::Acquire) < want && !thread.is_finished() && !STOP.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_micros(200));
+                if waiting.elapsed() > Duration::from_secs(30) {
+                    result = Err(format!("--video: frame {k} waited 30 s for paced step {want}; the physics is at {} (step {})", shared.video_done.load(Ordering::Acquire), shared.steps.load(Ordering::Relaxed)));
+                    break 'frames;
+                }
+            }
+            shared.video_epoch + Duration::from_secs_f64(k as f64 / 60.0)
+        } else {
+            Instant::now()
+        };
         let dt = now - last;
         last = now;
         // Game::onIdle: Time Attack and Drift once per drawn frame, with GameTime's deltaT
@@ -2334,7 +2403,7 @@ fn run_window(options: &Options) -> Result<(), String> {
         if let Some(rig) = &rig {
             let mut rig = rig.lock().unwrap();
             rig.focused_car = focus.index;
-            while let (true, Some(at)) = (transport.is_none(), script.first().map(|(at, _)| *at).filter(|at| started.elapsed().as_secs_f64() >= *at)) {
+            while let (true, Some(at)) = (transport.is_none(), script.first().map(|(at, _)| *at).filter(|at| elapsed() >= *at)) {
                 let (_, name) = script.remove(0);
                 match name.as_str() {
                     "replay" => enter_replay(&mut rig, &shared, is_online),
@@ -2403,8 +2472,14 @@ fn run_window(options: &Options) -> Result<(), String> {
             }
         }
         // --focus-script: the focus keys by the clock
-        while let Some(at) = focus_script.first().map(|(at, _)| *at).filter(|at| started.elapsed().as_secs_f64() >= *at) {
+        while let Some(at) = focus_script.first().map(|(at, _)| *at).filter(|at| elapsed() >= *at) {
             let (_, name) = focus_script.remove(0);
+            // a view of --camera: that view from now on
+            if let Some(view) = DrivingCamera::from_name(&name, &shapes[focus.index]).ok().filter(|_| name != "track") {
+                println!("focus script at {at:.2} s: camera {name}");
+                camera = view;
+                continue;
+            }
             let command = match name.as_str() {
                 "next" => FocusCommand::Next,
                 "previous" => FocusCommand::Previous,
@@ -2616,14 +2691,14 @@ fn run_window(options: &Options) -> Result<(), String> {
         let replay_over = replay.is_some() && shared.finished.load(Ordering::Relaxed);
         let unfocused = !options.no_focus && !shared.focused.load(Ordering::Relaxed);
         // --new-session-at: N by the clock
-        if new_session_at.is_some_and(|at| started.elapsed().as_secs_f64() >= at) {
+        if new_session_at.is_some_and(|at| elapsed() >= at) {
             new_session_at = None;
             shared.requests.fetch_or(event::REBUILD, Ordering::Relaxed);
             println!("new session (N) at step {}", shared.steps.load(Ordering::Relaxed));
         }
         // --replay-script: the keys by the clock
         if let Some(rm) = transport.as_mut() {
-            while let Some(at) = script.first().map(|(at, _)| *at).filter(|at| started.elapsed().as_secs_f64() >= *at) {
+            while let Some(at) = script.first().map(|(at, _)| *at).filter(|at| elapsed() >= *at) {
                 let (_, name) = script.remove(0);
                 match name.as_str() {
                     "pause" => rm.key_pause(),
@@ -2786,6 +2861,11 @@ fn run_window(options: &Options) -> Result<(), String> {
             }
             sound.set_focus(focus.index);
             if options.audio.clockless() {
+                // --video: where the frames' sound starts in the WAV (FMOD also mixes blocks while
+                // it loads and when it stops)
+                if let (Some(_), None, Some(wav)) = (&options.video, wav_start, &options.audio.wav) {
+                    wav_start = std::fs::metadata(wav).ok().map(|m| m.len());
+                }
                 sound.grid_frames(|_| (camera, frame.matrix));
             } else {
                 sound.set_picture_backfires(&renderer.backfires_triggered());
@@ -2799,7 +2879,7 @@ fn run_window(options: &Options) -> Result<(), String> {
             }
         }
         // --bench-shot in a window: the picture a quarter of a second before --duration ends
-        if let (Some(path), false, true) = (&options.bench_shot, window_shot, options.duration.is_some_and(|d| started.elapsed().as_secs_f64() >= d - 0.25)) {
+        if let (Some(path), false, true) = (&options.bench_shot, window_shot, options.duration.is_some_and(|d| elapsed() >= d - 0.25)) {
             window_shot = true;
             match renderer.read_pixels() {
                 Ok(pixels) => {
@@ -2812,7 +2892,15 @@ fn run_window(options: &Options) -> Result<(), String> {
                 Err(message) => eprintln!("WARNING: {message}"),
             }
         }
-        match renderer.present(&chain, options.vsync) {
+        // --video: the frame goes to ffmpeg instead of the screen
+        let shown = match video.as_mut().and_then(|ffmpeg| ffmpeg.stdin.as_mut()) {
+            Some(pipe) => renderer.read_pixels().and_then(|pixels| std::io::Write::write_all(pipe, &pixels).map_err(|e| format!("--video: ffmpeg stopped taking frames ({e})"))).map(|()| {
+                video_frames.set(video_frames.get() + 1);
+                true
+            }),
+            None => renderer.present(&chain, options.vsync),
+        };
+        match shown {
             // nothing is seen: no need to draw as fast as the card can
             Ok(false) => std::thread::sleep(Duration::from_millis(15)),
             Ok(true) => {}
@@ -2837,6 +2925,15 @@ fn run_window(options: &Options) -> Result<(), String> {
         }
     }
     let seconds = started.elapsed().as_secs_f64();
+    if let Some(mut ffmpeg) = video.take() {
+        drop(ffmpeg.stdin.take());
+        let status = ffmpeg.wait().map_err(|e| format!("--video: {e}"))?;
+        println!("video: {} frames ({:.2} s) to {} in {seconds:.1} s, ffmpeg {status}", video_frames.get(), video_frames.get() as f64 / 60.0, options.video.as_ref().unwrap().display());
+        if let (Some(start), Some(wav)) = (wav_start, &options.audio.wav) {
+            let end = std::fs::metadata(wav).map_or(0, |m| m.len());
+            println!("video sound: WAV bytes {start} to {end} are the frames' ({} blocks of 1/60 s)", (end.saturating_sub(start)) / 3200);
+        }
+    }
     // what the game writes at its end, into rustyAC's own cfg folder
     if let Some(gui) = renderer.gui() {
         match gui.shutdown() {
