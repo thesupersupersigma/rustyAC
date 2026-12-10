@@ -86,6 +86,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5k s2 5. phase 2 sizing | Lua host + the scripts' ~35 `ac.*` calls: about 7-10 sessions, needs LuaJIT (a new dependency) |
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
+| C5l Resume 25. G7 part 2, the four branches | `csp::tyre_finish::torque` (+0x6a582b..+0x6a5bda: the wheel's gyroscopic torque to the suspension, the cosmic split, x86's NaN rules spelled out) kind `J` 0 differ on ten 4000-step laps (BDC S14, VRC alpha 2026, tc_thermal, tc_tester, tc_cosmic, natural and forced); part 1's four branches reached: volume curve = tyres.ini `PRESSURE_GAIN_MAP` on the default compound, +0x308 = CSP's tyre tester (`data/tyre_tester.ini`, offline races; forced on), cosmic = suspensions.ini `[COSMIC] ENABLE_WHEEL_BODIES=1`; row 8 surveyed |
 | C5l Resume 24. G7 part 1 | `csp::tyre_finish` (+0x6a511d..+0x6a57a3 + the debug write ..+0x6a582b: the brake limit, driven t+0x53c, the lock test, the gas-law pressure) kind `J` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ; four branches unproven and logged (cosmic, +0x308 overrides, volume curve); part 2 (+0x6a582b..+0x6a5c47, the hub torque) not ported; the flag bytes +22/+17 named |
 | C5l Resume 23. Surfaces FX, three bytes | the extension's +0x268 = Surfaces FX (+0x43add0: `surfaces_fx.ini [BASIC] ENABLED`, default 0, and tyres.ini VERSION ≥ 10); VRC alpha 2026 takes `map` on every call with it on, 0 differ; port 2-3 sessions, not started (rule 32); +0x2803214/5/6 = `[PHYSICS_EXPERIMENTS_DONE]` `TYRE_SHIFT_SURFACE_PROPERLY` / `TYRE_SINE_ALTERS_NORMALS` / `TYRE_PERLIN_SURFACE_NOISE` (true); G7 sized, not started |
 | C5l Resume 22. glue G5 / G6 | `csp::tyre_end` (G5 +0x6a44a4..+0x6a4f66, G6 +0x6a4fd9..+0x6a5051, the shared end ..+0x6a511d) kind `X` 16000 calls a lap on BDC S14, VRC alpha 2026 and tc_thermal, natural and forced, 0 differ, every branch but +0x43acd0 (`_MAP`, no car sets one; logged); CSP's FMA3 `acosf` ported (85182 inputs differ from MSVCR120's), `turn`'s NaN fixed; +0x6a511d..+0x6a5c47 split off as G7 (not ported); +0x6a143f is a null test; wiring plan and the `WHEEL_CAR_CONTACTS` log line in the doc |
@@ -108,7 +109,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`). Next: G7 part 2 (+0x6a582b..+0x6a5c47, one session; see "C5l Resume 24"), row 8, then the wiring (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3-5 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Next: row 8 (+0x6a84a0, 2-3 sessions; survey in "C5l Resume 25"), then the wiring (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3-4 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -2187,7 +2188,7 @@ cause (CSP's record tyre step, not the spawn) and added the `row tc_thermal lap`
 (rule 32, below). Next: port the rest of the record tyre step +0x6a0570 (the block between the cast and
 addGroundContact, the airborne branch), then row 8 (+0x6a84a0 with SCTM::solve +0x68fd60, the layered thermal
 +0x8eed90), then wire rows 1-8 into the game's step behind `--csp-core` for the BDC S14 and tc_thermal rows.
-Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts. Resume 16 ran the quick run owed, ported and proved CSP's collider-status hook +0x58dc00 and its slots (`csp::collider`, `Core::set_mesh_soft`), not wired (its inputs come from the glue and the record step), and surveyed the joint maker's car-mesh-on-track path: see "C5l Resume 16" below. Resume 17 ported that joints path (`csp_collide`: the tagged surface, `SMOOTH_COLLISIONS`'s smoothing with the world's state, the soft branch, the callback's d²), 0 differ in process on every tc_thermal contact and every forced branch; the tc_thermal callback pin is gone: see "C5l Resume 17" below. Resume 18 answered the two proof questions (csp.sh does rebuild its oracle; category and d are still compared on every geom CSP has them on), closed the oracle's smoothing-pair shortcut (every car-mesh/track pair, `CSP_ORACLE_SMOOTH`) and found and ported the trimesh collider's body hint (`csp_ttl::Hint`, +0x16bce00 / +0x16bca70; on this install it is on for every car mesh against the track): see "C5l Resume 18" below. Resume 19 ran the owed csp area (75 / 73 identical, the two `refused` cases K2's), mapped the glue into six pieces and ported G4, Post RC (`csp::tyre_post`, +0x6a3f27..+0x6a449b, the height byte +0x6a4468), 0 differ in process on every call of three 4000-step laps and every forced branch: see "C5l Resume 19" below. Resume 20 ported G1, the ray processing (`csp::tyre_proc`, +0x6a27f7..+0x6a3993), 0 differ in process on every call of six 4000-step laps, and found `ENABLE_MESH_COLLIDER_SOONER` in process (`[PHYSICS_EXPERIMENTS]`, default true): see "C5l Resume 20" below. Resume 21 ported +0x8cae10, G2 and G3, Resume 22 G5 and G6 (`csp::tyre_end`, 0 differ on six 4000-step laps) and split the step's end off as G7: see "C5l Resume 21" and "C5l Resume 22" below. Resume 24 ported G7 part 1 (`csp::tyre_finish`, 0 differ on six 4000-step laps): see "C5l Resume 24" below. **Next: G7 part 2 (+0x6a582b..+0x6a5c47, 1), row 8 (+0x6a84a0, 2-3), then the wiring by the plan in "C5l Resume 22" (1).** Sessions left: about 3-5.
+Sessions left: about 4-7. Resume 15 (stopped early) did the two fixes and surveyed the soft contacts. Resume 16 ran the quick run owed, ported and proved CSP's collider-status hook +0x58dc00 and its slots (`csp::collider`, `Core::set_mesh_soft`), not wired (its inputs come from the glue and the record step), and surveyed the joint maker's car-mesh-on-track path: see "C5l Resume 16" below. Resume 17 ported that joints path (`csp_collide`: the tagged surface, `SMOOTH_COLLISIONS`'s smoothing with the world's state, the soft branch, the callback's d²), 0 differ in process on every tc_thermal contact and every forced branch; the tc_thermal callback pin is gone: see "C5l Resume 17" below. Resume 18 answered the two proof questions (csp.sh does rebuild its oracle; category and d are still compared on every geom CSP has them on), closed the oracle's smoothing-pair shortcut (every car-mesh/track pair, `CSP_ORACLE_SMOOTH`) and found and ported the trimesh collider's body hint (`csp_ttl::Hint`, +0x16bce00 / +0x16bca70; on this install it is on for every car mesh against the track): see "C5l Resume 18" below. Resume 19 ran the owed csp area (75 / 73 identical, the two `refused` cases K2's), mapped the glue into six pieces and ported G4, Post RC (`csp::tyre_post`, +0x6a3f27..+0x6a449b, the height byte +0x6a4468), 0 differ in process on every call of three 4000-step laps and every forced branch: see "C5l Resume 19" below. Resume 20 ported G1, the ray processing (`csp::tyre_proc`, +0x6a27f7..+0x6a3993), 0 differ in process on every call of six 4000-step laps, and found `ENABLE_MESH_COLLIDER_SOONER` in process (`[PHYSICS_EXPERIMENTS]`, default true): see "C5l Resume 20" below. Resume 21 ported +0x8cae10, G2 and G3, Resume 22 G5 and G6 (`csp::tyre_end`, 0 differ on six 4000-step laps) and split the step's end off as G7: see "C5l Resume 21" and "C5l Resume 22" below. Resume 24 ported G7 part 1 (`csp::tyre_finish`, 0 differ on six 4000-step laps): see "C5l Resume 24" below. Resume 25 ported G7 part 2 (`csp::tyre_finish::torque`, 0 differ on ten 4000-step laps) and reached part 1's four branches: see "C5l Resume 25" below. **Next: row 8 (+0x6a84a0, 2-3), then the wiring by the plan in "C5l Resume 22" (1).** Sessions left: about 3-4.
 
 Open (Resume 8's `run_all.sh --quick`): every area identical but csp, 58 / 5 different / 14 errors.
 ks_ferrari_f2004 and RSS 3 (and the BDC 4000-step rows) crash while loading the install's Spa, in a
@@ -3022,7 +3023,7 @@ curve (no car's holder has one). Notes: +0x6a542f is both the rotation call's re
 target; the thermal model reads the extension's +0xb0 and the record's +0x238 and +0x20 object, so those forces are
 put after it.
 
-**Part 2 (+0x6a582b..+0x6a5c47), not ported, about one session:** when the suspension type (+0x36) is not 1 or 3:
+**Part 2 (+0x6a582b..+0x6a5c47), ported in Resume 25 (below):** when the suspension type (+0x36) is not 1 or 3:
 a torque from the suspension's vectors (vtable calls +0xa8, +8, +0x38; a matrix product of +8's result scaled by
 t+0x2fc and then t+0x1c, crossed (+0x2be0a0) with +0x38's: it reads as the wheel's gyroscopic torque), written to the extension's +0x498 per wheel and given to the suspension (vtable +0x20; fronts scaled by 1);
 for cosmic suspensions the extension's +0x1c0 splits it (+0x887da0); wheel 0 also +0x886be0 / +0x887030 into the
@@ -3035,6 +3036,66 @@ set makes every `[PHYSICS_EXPERIMENTS_DONE]` key true (the three bytes and +0x28
 
 **+0x2803206** is general.ini `[PHYSICS_EXPERIMENTS_DONE]` `SLIDING_FIX` (its own byte +0x2803204) or
 `BRAKES_LIMIT` (written at +0x1403f3e through the reader +0x13fcbb0, default true).
+
+### C5l Resume 25: G7 part 2 and part 1's four branches
+
+**Part 1's four branches, from the reader side** (each now reached and compared; test cars in
+`tools/csp_oracle/testcars.py`, built by `python tools/csp_oracle/testcars.py tc_tester tc_cosmic`):
+- **The volume curve** (+0x14a6100): the holder is the record's +0x20 object (the current compound) +0x190 + 8·axle,
+  tyres.ini `PRESSURE_GAIN_MAP` of the compound `[COMPOUND_DEFAULT] INDEX` picks (tc_thermal set it on compound 0,
+  its default is 1). `tc_tester`: `[FRONT_1]` an inline 2D table, `[REAR_1]` `tc_grip.2Dlut`.
+- **The +0x308 object is CSP's tyre tester** (+0x45f0f0, 0x518 bytes, ctor +0x45ed30): the extension maker
+  (+0x7ecab7) makes it only when the byte +0x27f9497 is set (at +0x1152462, "Initializing offline race", which
+  csp_oracle never runs) and the car's data has `tyre_tester.ini` (else null; its section and key names are
+  XOR-obfuscated; it reads `tyre_test_info.ini` `[PARAMS]` HUB_MOVING, USE_ANG_VEL, OVERRIDE_STATE). Its on-flag
+  (+8, zeroed by the maker) is written by no ini or loader found (only "TyreTesterForm", a profiler label): it is
+  the tester's UI. `tc_tester` has an empty `data/tyre_tester.ini`; force 12 calls CSP's own maker
+  `+0x45f0f0(ext, ext+0x28)` when null and sets +8 with +0x398 / +0x39a / +0x39c / none in turn.
+- **The cosmic term**: suspensions.ini `TYPE=COSMIC` (type 5), and its +0x78 flag is `[COSMIC] ENABLE_WHEEL_BODIES=1`
+  (set at +0x8752b2 in the cosmic loader +0x873d80; name decoded from the XOR table, decoder +0x896bb0). VRC alpha
+  2026 is cosmic without it. `tc_cosmic` = VRC alpha 2026 with the key: its wheel speeds go NaN at once (wheel
+  bodies explode), still compared bit for bit. The cosmic suspension's own wheel speed (+0x69e640) stays taken as
+  given (the cosmic suspension is not ported: C7's list).
+
+**Part 2** (+0x6a582b..+0x6a5bda; +0x6a5bda on is a local's destructor, the stack cookie and the epilogue),
+`csp::tyre_finish::torque`: nothing when t+0x640 or the extension is null; when the wheel's object in the
+extension's +0x338 (made by +0x6f06d0 when the record's +0x2280 + wheel byte is set) exists it goes to t+0x3a0 and
+nothing else runs. Suspension type +0x36 1 or 3: only the debug travel. Else: vtable +0xa8 (the steer basis; the
+axis vector is kept), +8 (matrix: row 0 normalised, +0x2be110), +0x38 (hub angular speed); v = t+0x1c ·
+-(t+0x2fc · -row) (+0x2bbaf0 scalar first, +0x2be380 negate), torque = v × ω (+0x2be0a0), written to the extension's
++0x498 + 12·wheel. Not cosmic: vtable +0x20 (addTorque; fronts scaled by 1). Cosmic: with wheel bodies nothing;
+fronts with the extension's +0x1c0 object: x = |car+0x3e34 / e+0x74| clamped to [0, 1] (NaN 0, +0x35fe80),
+part = (1 − x)·e+0x70, addTorque(torque·(1 − part)) and +0x887da0(torque·part) on the cosmic suspension (cast
++0x1d93344); else addTorque(torque). Cosmic wheel 0: +0x886be0's first float to the extension's +0x320 object
++0xe48, +0x887030's two to +0xf44 (·π/180) and +0xf48. Debug on (extension +0xb0 = 0): the debug data's
++0x184 + 4w = axis · torque, +0x22d0 + 4w = vtable +0x48's travel.
+
+**NaN rules**: CSP's products and sums keep their operand order, and x86 gives a NaN result the first NaN
+operand's bits (quietened), else the default NaN (sign set). LLVM swaps a product's operands and folds -(k·-x)
+into k·x, so `black_box` was not enough: part 2's maths go through `mul`/`add`/`sub` that spell the x86 rule out
+(also right on ARM). tc_cosmic's NaN wheels found this (294 of 800 differed before).
+
+Proof (in process only): break kind `J` now 32 breaks (part 2: the start at +0x6a582b, ten call returns
++0x6a58b8 .. +0x6a5bab, the end +0x6a5bda; `torque_start`/`torque_call`/`torque_end` in
+`tools/csp_oracle/src/finish.rs`), runner `re/scratch/taskC5l/r25/x.sh`: five 4000-step Spa laps (BDC S14, VRC
+alpha 2026, TC=1 tc_thermal, tc_tester, tc_cosmic), natural and with `CSP_ORACLE_FINISH=1` (part 1 step % 13, part
+2 step % 5: 1 a held object, 2 no debug, 3 a fake +0x1c0 split, 4 type 1/3 made 0): **10 × 16000 calls, 0 differ**
+in both parts on every Tyre field, every write (+0x498, +0x320's three, the debug data) and every call's
+argument. Part 1's four branches: volume curve 16000 (tc_tester), speed and pressure override 1228 each (forced,
+tc_tester), cosmic 16000 (tc_cosmic). Part 2: type 1/3 on BDC S14, tc_thermal and tc_tester (every installed
+non-cosmic car: their +0x36 is 1 even with DWB all round, so +0x36 is not the ini TYPE), cosmic split 8000 and
+whole 8000 and wheel 0 4000 (VRC alpha 2026, its +0x1c0 is set), wheel bodies 16000 (tc_cosmic), held / no debug
+/ plain (fronts 1600) forced. Not reached: "no car" (t+0x640 or the extension null: G7 runs only with the
+extension, a plain return).
+
+**Row 8 survey (static only).** addTyreForcesV10 +0x6a84a0 is 1964 instructions with 46 calls: 16 through
+vtables, +0x69ed60 ×6 and +0x69ec90 ×3 (curve lookups on the compound's +0x60 / +0xe0 vectors, flag +0x1c9, ~20
+instructions each), +0x1da9df0 ×3 (a jump to the CRT's +0x1dd2000, not named yet), getCorrectedD +0x69ee20
+(ported, `csp::tyre_d`), the load curve +0x8cdb60 (ported), SCTM::solve +0x68fd60 (932 instructions to its first
+return), +0x69f870 (476), +0x8cb850 (629), stepDirtyLevel +0x6a65e0 (138), the acos
+helper +0x6a8380, CSP's sinf / atanf / expf / powf (ported, `rustyac_math::csp`), and +0xf4c6f0 / +0xf4ca00 / +0xf4cb70
+(not named) and the stack-cookie check +0x181a620. The layered thermal +0x8eed90 (0x8cd) is separate. About
+2-3 sessions as Resume 14 sized it: +0x6a84a0's body, then SCTM::solve, +0x69f870 and +0x8cb850.
 
 ### Left for the renderer phase (C5l)
 
