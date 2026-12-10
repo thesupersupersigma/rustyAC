@@ -22,7 +22,7 @@ It runs on Windows with your own Assetto Corsa install, and in the browser throu
 > Not affiliated with or endorsed by Kunos Simulazioni or 505 Games. No game files are included: rustyAC loads the cars, tracks, sounds and shaders from **your own legal copy** of Assetto Corsa.
 
 <!-- VIDEO: replace the poster with the uploaded video's address -->
-<p align="center"><img src="docs/media/video_poster.webp" width="800" alt="A frame of rustyAC's video: an AI race drawn by rustyAC with Assetto Corsa's renderer and its sound"></p>
+<p align="center"><img src="docs/media/video_poster.webp" width="800" alt="A frame of rustyAC's video: the BMW Z4 GT3 in a race of GT3 cars at Spa, drawn by rustyAC with Assetto Corsa's renderer"></p>
 
 | | |
 |---|---|
