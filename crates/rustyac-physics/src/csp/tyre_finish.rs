@@ -425,6 +425,25 @@ mod tests {
     }
 
     #[test]
+    fn torque_nans_as_csp() {
+        // CSP's answers to two NaN calls on tc_cosmic, forced (CSP_ORACLE_NAN=1, Task C5l Resume 26): x86's NaN
+        // signs from the operand order, held on every target
+        let f = f32::from_bits;
+        let (n, p) = (0xffc0_0000, 0x7fc0_0000);
+        let i = TorqueIn { has_car: true, held: 0, kind: 5, wheel_bodies: true, split: Some([f(0x3f00_0000), f(0x4117_3333)]), car_3e34: 0.0, debug: false };
+        for (w, want, cosmic) in [(0, [n, p, p], Some([n, n, p])), (1, [n, p, p], None)] {
+            let mut t = Wheel { t2fc: f(n), t1c: f(0x3faf_5c29), t628: w, ..Wheel::default() };
+            let out = torque(
+                &mut t,
+                &i,
+                TorqueCalls { axis: &mut || [f(n); 3], matrix: &mut || [1.0, 0.0, 0.0], angular: &mut || [f(n); 3], apply: &mut |_| {}, split: &mut |_| {}, hub: &mut || f(n), angles: &mut || [f(n), f(p)], travel: &mut || f(n) },
+            );
+            assert_eq!(out.torque.map(|v| v.map(f32::to_bits)), Some(want), "wheel {w}");
+            assert_eq!(out.cosmic.map(|v| v.map(f32::to_bits)), cosmic, "wheel {w}");
+        }
+    }
+
+    #[test]
     fn torque_spin_axis_cross_body_rate_with_x86_nans() {
         let mut t = Wheel { t2fc: 10.0, t1c: 2.0, t628: 2, ..Wheel::default() };
         let i = TorqueIn { has_car: true, held: 0, kind: 0, wheel_bodies: false, split: None, car_3e34: 0.0, debug: true };

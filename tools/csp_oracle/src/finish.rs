@@ -565,6 +565,11 @@ pub unsafe fn torque_end(context: usize, step: usize, thread: u32) {
     for (at, v) in o.saved.iter().rev() {
         std::ptr::copy_nonoverlapping(v.as_ptr(), *at as *mut u8, v.len());
     }
+    // Task C5l Resume 26: CSP_ORACLE_NAN=1 prints the inputs of calls whose CSP answer has a NaN (the unit test's)
+    if std::env::var_os("CSP_ORACLE_NAN").is_some() && got.iter().any(|&g| f32::from_bits(g as u32).is_nan()) && TTALLY.lock().unwrap().lines.len() < 20 {
+        let ev: Vec<String> = o.events.iter().map(|(c, v)| format!("{c}{v:x?}")).collect();
+        println!("torque nan: wheel {w} t2fc {:x} t1c {:x} {:?} split {:x?} car_3e34 {:x} calls {} csp {got:x?}", o.w0.t2fc.to_bits(), o.w0.t1c.to_bits(), (i.kind, i.wheel_bodies, i.held, i.debug), i.split.map(|v| v.map(f32::to_bits)), i.car_3e34.to_bits(), ev.join(" "));
+    }
     let bad = bad.into_inner();
     let mut tl = TTALLY.lock().unwrap();
     tl.checks += 1;
