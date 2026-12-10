@@ -65,8 +65,9 @@ pub struct Wheel {
     pub t854: f32,
 }
 
-/// The extension's +0x308 object (null unless set; it overrides wheel 0's speed and every wheel's
-/// pressure from its curves at its +0x10).
+/// The extension's +0x308 object, CSP's tyre tester (+0x45f0f0: a car with data/tyre_tester.ini, offline
+/// races only; on while its +8 is set, which no ini does). It overrides wheel 0's speed and every wheel's
+/// pressure from its curves at its +0x10.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Override {
     /// +0x10 (a double)
@@ -78,7 +79,8 @@ pub struct Override {
     pub b39c: bool,
 }
 
-/// The pressure's volume curve holder (the record's +0x20 object's +0x190 + 8·axle): none, a constant
+/// The pressure's volume curve holder (the record's +0x20 object's +0x190 + 8·axle: the current compound's
+/// PRESSURE_GAIN_MAP, csp::tyre_compound): none, a constant
 /// (+8, when its curve is null), or a curve.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Holder {
@@ -92,7 +94,8 @@ pub enum Holder {
 pub struct FinishIn {
     /// the record's +0x2270 + 4·wheel (set to 0 here)
     pub torque: f32,
-    /// the wheel's suspension is a cosmic one whose +0x78 object's first byte is set (bl)
+    /// the wheel's suspension is a cosmic one whose +0x78 object's first byte is set (bl): suspensions.ini
+    /// [COSMIC] ENABLE_WHEEL_BODIES=1 (+0x8752b2)
     pub cosmic: bool,
     /// +0x2803206: `[PHYSICS_EXPERIMENTS_DONE] SLIDING_FIX` or `BRAKES_LIMIT`
     pub brakes_limit: bool,
@@ -172,11 +175,6 @@ fn update_locked(t: &mut Wheel) {
 /// G7 part 1 (+0x6a511d to +0x6a57a3, then +0x6a5808).
 pub fn finish(t: &mut Wheel, i: &FinishIn, c: Calls) -> FinishOut {
     let dt = i.dt;
-    if i.over.is_some() {
-        // unproven: no car or config found that makes the extension's +0x308
-        static LOGGED: std::sync::Once = std::sync::Once::new();
-        LOGGED.call_once(|| eprintln!("CSP tyres: the extension's +0x308 speed and pressure override is not proven"));
-    }
     let mut x7 = i.torque + (t.t32c + t.t8);
     if t.t58 < 10 {
         x7 += t.t338 * t.t304;
@@ -221,9 +219,9 @@ pub fn finish(t: &mut Wheel, i: &FinishIn, c: Calls) -> FinishOut {
     } else {
         // +0x69e640
         if bl {
-            // unproven: the cosmic suspension is not ported, no installed car has one
+            // the cosmic suspension's own wheel speed is not ported (a cosmic car's suspension, C7): taken as given
             static LOGGED: std::sync::Once = std::sync::Once::new();
-            LOGGED.call_once(|| eprintln!("CSP tyres: a cosmic suspension's wheel speed (+0x69e640) is not ported (unproven: taken as given)"));
+            LOGGED.call_once(|| eprintln!("CSP tyres: a cosmic suspension's wheel speed (+0x69e640) is not ported (taken as given)"));
             (c.cosmic_speed)(t);
         } else {
             update_locked(t);
@@ -256,12 +254,7 @@ pub fn finish(t: &mut Wheel, i: &FinishIn, c: Calls) -> FinishOut {
     let x3 = match i.holder {
         Holder::None => 1.0,
         Holder::Const(v) => v,
-        Holder::Curve => {
-            // unproven: no car found whose volume holder has a curve
-            static LOGGED: std::sync::Once = std::sync::Once::new();
-            LOGGED.call_once(|| eprintln!("CSP tyres: the pressure's volume curve (+0x14a6100) is not proven"));
-            (c.volume)([i.curve_at[0].abs(), i.curve_at[1]])
-        }
+        Holder::Curve => (c.volume)([i.curve_at[0].abs(), i.curve_at[1]]),
     };
     let kelvin = f32::from_bits(0x4388_9333);
     let x2 = (t.t45c + kelvin) / (i.air_temp + kelvin);

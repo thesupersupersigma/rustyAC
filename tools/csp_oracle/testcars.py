@@ -159,8 +159,28 @@ def inertia(t, c):
     f.write_text(i.text(), encoding="latin-1", newline="")
 
 
-CARS = {"tc_thermal": thermal, "tc_master": master, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain, "tc_inertia": inertia}
+def tester(t, c):
+    """C5l Resume 25: PRESSURE_GAIN_MAP on the default compound (INDEX=1: G7's volume curve, +0x14a6100), a
+    2D table front and a file rear; and a tyre_tester.ini, so the extension's +0x308 tyre tester exists
+    (offline races only); its on-flag (+8) no ini sets, csp_oracle forces it (CSP_ORACLE_FINISH=1)."""
+    t.set("FRONT_1", "PRESSURE_GAIN_MAP", INLINE)
+    t.set("REAR_1", "PRESSURE_GAIN_MAP", "tc_grip.2Dlut")
+    (c / "data/tyre_tester.ini").write_text("")
+
+
+def cosmic(t, c):
+    """C5l Resume 25: VRC alpha 2026 (COSMIC both axles) with suspensions.ini [COSMIC] ENABLE_WHEEL_BODIES=1,
+    the cosmic suspension's +0x78 flag G7 tests (+0x8752b2)."""
+    f = c / "data/suspensions.ini"
+    i = Ini(f.read_text(encoding="latin-1"))
+    i.set("COSMIC", "ENABLE_WHEEL_BODIES", "1")
+    f.write_text(i.text(), encoding="latin-1", newline="")
+
+
+CARS = {"tc_thermal": thermal, "tc_master": master, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain, "tc_inertia": inertia, "tc_tester": tester, "tc_cosmic": cosmic}
 PLAIN = {"tc_inertia"}
+# cars not made from BASE
+BASES = {"tc_cosmic": "vrc_formula_alpha_2026_csp"}
 
 
 def main():
@@ -183,9 +203,10 @@ def main():
         junction(cars / "bmw_m3_e30", base.parent / "bmw_m3_e30")
     for name in names:
         edit, car = CARS[name], cars / name
-        subprocess.run([sys.executable, "-I", str(REPO / "tools/acd_extract.py"), "--car", str(base), "--out", str(car / "data")], check=True, capture_output=True)
+        src = base.parent / BASES.get(name, BASE)
+        subprocess.run([sys.executable, "-I", str(REPO / "tools/acd_extract.py"), "--car", str(src), "--out", str(car / "data")], check=True, capture_output=True)
         for f in ["collider.kn5", "driver_base_pos.knh"]:
-            shutil.copy(base / f, car / f)
+            shutil.copy(src / f, car / f)
         data = car / "data"
         (data / "tc_grip.2Dlut").write_text(GRIP)
         t = Ini((data / "tyres.ini").read_text(encoding="latin-1"))

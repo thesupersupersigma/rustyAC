@@ -96,9 +96,11 @@ fn with<R>(thread: u32, f: impl FnOnce(&mut Open) -> R) -> Option<R> {
 /// (t+0 = 5000), 3 the torque not finite (t+0x32c = inf), 4 driven flipped (t+0x5a1), 5 t+0x53c = 5 (every other time with the car's
 /// +0x3d94 above its +0x3e28), 6 its NaN,
 /// 7 locked (t+0x30c = 1), 8 no debug (ext+0xb0 = 1 at +0x6a5644), 9 the record's +0x238 = 1 (8 and 9 at +0x6a5644,
-/// after the thermal model, which reads them), 10 the volume holder a constant, 11 no volume holder (at +0x6a549d)
+/// after the thermal model, which reads them), 10 the volume holder a constant, 11 no volume holder (at +0x6a549d),
+/// 12 the tyre tester (ext+0x308, a car with tyre_tester.ini) on (+8 = 1; no ini sets it), with +0x398, +0x39a,
+/// +0x39c or none of them set in turn
 fn force(step: usize) -> usize {
-    if std::env::var_os("CSP_ORACLE_FINISH").is_some() { step % 12 } else { 0 }
+    if std::env::var_os("CSP_ORACLE_FINISH").is_some() { step % 13 } else { 0 }
 }
 
 pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
@@ -122,6 +124,21 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
         }
         6 => put(&mut saved, tyre + 0x53c, &f32::NAN.to_le_bytes()),
         7 => put(&mut saved, tyre + 0x30c, &[1]),
+        12 => {
+            // the extension maker makes it only when +0x27f9497 is set ("Initializing offline race", which the
+            // oracle does not run): CSP's own maker, called once as +0x7ecab7 calls it; null without tyre_tester.ini
+            if read::<usize>(ext + 0x308) == 0 {
+                let make: extern "C" fn(usize, usize) -> usize = std::mem::transmute(dll + 0x45_f0f0);
+                *((ext + 0x308) as *mut usize) = make(ext, ext + 0x28);
+            }
+            let e308 = read::<usize>(ext + 0x308);
+            if e308 != 0 {
+                put(&mut saved, e308 + 8, &[1]);
+                for (k, at) in [0x398, 0x39a, 0x39c].into_iter().enumerate() {
+                    put(&mut saved, e308 + at, &[(step / 13 % 4 == k) as u8]);
+                }
+            }
+        }
         _ => {}
     }
     // bl: the wheel's suspension is a cosmic one (type 5) with its +0x78 object's first byte set
@@ -373,3 +390,4 @@ pub fn finish_report() -> String {
     t.lines.iter().for_each(|l| s.push_str(&format!("{l}\n")));
     s
 }
+
