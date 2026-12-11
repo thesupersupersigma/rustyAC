@@ -139,4 +139,5 @@ guess for a Rust rewrite; the reasons are in each file's section 7. The proof co
 | VR and screens | [`vr_screens.md`](vr_screens.md) | 26 / 6 | `vr_tweaks.ini`, OpenVR + OpenXR | XL VR, M triple screen | done |
 | Misc (AI, race logic, replay, pits, session; config, sim, camera, shared memory, Steam, Python bridge) | [`misc.md`](misc.md) + [AI / race](misc_ai_race.md), [core](misc_core.md) | ~118 / ~40 and ~134 / ~200 (many are CSP's own type names) | 11 shipped new-mode folders | M-L | done |
 | Content needs | [`content_needs.md`](content_needs.md) | | 204 cars, 26 tracks scanned | | done |
+| Car physics coverage (C7) | [`coverage.md`](coverage.md) | | 84 features: ported, what proves each, test car tc_all | | done |
 | Plan | [`plan.md`](plan.md) | | 20 tasks | | done |
