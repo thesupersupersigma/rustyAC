@@ -7,7 +7,8 @@
 //! at +0x6a0711 (r15 Tyre, r12 record, dt [rsp+0x60]), its outputs at +0x6a089b. Resume 32: the
 //! compound select +0x69dde0 and the compound-change reset +0x8c9260 between them (`select_compound`,
 //! `compound_reset`); `CSP_ORACLE_PROLOGUE=compound` changes the held index (+0x23c) on wheel 0 every
-//! 200 steps (from step 50) so the reset runs (its +0x6adcc0 calls are kind `+`'s).
+//! 200 steps (from step 50); the reset runs only with PhysicsEngine::allowTyreBlankets off
+//! (`noblanket` clears it; its +0x6adcc0 calls are kind `+`'s).
 
 use crate::read;
 use rustyac_physics::csp::tyre_sectors::{sectors, SectorsIn};
@@ -45,7 +46,7 @@ static PRO: Mutex<([usize; 8], Vec<String>)> = Mutex::new(([0; 8], Vec::new()));
 pub unsafe fn enter_prologue(context: usize, step: usize) {
     let [t, e, rsp] = [0xf0, 0xd8, 0x98].map(|o| read::<usize>(context + o));
     let w = read::<i32>(t + 0x628) as usize;
-    // CSP_ORACLE_PROLOGUE=filter,slip: the branches no installed car reaches (restored at +0x6a089b)
+    // CSP_ORACLE_PROLOGUE=filter,slip,compound,noblanket: the branches no installed car reaches (restored at +0x6a089b)
     let keys = std::env::var("CSP_ORACLE_PROLOGUE").unwrap_or_default();
     if keys.split(',').any(|k| k == "filter") && read::<usize>(e + 0x1f8) == 0 {
         ((e + 0x1f8) as *mut usize).write(FILTER.as_ptr() as usize);
@@ -67,6 +68,17 @@ pub unsafe fn enter_prologue(context: usize, step: usize) {
         slip: obj != 0 && read::<u8>(obj + 0x22f) != 0,
         car_index: if car == 0 { -1 } else { read(car + 0x3e9c) },
     };
+    // CSP_ORACLE_EDUMP=<prefix>@<step>,...: the record e (0x6f0 bytes) at wheel 0 of those steps, for the driver's images
+    if let Some((prefix, steps)) = std::env::var("CSP_ORACLE_EDUMP").ok().as_deref().and_then(|v| v.split_once('@')) {
+        if w == 0 && steps.split(',').any(|s| s.trim().parse() == Ok(step)) {
+            let bytes = std::slice::from_raw_parts(e as *const u8, 0x6f0);
+            std::fs::write(format!("{prefix}_{}_{step}.bin", i.car_index), bytes).unwrap();
+        }
+    }
+    // noblanket: PhysicsEngine::allowTyreBlankets (car+0x138 → +0xb8) off for the run, the reset's gate
+    if keys.split(',').any(|k| k == "noblanket") && car != 0 {
+        ((read::<usize>(car + 0x138) + 0xb8) as *mut u8).write(0);
+    }
     let o = prologue(&i);
     let forced = keys.split(',').any(|k| k == "compound") && w == 0 && step % 200 == 50;
     let c = compound(e, t, car, forced);
