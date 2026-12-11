@@ -526,7 +526,15 @@ impl GameGui {
         let tab = (setup.cars.len() > 1 || setup.online).then(|| SessionLeaderboard::new(&mut gui, &mut painter));
         let flags = FlagDisplay::new(&mut gui, &mut painter, screen, setup.triple_screens.is_some());
         let fuel = FuelLight::new(&mut painter, setup.fuel_light_min_liters);
-        message.load_drivers_info(&mut painter, &input.cars, None);
+        // SystemMessage::loadDriversInfo: the game always has an ACCameraManager, so the driver
+        // banner's camera names are the six views and the track's camera sets (CameraTrack::
+        // getCameraSetName); without them its CAMERA_DESCRIPTION label kept its own name
+        let track_sets: Vec<String> = if setup.track_name.is_empty() {
+            Vec::new()
+        } else {
+            super::track_camera::of_track(&setup.game.join("content/tracks").join(&setup.track_name), &setup.track_layout).map(|t| t.sets.iter().map(|set| set.name.clone()).collect()).unwrap_or_default()
+        };
+        message.load_drivers_info(&mut painter, &input.cars, Some(&track_sets));
         let pit_looks = PitMenuLooks::from_ini(system("pitstop.ini").as_ref());
         let compounds: Vec<String> = setup.pit_compounds.clone();
         let pit_stop = PitStopHud::new(&mut gui, &mut painter, &compounds);
