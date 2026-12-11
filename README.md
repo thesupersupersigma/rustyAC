@@ -7,29 +7,15 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSING.md)
 [![Discord](https://img.shields.io/badge/discord-join-5865F2)](https://discord.gg/trvtVNWzaf)
 
-# Important Request
-## If anyone has iRacing installed on their computer, preferrably with a bunch of cars, please message `thesuper2sigma` on discord or `thesupersupersigma@gmail.com`.
-
 **rustyAC** is an open-source rewrite of the racing simulator **Assetto Corsa** (Kunos Simulazioni, 2014) in **Rust**. It aims to be a 1:1, **bit-exact** copy of the original game, `acs.exe` 1.16: the same physics, renderer, sound, AI, multiplayer, HUD and launcher. Every part is checked against the original game's own code.
+
+It runs on Windows and Linux with your own Assetto Corsa install, and in the browser through WebAssembly at **[rustyac.com](https://rustyac.com)**.
+
+<!-- VIDEO: the uploaded video's address goes on the next line, alone -->
 
 <p align="center"><img src="docs/media/proof_spa.webp" alt="The Ferrari F2004 at Spa twice: on the left drawn by Assetto Corsa's own renderer (acs.exe), on the right by rustyAC. Under them: render proof case ry6_03, 0 of 2,764,800 pixels differ in 3 frames, 18,468 Direct3D 11 calls the same on both sides"></p>
 
-A proof runs the original game's own code next to rustyAC's and compares what both produce, bit for bit; above, one frame of one render case ([how the proofs work](tools/proofs/README.md)).
-The v1.1.8 release gate was the quick run (14 areas, 1 h 18 min): **297 cases, 297 identical, 0 different, 0 errors**. Five CSP cases are known gaps the gate expects and lists in [expected_skips.txt](tools/proofs/expected_skips.txt): a car's Lua script, CSP's extended tyre contact on two cars, `[EXPLICIT_INERTIA]` without CSP, and one CSP car that parts from the game at step 909.
-
-It runs on Windows with your own Assetto Corsa install, and in the browser through WebAssembly at **[rustyac.com](https://rustyac.com)**.
-
-> Not affiliated with or endorsed by Kunos Simulazioni or 505 Games. No game files are included: rustyAC loads the cars, tracks, sounds and shaders from **your own legal copy** of Assetto Corsa.
-
-<!-- VIDEO: replace the poster with the uploaded video's address -->
-<p align="center"><img src="docs/media/video_poster.webp" width="800" alt="A frame of rustyAC's video: an AI race drawn by rustyAC with Assetto Corsa's renderer and its sound"></p>
-
-| | |
-|---|---|
-| <img src="docs/media/shot_cockpit.webp" alt="The cockpit view with the dashboard working, drawn by rustyAC"> | <img src="docs/media/shot_race.webp" alt="A race with several AI cars close together, drawn by rustyAC"> |
-| <img src="docs/media/shot_launcher.webp" alt="Assetto Corsa's own launcher, its video settings page, running in rustyAC's launcher"> | <img src="docs/media/shot_hud.webp" alt="Driving with the in-game HUD and apps open in rustyAC"> |
-
-Every picture and the video here are rustyAC's own output, except the left half of the proof picture, which is the game's own frame; Kunos cars and tracks only ([how each was made](docs/media/README.md)).
+Left: the game's own frame. Right: rustyAC's. A proof runs the original game's code next to rustyAC's and compares what both produce, bit for bit ([how the proofs work](tools/proofs/README.md)). The v1.1.8 release gate: **297 cases, 297 identical, 0 different**; five known CSP gaps are listed in [expected_skips.txt](tools/proofs/expected_skips.txt).
 
 ---
 
@@ -67,12 +53,9 @@ Every picture and the video here are rustyAC's own output, except the left half 
 | **Browser** | Bit-exact physics in WebAssembly, AC's own launcher, AC's renderer on WebGPU with AC's graphics settings (and a light Debug view; post-processing (YEBIS) is not available in the browser), the HUD, menus and apps, AC's sound through FMOD, AI races and browser multiplayer. Your own cars and tracks (a folder or a zip) can be added over the preview pack or your folder. |
 | **CSP** | Switch and extended car data, v1.1.0. CSP's air density (altitude, near-ground temperature) for extended cars, bit-exact against CSP's own code. Online with `--csp`, CSP 4305's handshake and custom car updates (AssettoServer's traffic), v1.1.6. CSP's own physics core is an experimental switch (`--csp-core`), not CSP-exact yet. |
 
-**Post-processing (YEBIS, desktop):** exact for every filter AC ships, at every post-processing setting, proven by a sweep of all ten filters against the game. Not yet: the **airy disc** of the b&w and sepia filters, which the game draws only with depth of field on and a replay track camera zoomed in to about 1° or less (rustyAC writes a line to its log when that happens); and **custom filters** that use keys or values no shipped filter uses: rustyAC draws those without the key's effect and names the key once on AC's message banner and in its log (the [key table](docs/port/yebis.md) lists each key's status). Both come after v1.0.
+**Post-processing (YEBIS, desktop):** exact for every filter AC ships, at every setting, except the airy disc of the b&w and sepia filters at extreme replay zoom. Custom filters that use keys no shipped filter uses are drawn without that key's effect, and rustyAC names the key in its log ([key table](docs/port/yebis.md)).
 
-**Known gaps in v1.0** (rare; the full list with sizes and plans is in [docs/port/leftovers.md](docs/port/leftovers.md)):
-- Desktop: a custom filter's heat shimmer with chromatic aberration off draws the aberration; a few glare sizes and the heat shimmer in VR skip post-processing for that frame; the Friends Leaderboard; Start Benchmark; the photo window's FOV / roll before Start; the online mouse pit menu; `MOTION_TRACKER=RIGHT_HAND` without a right controller; AI line swaps with several cars; start lights timed by frame times; the AI app's 3D lines; the 4 s fade before an online race's end sends the car to its pits; the launcher's error text for a broken server list, HTTP redirects and server addresses that are not dotted IPv4.
-- Browser: post-processing and the saturation key; saving `acos.ini`, `gameplay.ini`, `exposure.ini`, `last.ini` on exit; F5's keys-and-orbit camera; AC's two sound plug-ins, track sound occluders and online / replay sound states; font hinting and CJK fonts; Full mode on slower machines; an opponent car that won't load ends the join; Special Events sorted by name.
-- Game faults (where the game crashes, loops or reads memory it never set): rustyAC does something sane instead; they are listed in [docs/port/differences.md](docs/port/differences.md#crashes-and-stops-the-game-has-that-rustyac-avoids). Every code shortcut and its verdict is in [docs/port/shortcuts.md](docs/port/shortcuts.md).
+**Known gaps** are rare and listed with sizes and plans in [docs/port/leftovers.md](docs/port/leftovers.md). Where the game itself crashes or loops, rustyAC does something sane instead ([docs/port/differences.md](docs/port/differences.md#crashes-and-stops-the-game-has-that-rustyac-avoids)); every code shortcut and its verdict is in [docs/port/shortcuts.md](docs/port/shortcuts.md).
 
 Not supported yet: most Custom Shaders Patch (CSP) features (its graphics, apps and Lua scripts). Without `--csp`, cars that need CSP won't load, and every car handles like **vanilla** Assetto Corsa (CSP changes the physics).
 

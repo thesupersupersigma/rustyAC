@@ -153,12 +153,12 @@ are read from Assetto Corsa's own settings (see "VR, screens and input").
 | `--boxes` | | Draws the car as boxes, not with its 3D model. |
 | `--language <code>` | the game's, else `en` | The language of the menus and apps: `en`, `it`, `de`, `fr`, `es`, `chs`, `cht`. |
 | `--dev-apps` | | Assetto Corsa's developer apps get their icons in the app bar. |
-| `--video <mp4>` | | **not AC.** Draws every frame of the window's loop off screen at `--width` x `--height` (no window is shown), on a clock of its own: each frame is 1/60 s of the game however long it takes to draw, and the physics waits for it. The frames go to ffmpeg (on the PATH) as H.264. With `--audio-wav` the same frames' sound is written; `tools/media/video.sh` joins the two. Ends at `--duration` (seconds of video) or at the end of a recorded drive. The physics is the same with and without it (`--state-hash`); the steps take no wall-clock time, so AC's "CPU OCCUPANCY > 99%" warning and Render Stats' occupancy stay at 0. Windows only for now. |
+| `--video <mp4>` | | **not AC.** Draws every frame of the window's loop off screen at `--width` x `--height` (no window is shown), on a clock of its own: each frame is 1/60 s of the game however long it takes to draw, and the physics waits for it. The frames go to ffmpeg (on the PATH) as H.264, converted and tagged as BT.709 (so that a browser shows the colours ffmpeg wrote). With `--audio-wav` the same frames' sound is written; `tools/media/video.sh` joins the two (with a CRF quality setting for x264 slow if asked; the file starts playing before it has loaded). Ends at `--duration` (seconds of video) or at the end of a recorded drive. The physics is the same with and without it (`--state-hash`); the steps take no wall-clock time, so AC's "CPU OCCUPANCY > 99%" warning and Render Stats' occupancy stay at 0. Windows only for now. |
 | `--debug-hud` | | rustyAC's own panels and numbers too (F10 switches them in the window). **not AC** |
 | `--no-gui` | | Without Assetto Corsa's apps, messages, flags and name tags. |
 | `--screenshot <png>` | | Draws one frame off screen into a PNG and stops. |
-| `--at <s>` | the end of the replay, or 3 | With `--screenshot`: how many seconds into the drive. |
-| `--no-hud` | | With `--screenshot`: the picture alone, without apps and panels. |
+| `--at <s>` | the end of the replay, or 3 | With `--screenshot`: how many seconds into the drive. With `--video`: the file starts this many seconds into the session; the frames before are drawn as usual (eye adaptation, apps) but not written, and `--duration` and `--focus-script` still count from the session's start. |
+| `--no-hud` | | With `--screenshot` or `--video`: the picture alone, without apps, panels and the virtual mirror. **not AC** |
 | `--supersample <n>` | 1 | With `--screenshot`: draws the picture 2, 3 or 4 times wider and higher and averages it down, for smoother edges. The drawn picture may be 7680 x 4320 at most. |
 | `--free-camera <r,u,a>[/<r,u,a>[/<fov>]]` | | With `--screenshot`: a camera beside the car. Its place in metres to the right of, above and ahead of the car, then the point it looks at (default `0,0.4,0`) and its field of view in degrees (default 60). Example: `--free-camera -4,0.6,-5/0,0.4,0/45` is low, behind and to the left. |
 | `--lead-in <s>` | | With `--screenshot`: draws the last seconds frame by frame first, so that smoke, skid marks and flames are in the picture. |
@@ -315,7 +315,8 @@ All **checks**: for the project's tests and for developers.
 
 ### Options that only work together
 
-- `--supersample`, `--free-camera`, `--no-hud`, `--at`, `--lead-in`, `--flat-out`, `--show-lights`,
+- `--no-hud` and `--at` need `--screenshot` or `--video`.
+- `--supersample`, `--free-camera`, `--lead-in`, `--flat-out`, `--show-lights`,
   `--show-damage` and `--pose-out` need `--screenshot`. `--flat-out-brake` needs `--flat-out`.
 - `--layout` and `--autodrive` need `--track <name>`.
 - `--state-hash`, `--dump-states`, `--physics-states` and `--realtime` need `--replay` and `--headless` (`--state-hash` also works with `--video`).

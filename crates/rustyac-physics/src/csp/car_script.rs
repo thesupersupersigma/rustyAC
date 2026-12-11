@@ -181,6 +181,8 @@ unsafe extern "C" fn cphys66(rpm: f32, b: bool) {
     if h.rpm_limit != cvtt(rpm) {
         h.rpm_limit = cvtt(rpm);
         h.limit_f = rpm;
+        // host+1468 is the view's own rpmLimit (view = host+1336): a script reads it back (Task C7, tc_all)
+        h.view[132..136].copy_from_slice(&rpm.to_le_bytes());
     }
     if b && rpm > 0.0 && h.limiter_hook {
         eprintln!("CSP Lua: setEngineRPMLimit's limiter hook (sub_18059CAE0) is not ported yet (docs/csp/lua_host.md)");
@@ -479,8 +481,6 @@ pub const PORTED: [(&str, &str, usize, usize); 5] =
 /// before each step (its sim and car states as rustyAC fills them, the ported fields checked against
 /// CSP's), every write and native call compared after it. The steps, or the first difference.
 pub fn replay(tape: &[u8], dwrite: &Path, data: &Path, car_index: i32) -> Result<usize, String> {
-    // shortcut: engine.ini's LIMITER, not the setup's ENGINE_LIMITER, upgrade when a script car sets one
-    let limiter = crate::data::ini::IniReader::load(&data.join("engine.ini"))?.get_int("ENGINE_DATA", "LIMITER")? as f32;
     let mut r = tape::Reader(tape);
     let mut script: Option<Script> = None;
     let mut host = Some(ScriptHost::new(car_index));
@@ -503,7 +503,8 @@ pub fn replay(tape: &[u8], dwrite: &Path, data: &Path, car_index: i32) -> Result
         };
         h.view.copy_from_slice(view);
         // the player's car, on an oracle drive: no menu, no session start (CSP's isSessionStarted stays 0)
-        h.fill(false, limiter, false, false);
+        // car.rpmLimiter is the engine's limit now (car+1292 as f32), which the script's cphys66 moves (Task C7)
+        h.fill(false, rpm as f32, false, false);
         for (state, name, o, n) in PORTED {
             let (ours, csp) = if state == "sim" { (&h.sim, sim) } else { (&h.car, car) };
             if ours[o..o + n] != csp[o..o + n] {

@@ -100,6 +100,7 @@ thing is in view: that is B3's other lesson, and this table cannot tell it from 
 | Headlights, brake lights, flash | `--set lights` (4), `--set flash` (1) | |
 | Tyre blur, tyre smoke | 9, 13 cases | |
 | Waving track flags (`ksFlags`) | Imola is a case track and has them; **not checked** that a case has them in view | an Imola pose facing the flags |
+| The camera's exposure and depth of field per view (car.ini `ONBOARD_EXPOSURE` / `OUTBOARD_EXPOSURE`, dash_cam.ini `EXP`, cameras.ini `EXPOSURE`, 30 for the track and start cameras; `dofFactor` 0 in the cockpit, drivable and car views) | **covered since D2 Resume 2** (2026-12-10), at the camera, not in a render case: the fresh area's camera tapes run the game's own `CameraOnBoard::update`, `CameraDrivableManager::update` and `CameraCarManager::update` on made-up cars whose three exposures and car cameras' exposures are random (10 to 40, never 40 by rule), with the scene camera's `dofFactor` at 10 before each frame, and compare the exposure and `dofFactor` each writes with the port's `DrivingCamera::exposure` / `dof_factor` (`cameras <seed> driving cameras`); `CameraTrack::update`'s 30 and depth of field are in `cameras <seed> track cameras`. Where the car's values come from (`CarAvatar::init3D` 0x1400d447f/0x1400d453e: 0 means 40; `CameraDrivableManager`'s ctor 0x1400c5aa0: dash_cam.ini EXP only when the key is there) is read from the code, not run. A render case would not add a proof: the render oracle's `CarAvatar::init3D` is done by hand (entry 8), so its exposure would be the harness's copy of the port's rule. The eye adaptation after a switch is checked at 40 (D2 Resume 1, 240 frames IDENTICAL, `--view-at`) | |
 
 ### Render: shaders installed Kunos content uses that no case's car or track has
 
@@ -121,6 +122,12 @@ Every app and form the port has (`crates/rustyac-gui/src`: the 40 `app_*` module
 leaderboards, the ESC and pause menus, the pit menu, the setup screen's tabs, the replay bar, the
 special events' HUDs) has at least one case in `gui_list.txt`. Branches inside them were not
 surveyed here.
+
+One branch known since D2 Resume 2: the driver banner's camera name (`DriverStatusSystemMessage::render`
+0x14008f800, label `CAMERA_DESCRIPTION`). The GUI oracle's game side has no `ACCameraManager`, so
+`loadDriversInfo` 0x14008f0b0 makes no camera names and both sides leave the label with its own name;
+rustyac.exe had the same empty list, so its banner showed the literal `CAMERA_DESCRIPTION`. Fixed in
+`render/gui.rs` (the six views and the track's camera sets); no case looks at the named label yet.
 
 ### Not surveyed
 

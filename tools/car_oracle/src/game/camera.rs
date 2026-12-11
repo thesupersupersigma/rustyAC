@@ -363,7 +363,9 @@ unsafe fn put(at: *mut u8, offset: usize, values: &[f32], cfg: &mut Vec<f32>) {
 /// Lines: `seg <mode 0 cockpit, 1 drivable, 2 car> <drivable view 0-4> <car camera> <features>
 /// <cfg ...>` (in the order `put` writes them), then per frame `f <switch 0|1> <actions hex>
 /// <body 16> <rear left hub 3> <rear right hub 3> <speed> <accG 3> <velocity 3> <dt> ->
-/// <matrix 16> <fov> <near> <far> <exposure>`. `rand()` runs from seed 1 at the tape's start.
+/// <matrix 16> <fov> <near> <far> <exposure> <dofFactor>`. `rand()` runs from seed 1 at the tape's
+/// start. Before each frame the scene camera's `dofFactor` is 10 (what a track camera leaves on
+/// it), so the tape shows each camera's own write.
 ///
 /// Task 47: in half the segments the cockpit has a head tracker (`TrackIR::isValid`, its
 /// `divisionValue`, a stand-in `NP_GetData`); before each cockpit frame of those a line `tir
@@ -590,6 +592,7 @@ pub unsafe fn driving_micro(acs: &Acs, seed: u32, steps: usize) -> Result<String
             bits(&mut tape, &[division, roll, pitch, yaw, x, y, z]);
             tape.push('\n');
         }
+        wr(camera, 0x1b0, 10.0f32);
         match mode {
             0 => onboard_update(onboard, dt),
             1 => drivable_update(drivable, dt),
@@ -605,7 +608,7 @@ pub unsafe fn driving_micro(acs: &Acs, seed: u32, steps: usize) -> Result<String
         tape.push_str(" ->");
         let matrix: Vec<f32> = (0..16).map(|i| rd(camera, 0x0c + 4 * i)).collect();
         bits(&mut tape, &matrix);
-        bits(&mut tape, &[rd(camera, 0x08), rd(camera, 0x70), rd(camera, 0x74), rd(camera, 0x19c)]);
+        bits(&mut tape, &[rd(camera, 0x08), rd(camera, 0x70), rd(camera, 0x74), rd(camera, 0x19c), rd(camera, 0x1b0)]);
         tape.push('\n');
     }
     Ok(tape)

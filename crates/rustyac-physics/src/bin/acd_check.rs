@@ -18,12 +18,14 @@
 //! dynamic pressure bits as the car is built (the csp proof area holds them against CSP's build).
 //!
 //! `--keys <list>`: for each `VERSION=extended-*` car, which keys of `<list>` (file, section, key per
-//! line; FRONT/REAR mean every tyres.ini compound) it sets, names only (Task C5l).
+//! line, any data file; FRONT/REAR mean every tyres.ini compound) it sets, names only (Tasks C5l, C7).
 //!
 //! `--strut`: only list the cars with a strut suspension (`STRUT <car> FRONT REAR`), which CSP mode
 //! cannot build yet (Task C5i-b).
 //!
-//!     acd_check [--cardata <folder>] [--steps N] [--only <car>] [--verbose] [--refused] [--csp] [--pressures] [--strut] [--keys <list>]
+//! `--data <folder>`: only that unpacked data folder (no archive), built and driven (Task C7: test cars).
+//!
+//!     acd_check [--cardata <folder>] [--steps N] [--only <car>] [--data <folder>] [--verbose] [--refused] [--csp] [--pressures] [--strut] [--keys <list>]
 
 use std::path::{Path, PathBuf};
 
@@ -72,6 +74,14 @@ fn main() {
     let verbose = args.iter().any(|a| a == "--verbose");
     rustyac_physics::csp::set_enabled(args.iter().any(|a| a == "--csp"));
     let steps: usize = value("--steps").and_then(|s| s.parse().ok()).unwrap_or(300);
+    // an unpacked data folder with no archive (a test car of tools/csp_oracle/testcars.py, Task C7): built and driven alone
+    if let Some(data) = value("--data") {
+        if let Err(e) = drive(Path::new(&data), steps) {
+            println!("REFUSED {data}: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let only = value("--only");
     let cardata = value("--cardata").map(PathBuf::from).unwrap_or_else(|| std::env::var_os("RUSTYAC_REPO").map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."), PathBuf::from).join("cardata"));
     let Some(root) = rustyac_content::install::ac_root() else {
@@ -116,7 +126,7 @@ fn main() {
             }
             let lua = Acd::open(&cars_folder.join(name).join("data.acd")).map(|a| a.names().filter(|n| n.ends_with(".lua")).count()).unwrap_or(0);
             let mut files = std::collections::HashMap::new();
-            for file in ["tyres.ini", "suspensions.ini", "car.ini"] {
+            for file in keys.iter().map(|k| k[0]) {
                 if let Ok(ini) = rustyac_physics::data::ini::IniReader::load(&data.join(file)) {
                     files.insert(file, ini);
                 }

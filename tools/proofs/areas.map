@@ -14,6 +14,8 @@ prompts/*                     none
 .github/*                     none
 packaging/*                   none
 things/*                      none
+# the media scripts (D2) only drive builds and record; no proof reads them
+tools/media/*                 none
 LICENSE*                      none
 THIRD_PARTY_NOTICES.txt       none
 .gitignore                    none

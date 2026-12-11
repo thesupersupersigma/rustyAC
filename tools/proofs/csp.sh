@@ -27,7 +27,7 @@
 #                  on tools/csp_oracle/lua_snippets.txt, each result's bits, at two MXCSR values (Task C6a)
 #   lua env        the same in CSP's car physics Lua state (its ac_common_base, ac_car_cphys) against
 #                  csp::lua_env's, tools/csp_oracle/lua_env_snippets.txt (Task C6b)
-#   script <car>   the car's Lua script (RSS 3, VRC lithium 2023) run by CSP for 4000 Spa steps against csp::car_script
+#   script <car>   the car's Lua script (RSS 3, VRC lithium 2023, the test car tc_all) run by CSP for 4000 Spa steps against csp::car_script
 #                  replaying the oracle's tape on CSP's state: every native call and written value (Task C6c)
 #   inipp          every .ini under extension/config and the installed cars' and tracks' extension folders,
 #                  flattened by CSP's INIpp with Lua on (csp_oracle --inipp) against rustyac-physics'
@@ -82,15 +82,25 @@ oracle() {
 # or updated): its cases say so instead of DIFFERENT
 stale() { target/release/acd_check.exe --steps 1 --only "$1" 2>&1 | grep -q "^FAILED $1: files differ"; }
 
-for car in $extended $plain; do
+# tc_all (Task C7): the test car with every ported CSP feature that fits in one car, on the test root
+for car in $extended $plain tc_all; do
     keep "words $car" || continue
-    [ -f "cardata/$car/car.ini" ] || { skip "words $car" "no cardata/$car (tools/acd_extract.py)"; continue; }
-    stale "$car" && { skip "words $car" "content changed: $car, refresh cardata/"; continue; }
+    tc=; data=cardata/$car
+    case $car in
+    tc_*) tc=$(cygpath -m "$PWD/ignored/testcars/root"); data=$tc/content/cars/$car/data
+        [ -d "$data" ] || { skip "words $car" "no test car (python tools/csp_oracle/testcars.py)"; continue; } ;;
+    *) [ -f "cardata/$car/car.ini" ] || { skip "words $car" "no cardata/$car (tools/acd_extract.py)"; continue; }
+        stale "$car" && { skip "words $car" "content changed: $car, refresh cardata/"; continue; } ;;
+    esac
     # the Vanilla build reads the same data with car.ini's VERSION=extended-N as plain N
-    mkdir -p "$out/plain"; rm -rf "$out/plain/$car"; cp -r "cardata/$car" "$out/plain/$car"
+    mkdir -p "$out/plain"; rm -rf "$out/plain/$car"; cp -r "$data" "$out/plain/$car"
     sed -i 's/^VERSION=extended\(V2\)\{0,1\}-/VERSION=/' "$out/plain/$car/car.ini"
-    if oracle "${car}_van" --car "$car" --car-data "$out/plain/$car" --vanilla && oracle "${car}_csp" --car "$car"; then
-        port=$(target/release/acd_check.exe --steps 1 --only "$car" --csp --pressures | tr -d '' | grep -m1 '^PRESSURES ')
+    if CSP_ROOT=$tc oracle "${car}_van" --car "$car" --car-data "$out/plain/$car" --vanilla && CSP_ROOT=$tc oracle "${car}_csp" --car "$car" ${tc:+--car-data "$data"}; then
+        if [ -n "$tc" ]; then
+            port=$(target/release/acd_check.exe --steps 1 --csp --pressures --data "$data" | tr -d '\r' | grep -m1 '^PRESSURES ')
+        else
+            port=$(target/release/acd_check.exe --steps 1 --only "$car" --csp --pressures | tr -d '\r' | grep -m1 '^PRESSURES ')
+        fi
         line=$(python tools/proofs/csp_words.py "$out/runs/${car}_van/car_root/car_words.txt" "$out/runs/${car}_csp/car_root/car_words.txt" "$port")
         verdict "words $car" "${line%% |*}" "${line#* | }"
     else
@@ -256,14 +266,17 @@ fi
 # csp::car_script::PORTED fills may show, so a script reading sim.frame (+152) or any other unported field fails.
 # Sim only: the car state is a heap block, and page guards on its pages (shared with other threads' heap
 # lists) make ntdll's SList pop fault (+ExpInterlockedPopEntrySListFault) reach the oracle as a crash
-for car in rss_formula_rss_3_v6_2026 vrc_formula_lithium_2023_csp; do
+for car in rss_formula_rss_3_v6_2026 vrc_formula_lithium_2023_csp tc_all; do
     keep "script $car" || continue
+    tc=; data=$ac/content/cars/$car/data
+    case $car in tc_*) tc=$(cygpath -m "$PWD/ignored/testcars/root"); data=$tc/content/cars/$car/data
+        [ -d "$data" ] || { skip "script $car" "no test car (python tools/csp_oracle/testcars.py)"; continue; } ;; esac
     brk=84c500I,84c505O,10aed20S,10ae6e0S,84f980S,489f40S,48a250S,857c00S,fee8b0S,feeb10S,859620S
     r=$out/runs/script_$car
-    if CSP_ORACLE_READS=sim CSP_ORACLE_RECORD=1 CSP_ORACLE_FRAMES=11 CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK_SETUP=1 CSP_ORACLE_PORT=1 CSP_ORACLE_BREAK=$brk \
-        oracle "script_$car" --car $car --track "$ac/content/tracks/spa" --drive "$(cygpath -w "$(drive oracle/game/track_spa_lap.ryin)")" --workers 0 --steps 4000 \
+    if CSP_ROOT=$tc CSP_ORACLE_READS=sim CSP_ORACLE_RECORD=1 CSP_ORACLE_FRAMES=11 CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK_SETUP=1 CSP_ORACLE_PORT=1 CSP_ORACLE_BREAK=$brk \
+        oracle "script_$car" --car $car ${tc:+--car-data "$data"} --track "${tc:-$ac}/content/tracks/spa" --drive "$(cygpath -w "$(drive oracle/game/track_spa_lap.ryin)")" --workers 0 --steps 4000 \
         && [ -s "$r/car_root/script_tape.bin" ]; then
-        "$CSP" --script-replay "$r/car_root/script_tape.bin" "$ac/content/cars/$car/data" re/csp/fakeac/dwrite.dll > "$r.replay.txt" 2>&1
+        "$CSP" --script-replay "$r/car_root/script_tape.bin" "$data" re/csp/fakeac/dwrite.dll > "$r.replay.txt" 2>&1
         line=$(tr -d '\r' < "$r.replay.txt" | grep -m1 '^script replay: ')
         # the sim bytes PORTED fills: 325, 436
         unported=$(tr -d '\r' < "$r/car_root/script_reads.txt" 2>/dev/null | awk '!($1=="sim"&&($2==325||$2==436)){printf "%s+%s ", $1, $2}')
@@ -472,7 +485,7 @@ done
 # ride height taken over its ground plane)
 view='actions_state'
 csp_view='ground_plane|normalized_spline_position|acc_g|wheel_angular_speed|ride_height'
-for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "tc_thermal lap 4000" "tc_inertia lap 4000" "tc_inertia vanilla 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
+for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "tc_thermal lap 4000" "tc_inertia lap 4000" "tc_inertia vanilla 4000" "tc_all lap 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
     set -- $row; car=$1; kind=$2; steps=$3
     keep "row $car $kind" || continue
     tape=$lap; [ $kind = wall ] && tape=oracle/game/collide_spa_wall_high.ryin

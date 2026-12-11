@@ -500,7 +500,7 @@ pub fn build(args: &Args) -> Result<Frame, String> {
         [-light[0], -light[1], -light[2]]
     };
     // the camera of a frame: it follows the car's state of that frame
-    let camera_of = |state: Option<&rustyac_render::car::CarPhysicsState>, seat: ([f32; 3], [f32; 3])| -> Result<CameraSpec, String> {
+    let camera_of = |state: Option<&rustyac_render::car::CarPhysicsState>, seat: ([f32; 3], [f32; 3]), view: &str| -> Result<CameraSpec, String> {
         let (eyes, graphics_offset) = seat;
         let (mut place, mut forward) = (place, forward);
         if let Some(s) = state {
@@ -523,12 +523,12 @@ pub fn build(args: &Args) -> Result<Frame, String> {
         // the eyes where the game has them: on the model, which sits GRAPHICS_OFFSET from the
         // physics body ("eyes" of Task 20 leaves the offset out and looks from above the roof)
         let seat = |up: f32, ahead: f32| eye_offset(up + graphics_offset[1], ahead + graphics_offset[2]);
-        match args.view.as_str() {
+        match view {
             // from the pit lane ahead of the first pit box, back at the box: the lollipop man,
             // the crew, the marker ("pit2": from the side)
             "pit" | "pit2" => {
                 let (p, f) = pit_box.ok_or("the view pit: the track has no AC_PIT_0")?;
-                let eye = if args.view == "pit" { [p[0] + f[0] * 13.0, p[1] + 2.2, p[2] + f[2] * 13.0] } else { [p[0] + f[0] * 4.0 - f[2] * 9.0, p[1] + 1.8, p[2] + f[2] * 4.0 + f[0] * 9.0] };
+                let eye = if view == "pit" { [p[0] + f[0] * 13.0, p[1] + 2.2, p[2] + f[2] * 13.0] } else { [p[0] + f[0] * 4.0 - f[2] * 9.0, p[1] + 1.8, p[2] + f[2] * 4.0 + f[0] * 9.0] };
                 let target = [p[0] + f[0] * 3.0, p[1] + 1.0, p[2] + f[2] * 3.0];
                 return Ok(CameraSpec { matrix: look_from(eye, target), fov: 60.0, near: 0.1, far: None, splits: [10.0, 50.0, 150.0, 500.0], mode: 2, drivable_mode: 0 });
             }
@@ -544,7 +544,7 @@ pub fn build(args: &Args) -> Result<Frame, String> {
             "dash" => return Ok(CameraSpec { matrix: look_from(seat(0.0, 0.0), seat(-0.42, 1.0)), fov: 56.0, near: 0.05, far: None, splits: [f32::from_bits(0x3fa6_6666), 80.0, 250.0, 500.0], mode: 0, drivable_mode: 0 }),
             _ => {}
         }
-        camera_for(&args.view, &at, &eye_point, sun_from, state)
+        camera_for(view, &at, &eye_point, sun_from, state)
     };
     let mut extras = vec![Extra::default(); states.len()];
     for (index, state) in states.iter_mut().enumerate() {
@@ -565,7 +565,7 @@ pub fn build(args: &Args) -> Result<Frame, String> {
         }
     }
     let mut steps: Vec<Step> = if states.is_empty() {
-        let camera = camera_of(None, seats[0])?;
+        let camera = camera_of(None, seats[0], &args.view)?;
         // without a car: `--frames` frames when asked for (things of the track that move)
         let count = if args.frames_given { args.frames.max(args.capture + 1) } else { args.capture + 1 };
         let mut steps = Vec::with_capacity(count);
@@ -588,13 +588,22 @@ pub fn build(args: &Args) -> Result<Frame, String> {
             // the camera follows the focused car
             let focus = extra.focus as usize;
             let followed = if focus == 0 { state } else { &step_others[focus - 1] };
-            steps.push(Step { state: *state, camera: camera_of(Some(followed), seats[focus])?, extra: *extra, others: step_others });
+            // --view-at: the camera switched from that frame on
+            let view = match &args.view_at {
+                Some((from, view)) if index >= *from => view.as_str(),
+                _ => args.view.as_str(),
+            };
+            steps.push(Step { state: *state, camera: camera_of(Some(followed), seats[focus], view)?, extra: *extra, others: step_others });
         }
         steps
     };
+    let view_name = match &args.view_at {
+        Some((from, view)) => format!("{}_{view}{from}", args.view),
+        None => args.view.clone(),
+    };
     let name = match &args.track {
-        Some(t) => format!("{t}_{}", args.view),
-        None => format!("empty_{}", args.view),
+        Some(t) => format!("{t}_{view_name}"),
+        None => format!("empty_{view_name}"),
     };
     let name = match (&car, &first_tape, &first_pose) {
         (Some(c), Some(tape), _) => format!("{name}_{}_{}_{}_{}", c.name, tape.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), args.tape_from, args.frames),
