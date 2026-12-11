@@ -2059,7 +2059,10 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
     let shown: Vec<String> = ranges.iter().map(|(a, b)| format!("{a:#x}..{b:#x}")).collect();
     println!("tyre_ext: {} of {} bytes equal, vector lengths {}, differ {}", masked.iter().filter(|m| !**m).count() - differ.len(), masked.iter().filter(|m| !**m).count(), if lengths { "equal" } else { "DIFFER" }, shown.join(" "));
     compound_compare(game, &compounds);
-    rate::set(extended, compounds);
+    // +0x7edca0's rain byte (+0xb6): assists.ini _EXT_RAIN_PHYSICS, on unless switched off; the
+    // oracle's Documents has no assists.ini
+    let record = rustyac_physics::csp::record::image(&tyres, &ini("suspensions.ini"), read::<u32>(ext + 0xb0), true);
+    rate::set(extended, compounds, record);
 }
 
 /// The compound entries (+0x8c0e40) against CSP's: per entry, the bytes outside its vectors (the

@@ -12,7 +12,7 @@
 //! CSP_ORACLE_GRID_M=<m>@<step>,... sets row 3's m.
 
 use crate::{read, Process};
-use rustyac_physics::csp::tyre_grid::{rays, read_in, read_table, Ray};
+use rustyac_physics::csp::tyre_grid::{rays, read_in, read_table, table, Ray};
 use std::sync::Mutex;
 
 struct Open {
@@ -43,12 +43,41 @@ struct Tally {
     lines: Vec<String>,
 }
 static TALLY: Mutex<Tally> = Mutex::new(Tally { checks: 0, wrong: 0, steps: 0, hits: [0; 8], lines: Vec::new() });
+/// the axle tables (+0x8cd060) compared: (object, axle, n) seen, rows compared, tables that differ, first difference
+type Tables = (Vec<(usize, usize, i32)>, usize, usize, Vec<String>);
+static TABLES: Mutex<Tables> = Mutex::new((Vec::new(), 0, 0, Vec::new()));
+
+/// The object's axle table against the port's `tyre_grid::table`, once per object, axle and n:
+/// the whole vector CSP built from the axle's first Tyre (car+0xb28 + 0x858 * 2 * axle).
+unsafe fn table_compare(tyre: usize, obj: usize, w: usize) {
+    let axle = w / 2;
+    let n = read::<i32>(obj + 0x74c);
+    let mut t = TABLES.lock().unwrap();
+    if t.0.contains(&(obj, axle, n)) {
+        return;
+    }
+    t.0.push((obj, axle, n));
+    let first = tyre - 0x858 * w + 0x858 * 2 * axle;
+    let rows = read::<usize>(obj + 0x760) + 24 * axle;
+    let (b, e) = (read::<usize>(rows), read::<usize>(rows + 8));
+    let game: Vec<[u64; 3]> = (0..(e - b) / 24).map(|k| [0, 8, 16].map(|o| read::<u64>(b + 24 * k + o))).collect();
+    let port: Vec<[u64; 3]> = table(n, read::<f32>(obj + 0x758), read::<f32>(first + 0xc), read::<f32>(first + 0x10)).iter().map(|r| r.map(f64::to_bits)).collect();
+    t.1 += game.len();
+    if game != port {
+        t.2 += 1;
+        if t.3.len() < 4 {
+            let k = game.iter().zip(&port).position(|(a, b)| a != b).unwrap_or(game.len().min(port.len()));
+            t.3.push(format!("  axle {axle} n {n}: {} rows / port {}, first difference row {k}: {:x?} / {:x?}", game.len(), port.len(), game.get(k), port.get(k)));
+        }
+    }
+}
 
 pub unsafe fn start(context: usize, dll: usize, step: usize) {
     let (tyre, rbp) = (read::<usize>(context + 0xf0), read::<usize>(context + 0xa0));
     let e = read::<usize>(rbp - 0x60);
     let obj = read::<usize>(e + 0x210);
     let w = read::<i32>(tyre + 0x628) as usize;
+    table_compare(tyre, obj, w);
     if forced(step) {
         let at = dll + 0x280_31fc;
         SAVED.lock().unwrap().get_or_insert((at, read::<u32>(at)));
@@ -152,6 +181,9 @@ pub fn finish() -> String {
         };
     }
     let mut s = format!("tyre_grid (+0x6a1495..+0x6a27f2): {} wheel steps over {} steps, {} differ from the port's tyre_grid\n", t.checks, t.steps, t.wrong);
+    let tables = TABLES.lock().unwrap();
+    s.push_str(&format!("  axle tables (+0x8cd060): {} tables, {} rows, {} differ from the port's tyre_grid::table\n", tables.0.len(), tables.1, tables.2));
+    tables.3.iter().for_each(|l| s.push_str(&format!("{l}\n")));
     let ran: Vec<String> = BRANCHES.iter().zip(t.hits).map(|(n, h)| format!("{n} {h}")).collect();
     s.push_str(&format!("  branches: {}\n", ran.join(", ")));
     t.lines.iter().for_each(|l| s.push_str(&format!("{l}\n")));

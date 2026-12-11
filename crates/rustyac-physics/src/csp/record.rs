@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Task C5l Resume 33: CSP's per-car record `e` (0x6f0 bytes, +0xf2f660 by the car's index; the
+//! tyre step's r12) as its constructor +0x7eb2a0 and loader +0x7edca0 leave it, and the driver's
+//! [`Images`]: the record, the extension object (e+0x210) and its compound entries on a
+//! [`Heap`], the pointers between them stored in the images as CSP stores them.
+//!
+//! The record's fields the port fills: the constructor's constants, +0xb0 (its third argument,
+//! the extension's no-CP-flex switch) and the tyre keys of tyres.ini [_EXTENSION] (+0xbc..+0xe4).
+//! Left zero: the car-file cache (+0x28..+0xb0, strings and maps), the drivetrain / engine keys
+//! (+0xb5 CLUTCH_LUT, +0xb7 FIX_STRUT_FFB, +0xb8 FIX_PROGRESSIVE_RATE, +0xb9 DEBUG_MODE, +0xbb
+//! AWD2_INVERTED, +0xf0.., +0x108..+0x130, +0x154..+0x174), the pointers +0x178.. and the state
+//! the step writes (+0xc4, +0x338..+0x514, +0x6d0 / +0x6d8) and +0x6cf (+0x7ef3a0: the car's
+//! +0x548 vector not empty): no piece of the tyre step reads them
+//! ([`SET`] lists what is filled).
+
+use super::heap::Heap;
+use super::inipp::Sections;
+use super::tyre_compound::Compound;
+use super::tyre_ext::{float, text, values, Extended};
+
+pub const SIZE: usize = 0x6f0;
+
+/// The byte ranges [`image`] fills, as (start, length).
+pub const SET: [(usize, usize); 8] = [(0xb0, 4), (0xb6, 1), (0xbc, 8), (0xc8, 0x20), (0x134, 0x20), (0x674, 4), (0x6c4, 8), (0x6dc, 0x14)];
+
+/// Record e as +0x7eb2a0 makes it: `flag` its third argument (+0xb0), `rain` +0x7edca0's +0xb6
+/// (false only offline with assists.ini [?] _EXT_RAIN_PHYSICS off), `susp` for [FRONT] / [REAR]
+/// EXT_DAMAGE_THRESHOLD / EXT_DAMAGE_GAIN (+0x134..+0x140).
+pub fn image(tyres: &Sections, susp: &Sections, flag: u32, rain: bool) -> Vec<u8> {
+    let mut b = vec![0u8; SIZE];
+    let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    let max = f32::MAX.to_bits();
+    put(0xb0, flag);
+    put(0xb4, 0xff00_0000 | u32::from(rain) << 16);
+    // the BLOW_* keys: a value 0 or below (or none) is FLT_MAX
+    let blow = |key: &str| Some(float(tyres, "_EXTENSION", key, 0.0)).filter(|v| *v > 0.0).map_or(max, f32::to_bits);
+    put(0xbc, blow("BLOW_WORN_TYRES"));
+    put(0xc0, blow("BLOW_DRIVEN_TYRES"));
+    put(0xc8, blow("BLOW_TYRES_WITH_SUSPENSION_DAMAGE"));
+    put(0xd0, max);
+    put(0xd4, max);
+    for (at, key, default) in [(0xd8, "RIM_FRICTION_X", 200.0), (0xdc, "RIM_FRICTION_Z", 100.0), (0xe0, "RIM_SPRING_RATE", 8e6), (0xe4, "RIM_DAMPING_RATE", 80000.0)] {
+        put(at, float(tyres, "_EXTENSION", key, default).to_bits());
+    }
+    for (at, section) in [(0x134, "FRONT"), (0x13c, "REAR")] {
+        // no key: FLT_MAX; a key without a value: 0
+        put(at, values(susp, section, "EXT_DAMAGE_THRESHOLD").map_or(max, |v| (super::parse_float(text(v), 0.0) as f32).to_bits()));
+        put(at + 4, float(susp, section, "EXT_DAMAGE_GAIN", 0.0).to_bits());
+    }
+    for at in (0x144..=0x150).step_by(4) {
+        put(at, max);
+    }
+    put(0x674, u32::MAX);
+    put(0x6c4, 0.1f32.to_bits());
+    put(0x6c8, max);
+    for at in (0x6dc..=0x6e8).step_by(4) {
+        put(at, 1f32.to_bits());
+    }
+    put(0x6ec, 0.003f32.to_bits());
+    b
+}
+
+/// One car's images on the driver's heap.
+#[derive(Debug, Clone, Copy)]
+pub struct Images {
+    /// record e
+    pub e: usize,
+    /// the extension object (e+0x210)
+    pub obj: usize,
+    /// the compound entries (o+8 .. o+0x10), 0x5f8 bytes each
+    pub entries: usize,
+}
+
+/// Puts a car's images on `heap`: the record, the extension object (`Extended::csp_bytes`, the
+/// compound count at +0x240) and the entries (`Compound::bytes`, vectors and their elements, each
+/// wheel's THERMAL_MODEL object at +0xe8), the object's +0x20 at the first entry. The axle tables
+/// (o+0x760) are the driver's: CSP builds them on the car's first step (`tyre_grid::table`).
+pub fn build(heap: &mut Heap, record: &[u8], extended: &Extended, compounds: &[Compound]) -> Images {
+    let e = heap.alloc(SIZE);
+    heap.write(e, record);
+    let mut obj_bytes = extended.csp_bytes();
+    obj_bytes[0x240..0x244].copy_from_slice(&(compounds.len() as u32).to_le_bytes());
+    let obj = heap.alloc(obj_bytes.len());
+    heap.write(obj, &obj_bytes);
+    heap.set_ptr(e + 0x210, obj);
+    let entries = heap.alloc((0x5f8 * compounds.len()).max(1));
+    for (k, c) in compounds.iter().enumerate() {
+        let at = entries + 0x5f8 * k;
+        heap.write(at, &c.bytes);
+        for (slot, data) in &c.vectors {
+            vector(heap, at + slot, data);
+        }
+        for (w, t) in c.thermal.iter().enumerate() {
+            let th = heap.alloc(t.bytes.len());
+            heap.write(th, &t.bytes);
+            for (slot, data) in &t.vectors {
+                vector(heap, th + slot, data);
+            }
+            heap.set_ptr(at + 0xe8 + 8 * w, th);
+        }
+    }
+    let end = entries + 0x5f8 * compounds.len();
+    heap.set_ptr(obj + 8, entries);
+    heap.set_ptr(obj + 0x10, end);
+    heap.set_ptr(obj + 0x18, end);
+    heap.set_ptr(obj + 0x20, entries);
+    Images { e, obj, entries }
+}
+
+/// A `std::vector`'s three pointers at `slot` over a new block holding `data`.
+fn vector(heap: &mut Heap, slot: usize, data: &[u8]) {
+    let b = heap.alloc(data.len().max(1));
+    heap.write(b, data);
+    for (k, p) in [b, b + data.len(), b + data.len()].into_iter().enumerate() {
+        heap.set_ptr(slot + 8 * k, p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::csp::heap::Mem;
+
+    #[test]
+    fn record_defaults_and_links() {
+        let none = Sections::default();
+        let r = image(&none, &none, 1, true);
+        let u = |at: usize| u32::from_le_bytes(r[at..at + 4].try_into().unwrap());
+        assert_eq!((u(0xb0), u(0xb4), u(0xbc), u(0xd8), u(0xe4), u(0x6ec)), (1, 0xff01_0000, 0x7f7f_ffff, 200f32.to_bits(), 80000f32.to_bits(), 0x3b44_9ba6));
+        let mut heap = Heap::default();
+        let ext = Extended::load(&none, &none, false, false);
+        let i = build(&mut heap, &r, &ext, &[]);
+        assert_eq!(heap.ptr(i.e + 0x210), i.obj);
+        assert_eq!((heap.ptr(i.obj + 8), heap.ptr(i.obj + 0x10), heap.u32(i.obj + 0x240)), (i.entries, i.entries, 0));
+    }
+}

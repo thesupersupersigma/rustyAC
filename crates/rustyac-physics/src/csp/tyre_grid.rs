@@ -160,22 +160,55 @@ pub fn rays(i: &GridIn) -> Vec<Ray> {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn grid_counts_and_centre_ray() {
-        let mut hub = [0.0f32; 16];
-        (hub[0], hub[5], hub[10], hub[13]) = (1.0, 1.0, 1.0, 0.3);
-        let table = [[0.0, 0.0, 0.0], [0.05, 0.01, 0.0], [0.1, 0.02, 0.2]];
-        let i = GridIn { hub, origin: [0.0; 3], global: 0, n: 2, m: 1, offset: [0.0; 2], t2fc: 0.0, t50: 0.0, t10: 0.4, step: 10.0, table: &table };
-        let r = rays(&i);
-        assert_eq!(r.len(), 15);
-        assert_eq!(r[0], [0.0, 0.3, 0.0, 0.0, -1.0, 0.0, 0.4]);
-        assert_eq!(rays(&GridIn { n: 0, m: 0, ..i }).len(), 1);
-        assert_eq!(sincosf(0.0), (0.0, 1.0));
+/// +0x8cd060: one axle's rows (the offset across the tread, then two profile curves), built by the
+/// car's step (+0x58bace) from Tyre 0's (front) or Tyre 2's (rear) width and radius (t+0xc, t+0x10)
+/// while o+0x760 holds fewer than two axles, with o+0x74c (`n`) and o+0x758 (`ratio`) as they are
+/// then. x walks from 0 in 1e-6 steps; a row is kept each time the first curve's arc length since
+/// the last one reaches width / 2n * ratio, until there are n + 1. The two tables it also fills
+/// (o+0x778, o+0x790: x against each curve, as f32) are left out: no piece of the step reads them.
+pub fn table(n: i32, ratio: f32, width: f32, radius: f32) -> Vec<[f64; 3]> {
+    use rustyac_math::csp::pow;
+    // CSP would loop forever on these (every curve value NaN, no row ever kept)
+    assert!(width > 0.0 && radius.is_finite() && ratio > 0.0, "csp::tyre_grid::table: width {width}, radius {radius}, ratio {ratio}");
+    let f = f64::from_bits;
+    let spacing = f64::from(width / (2 * n.max(1)) as f32 * ratio);
+    let (step, w, r) = (f(0x3eb0_c6f7_a0b5_ed8d), f64::from(width), f64::from(radius));
+    let mut rows = Vec::new();
+    let (mut x, mut arc, mut last) = (0.0f64, 0.0f64, 0.0f64);
+    while rows.len() < (n + 1).max(0) as usize {
+        if x < step {
+            rows.push([0.0; 3]);
+        } else if n > 0 {
+            let xs = x as f32;
+            let a = f64::from(xs.abs());
+            let inv = 1.0 / w;
+            let p = pow(a * f(0x3fee_b851_e000_0000) * inv, f(0x4016_cccc_c000_0000)) * r * (w * f(0x402c_cccc_c000_0000));
+            let u = a * f(0x3ff7_5c29_0000_0000) * inv;
+            let mut u12 = u * u * u;
+            u12 *= u12;
+            u12 *= u12;
+            let y = u12 * u * u12 * (w * -127.0 * r) - p;
+            let ws = if xs < 0.0 { -w } else { w };
+            let q = inv * inv;
+            let mut c = q * f(0x4012_2cc4_aec3_fdb0) * f(0x4001_0d84_5bf4_8800) * (q * q);
+            c *= c;
+            c *= c;
+            let mut a24 = a * a * a;
+            a24 *= a24;
+            a24 *= a24;
+            a24 *= a24;
+            let z = a24 * (ws * r) * (c * (inv * f(0xc0b2_1b80_07f0_0000)))
+                - pow(inv * f(0x3fee_b851_e000_0000), f(0x4016_cccc_c000_0000)) * f(0x4054_851e_a3ae_1480) * (pow(a, f(0x4012_cccc_c000_0000)) * ws * r);
+            if arc >= spacing {
+                rows.push([x, y, z]);
+                arc = 0.0;
+            }
+            arc += ((y - last) * (y - last) + f(0x3d71_9799_812d_ea11)).sqrt();
+            last = y;
+        }
+        x += step;
     }
+    rows
 }
 
 /// The axle's rows ([o+0x760][wheel / 2], n + 1 of them) the grid reads.
@@ -201,5 +234,32 @@ pub fn read_in<'a>(m: &impl Mem, tyre: usize, obj: usize, hub: [f32; 16], origin
         t10: m.f32(tyre + 0x10),
         step: m.f32(obj + 0x754),
         table,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grid_counts_and_centre_ray() {
+        let mut hub = [0.0f32; 16];
+        (hub[0], hub[5], hub[10], hub[13]) = (1.0, 1.0, 1.0, 0.3);
+        let table = [[0.0, 0.0, 0.0], [0.05, 0.01, 0.0], [0.1, 0.02, 0.2]];
+        let i = GridIn { hub, origin: [0.0; 3], global: 0, n: 2, m: 1, offset: [0.0; 2], t2fc: 0.0, t50: 0.0, t10: 0.4, step: 10.0, table: &table };
+        let r = rays(&i);
+        assert_eq!(r.len(), 15);
+        assert_eq!(r[0], [0.0, 0.3, 0.0, 0.0, -1.0, 0.0, 0.4]);
+        assert_eq!(rays(&GridIn { n: 0, m: 0, ..i }).len(), 1);
+        assert_eq!(sincosf(0.0), (0.0, 1.0));
+    }
+
+    #[test]
+    fn table_rows() {
+        let t = table(3, 1.3, 0.2, 0.3);
+        assert_eq!(t.len(), 4);
+        assert_eq!(t[0], [0.0; 3]);
+        assert!(t.windows(2).all(|p| p[1][0] > p[0][0]) && t[3][1] < 0.0);
+        assert_eq!(table(0, 1.3, 0.2, 0.3), vec![[0.0; 3]]);
     }
 }

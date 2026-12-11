@@ -181,24 +181,6 @@ pub fn frame(i: &FrameIn) -> FrameOut {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn turn_keeps_up_and_normalize_scales() {
-        assert_eq!(turn([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]);
-        assert_eq!(turn([0.0, -1.0, 0.0], [0.0, 1.0, 0.0]), [0.0, -1.0, 0.0]);
-        assert_eq!(normalize([0.0, 2.0, 0.0]), [0.0, 1.0, 0.0]);
-        // the grid doubles below 10 m/s when the angle per ray is over 2, unless the wheel is off
-        let mut i = FrameIn { wheel: 1, dt: 0.003, timer: 0.0, ebc: 1.0, ec0: 1.0, ec8: 1.0, limit: 0.0, level: 0.0, t350: 0.0, t678: 7, t54: 0.0, t67c: 1.0, t680: 1.0, t20: 1.0, t448: 1.0, t2fc: f32::INFINITY, t0: [0.0; 3], hub: [0.0; 16], t30c: 0, swapped: false, car3d10: None, scale_on: false, o238: 0, eb0: 0, global: false, n: 2, m: 3, angle: 9.0, o7a8: 0, speed: 1.0, wheel_off: false, load: 1.0, held: 2.0, extra: None, shift: false };
-        let o = frame(&i);
-        assert_eq!((o.n, o.m, o.guard, o.t2fc, o.reset, o.sum), (2, 6, true, 0.0, false, 3.0));
-        i.wheel_off = true;
-        assert_eq!((frame(&i).n, frame(&i).m), (0, 0));
-    }
-}
-
 /// The block's inputs read at the Tyre `tyre` and the record `e` (its object at e+0x210); `swapped`
 /// (a hub swapped by the prologue), CSP's globals +0x2746f90 and TYRE_SHIFT_SURFACE_PROPERLY come
 /// from the caller, the hub's matrix (`hub`) is left zero: acs writes it later in the block.
@@ -275,4 +257,22 @@ pub fn writes(tyre: usize, e: usize, obj: usize, w: usize, out: &FrameOut, t378:
         v.push((format!("t+{:#x}", 0x5f8 + 4 * k), tyre + 0x5f8 + 4 * k, out.t5f8[k].to_bits()));
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_keeps_up_and_normalize_scales() {
+        assert_eq!(turn([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]), [0.0, 1.0, 0.0]);
+        assert_eq!(turn([0.0, -1.0, 0.0], [0.0, 1.0, 0.0]), [0.0, -1.0, 0.0]);
+        assert_eq!(normalize([0.0, 2.0, 0.0]), [0.0, 1.0, 0.0]);
+        // the grid doubles below 10 m/s when the angle per ray is over 2, unless the wheel is off
+        let mut i = FrameIn { wheel: 1, dt: 0.003, timer: 0.0, ebc: 1.0, ec0: 1.0, ec8: 1.0, limit: 0.0, level: 0.0, t350: 0.0, t678: 7, t54: 0.0, t67c: 1.0, t680: 1.0, t20: 1.0, t448: 1.0, t2fc: f32::INFINITY, t0: [0.0; 3], hub: [0.0; 16], t30c: 0, swapped: false, car3d10: None, scale_on: false, o238: 0, eb0: 0, global: false, n: 2, m: 3, angle: 9.0, o7a8: 0, speed: 1.0, wheel_off: false, load: 1.0, held: 2.0, extra: None, shift: false };
+        let o = frame(&i);
+        assert_eq!((o.n, o.m, o.guard, o.t2fc, o.reset, o.sum), (2, 6, true, 0.0, false, 3.0));
+        i.wheel_off = true;
+        assert_eq!((frame(&i).n, frame(&i).m), (0, 0));
+    }
 }

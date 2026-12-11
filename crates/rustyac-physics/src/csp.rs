@@ -21,6 +21,7 @@ pub mod heap;
 pub mod inipp;
 pub mod lut;
 pub mod lut2d;
+pub mod record;
 pub mod sctm;
 pub mod std_regex;
 pub mod tyre_compound;

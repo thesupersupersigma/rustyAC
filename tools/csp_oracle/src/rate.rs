@@ -7,12 +7,15 @@
 //! object's outputs are compared bit for bit.
 
 use crate::{read, Process};
+use rustyac_physics::csp::record;
 use rustyac_physics::csp::tyre_compound::Compound;
 use rustyac_physics::csp::tyre_ext::Extended;
 use rustyac_physics::csp::tyre_rate::{rate, read_in, writes, RateIn};
 use std::sync::Mutex;
 
 pub(crate) static PORT: Mutex<Option<(Extended, Vec<Compound>)>> = Mutex::new(None);
+/// the port's record e (csp::record::image) and the line its comparison gave, once
+static RECORD: Mutex<(Option<Vec<u8>>, Option<String>)> = Mutex::new((None, None));
 static OPEN: Mutex<Vec<(usize, RateIn, usize)>> = Mutex::new(Vec::new());
 struct Tally {
     checks: usize,
@@ -22,12 +25,29 @@ struct Tally {
 }
 static TALLY: Mutex<Tally> = Mutex::new(Tally { checks: 0, wrong: 0, steps: 0, lines: Vec::new() });
 
-pub fn set(extended: Extended, compounds: Vec<Compound>) {
+pub fn set(extended: Extended, compounds: Vec<Compound>, record: Vec<u8>) {
     *PORT.lock().unwrap() = Some((extended, compounds));
+    RECORD.lock().unwrap().0 = Some(record);
+}
+
+/// Record e at the first block against `csp::record::image` over the bytes it fills.
+unsafe fn record_compare(e: usize) {
+    let mut r = RECORD.lock().unwrap();
+    let Some(port) = r.0.take() else { return };
+    let game = std::slice::from_raw_parts(e as *const u8, record::SIZE);
+    let (mut n, mut bad) = (0, Vec::new());
+    for (at, len) in record::SET {
+        n += len;
+        if let Some(i) = (at..at + len).find(|&i| game[i] != port[i]) {
+            bad.push(format!("{i:#x}"));
+        }
+    }
+    r.1 = Some(format!("record e (+0x7eb2a0 / +0x7edca0): {n} bytes in {} ranges, differ {}\n", record::SET.len(), if bad.is_empty() { "none".into() } else { bad.join(" ") }));
 }
 
 pub unsafe fn start(context: usize) {
     let (tyre, car, rsp) = (read::<usize>(context + 0xf0), read::<usize>(context + 0xd8), read::<usize>(context + 0x98));
+    record_compare(car);
     let (input, index) = read_in(&Process, tyre, car, read::<f32>(rsp + 0x60));
     let mut open = OPEN.lock().unwrap();
     open.retain(|(t, ..)| *t != tyre);
@@ -56,6 +76,7 @@ pub unsafe fn end(context: usize, step: usize) {
 
 pub fn finish() -> String {
     let t = TALLY.lock().unwrap();
+    let record = RECORD.lock().unwrap().1.clone().unwrap_or_default();
     if t.checks == 0 {
         return if crate::never_ran('T') {
             "tyre_rate (+0x6a0893..+0x6a0cd7): FAILED, armed and never ran (CSP_ORACLE_RECORD=0, a car without a record, or no CSP_ORACLE_LOADER=use)
@@ -64,7 +85,7 @@ pub fn finish() -> String {
             String::new()
         };
     }
-    let mut s = format!("tyre_rate (+0x6a0893..+0x6a0cd7): {} wheel steps over {} steps, {} differ from the port's tyre_rate\n", t.checks, t.steps, t.wrong);
+    let mut s = format!("{record}tyre_rate (+0x6a0893..+0x6a0cd7): {} wheel steps over {} steps, {} differ from the port's tyre_rate\n", t.checks, t.steps, t.wrong);
     t.lines.iter().for_each(|l| s.push_str(&format!("{l}\n")));
     s
 }
