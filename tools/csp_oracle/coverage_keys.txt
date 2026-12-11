@@ -1,0 +1,205 @@
+# Task C7: the CSP keys docs/csp/coverage.md counts, for `acd_check --keys` (file, section, key; FRONT = every
+# tyres.ini compound). A `# ` line names the feature of the keys after it.
+# tyre extension [_EXTENSION]
+tyres.ini	_EXTENSION	USE_NEW_ROLL_RADIUS
+tyres.ini	_EXTENSION	USE_NEW_RR_SLIP
+tyres.ini	_EXTENSION	SLIP_VERSION
+tyres.ini	_EXTENSION	USE_NEW_RELAX_LENGTH
+tyres.ini	_EXTENSION	USE_RELAX_LENGTH_ON_FORCE
+tyres.ini	_EXTENSION	USE_NEW_VKM
+tyres.ini	_EXTENSION	ENABLE_COMPONENT_SLIP_VEL
+tyres.ini	_EXTENSION	USE_CP_FLEX
+tyres.ini	_EXTENSION	SIDEWALL_STRETCH_SCALE
+tyres.ini	_EXTENSION	LATERAL_RAYS
+tyres.ini	_EXTENSION	LONGITUDINAL_RAYS
+tyres.ini	_EXTENSION	MAX_RAY_ANGLE
+tyres.ini	_EXTENSION	MAX_RAY_WIDTH_RATIO
+tyres.ini	_EXTENSION	DISABLE_RAY_DOUBLING
+tyres.ini	_EXTENSION	ENABLE_RAY_FORCE_WEIGHTING
+tyres.ini	_EXTENSION	FREQUENCY_SENSITIVITY
+tyres.ini	_EXTENSION	FREQUENCY_REF
+tyres.ini	_EXTENSION	PRACTICAL_TEMP_RATIO
+tyres.ini	_EXTENSION	CS_WEAR_MULT
+tyres.ini	_EXTENSION	CS_TEMP_MULT
+tyres.ini	_EXTENSION	CS_GRIP_MULT
+# generated tyres
+tyres.ini	_EXTENSION	GENERATE_EXTRA_TYRES
+# tyre [_EXTENSION] keys not read by the port
+tyres.ini	_EXTENSION	EXTENDED_RAYTRACING
+tyres.ini	_EXTENSION	RIM_SPRING_RATE
+tyres.ini	_EXTENSION	RIM_DAMPING_RATE
+tyres.ini	_EXTENSION	USE_TREAD_COVER
+# thermal model
+tyres.ini	THERMAL_MODEL	VERSION
+tyres.ini	THERMAL_MODEL	EXTRA_LAYERS
+tyres.ini	THERMAL_MODEL	DEBUG
+# thermal PERFORMANCE_MAP
+tyres.ini	THERMAL_FRONT	PERFORMANCE_MAP
+tyres.ini	THERMAL_FRONT	OPTIMAL_TEMP_OFFSET
+# thermal master curve
+tyres.ini	THERMAL_FRONT	USE_MASTER_CURVE
+tyres.ini	THERMAL_FRONT	MASTER_CURVE_GAIN
+tyres.ini	THERMAL_FRONT	USE_PRACTICAL_TEMP
+tyres.ini	THERMAL_FRONT	GLASS_TRANSITION
+# thermal v3 sections
+tyres.ini	THERMAL2_FRONT	SURFACE_TO_AMBIENT
+tyres.ini	THERMAL2_FRONT	FRICTION_K
+# compound: self-aligning torque
+tyres.ini	FRONT	SAT_PEAK_K
+tyres.ini	FRONT	SAT_MULT
+tyres.ini	FRONT	SAT_MIN_REF
+tyres.ini	FRONT	SAT_LOAD_K
+tyres.ini	FRONT	SAT_MULT_K
+tyres.ini	FRONT	SAT_SPEED
+tyres.ini	FRONT	SAT_CAMBER_GAIN
+# compound: combined slip
+tyres.ini	FRONT	COMBINED_FACTOR_1
+tyres.ini	FRONT	COMBINED_FACTOR_BRAKE_MULT
+tyres.ini	FRONT	COMBINED_FACTOR_LOAD_K
+# compound: dropoff / falloff
+tyres.ini	FRONT	DROPOFF_FACTOR_0
+tyres.ini	FRONT	DROPOFF_FACTOR_0_Y
+tyres.ini	FRONT	DROPOFF_FACTOR_1
+tyres.ini	FRONT	FALLOFF_LOAD_K1
+tyres.ini	FRONT	FALLOFF_LOAD_K2
+tyres.ini	FRONT	FALLOFF_YSPEED_MULT
+tyres.ini	FRONT	FALLOFF_LEVEL_CURVE
+tyres.ini	FRONT	FALLOFF_SPEED_CURVE
+# compound: hysteresis
+tyres.ini	FRONT	HYST_ALPHA
+tyres.ini	FRONT	HYST_BETA
+tyres.ini	FRONT	HYST_GAMMA
+tyres.ini	FRONT	HYST_MAX_VEL
+tyres.ini	FRONT	HYST_RATIO
+tyres.ini	FRONT	HYST_SHAPE
+tyres.ini	FRONT	HYST_TIME_CONST
+# compound: sidewall
+tyres.ini	FRONT	SIDEWALL_DAMP_X
+tyres.ini	FRONT	SIDEWALL_DAMP_Y
+tyres.ini	FRONT	SIDEWALL_K_EXP
+tyres.ini	FRONT	SIDEWALL_K_MULT
+tyres.ini	FRONT	SIDEWALL_K_MULT_X
+tyres.ini	FRONT	SIDEWALL_LOSS_FACTOR_X
+tyres.ini	FRONT	SIDEWALL_LOSS_FACTOR_Y
+tyres.ini	FRONT	SIDEWALL_LOSS_FACTOR_Z
+tyres.ini	FRONT	SIDEWALL_MAX_DEFLECTION
+tyres.ini	FRONT	SIDEWALL_TREAD_MASS
+# compound: relaxation
+tyres.ini	FRONT	RELAXATION_LENGTH_MIN
+tyres.ini	FRONT	RELAXATION_LENGTH_MULT_X
+tyres.ini	FRONT	RELAXATION_LENGTH_SLIP_EXP
+tyres.ini	FRONT	RELAXATION_LENGTH_SLIP_PEAK
+tyres.ini	FRONT	RELAXATION_LENGTH_VERT
+# compound: slip velocity and curves
+tyres.ini	FRONT	SLIP_CS_FACTOR_0
+tyres.ini	FRONT	SLIP_CS_FACTOR_1
+tyres.ini	FRONT	SLIP_CS_FACTOR_2
+tyres.ini	FRONT	SLIP_CS_FACTOR_3
+tyres.ini	FRONT	SLIP_CURVE_X
+tyres.ini	FRONT	SLIP_CURVE_Y
+tyres.ini	FRONT	SLIP_FREQUENCY_SCALE
+tyres.ini	FRONT	SLIP_FREQUENCY_SCALE_ACCEL_MULT
+tyres.ini	FRONT	SLIP_VEL_MULT
+tyres.ini	FRONT	SLIP_VEL_MULT_SCALE
+tyres.ini	FRONT	SLIP_VEL_OFFSET
+tyres.ini	FRONT	SLIP_VEL_SENS_ACCEL_MULT
+tyres.ini	FRONT	SLIP_VEL_SURFACE_CORR
+# compound: camber and load
+tyres.ini	FRONT	CAMBER_LOAD_GAIN
+tyres.ini	FRONT	CAMBER_LOAD_SHIFT
+tyres.ini	FRONT	CAMBER_LOAD_STRETCH
+tyres.ini	FRONT	CAMBER_PRESSURE_LOAD_GAIN_LAT
+tyres.ini	FRONT	CAMBER_PRESSURE_LOAD_STRETCH_LAT
+tyres.ini	FRONT	CAMBER_SPRING_MULT
+tyres.ini	FRONT	DX_CAMBER_REF
+tyres.ini	FRONT	DX_CAMBER_MULT
+# compound: pressure
+tyres.ini	FRONT	PRESSURE_GROWTH_GAIN
+tyres.ini	FRONT	PRESSURE_D_GAIN_X
+tyres.ini	FRONT	PRESSURE_IDEAL_X_MULT
+tyres.ini	FRONT	PRESSURE_GAIN
+# compound: grip and load sensitivity
+tyres.ini	FRONT	GRIP_MULT
+tyres.ini	FRONT	GRIP_MULT_X
+tyres.ini	FRONT	GRIP_MULT_Y
+tyres.ini	FRONT	LOAD_SENS_MULT_X
+tyres.ini	FRONT	LOAD_SENS_MULT_Y
+tyres.ini	FRONT	FRICTION_LIMIT_LOAD
+tyres.ini	FRONT	TEMPERATURE_SLIP_MULT
+# compound: radius, spring, damping
+tyres.ini	FRONT	RADIUS_ANGULAR_K_2
+tyres.ini	FRONT	ROLLING_RADIUS_MULT
+tyres.ini	FRONT	SPRING_ANGULAR_K
+tyres.ini	FRONT	SPRING_ANGULAR_K_2
+tyres.ini	FRONT	ECU_CIRCUMFERENCE
+tyres.ini	FRONT	STRETCH
+tyres.ini	FRONT	FLEX_GAIN
+tyres.ini	FRONT	DAMP_BELL_M
+tyres.ini	FRONT	DAMP_MAX_VEL
+tyres.ini	FRONT	DAMP_MIN
+# compound: wear and blankets
+tyres.ini	FRONT	WEAR_RATE
+tyres.ini	FRONT	WEAR_MU_K
+tyres.ini	FRONT	OVERRIDE_BLANKETS_TEMP
+tyres.ini	FRONT	RATE_TEMP
+# compound: _MAP holders
+tyres.ini	FRONT	PRESSURE_GAIN_MAP
+tyres.ini	FRONT	SLIP_CURVE_X_MAP
+tyres.ini	FRONT	SLIP_CURVE_Y_MAP
+tyres.ini	FRONT	CAMBER_SPRING_MULT_MAP
+tyres.ini	FRONT	CAMBER_PRESSURE_LOAD_GAIN_LAT_MAP
+tyres.ini	FRONT	CAMBER_PRESSURE_LOAD_STRETCH_LAT_MAP
+# compound: type hint and tread
+tyres.ini	FRONT	TYPE_HINT
+tyres.ini	FRONT	TYPE_HINT_MODIFIER
+tyres.ini	FRONT	TREAD_COVER
+tyres.ini	FRONT	TREAD_DEPTH
+tyres.ini	FRONT	TREAD_CLEAR_K
+# rim rate
+suspensions.ini	FRONT	RIM_RATE
+# suspension [_EXTENSION] (DWB2, damper luts, torque mode)
+suspensions.ini	_EXTENSION	USE_DWB2
+suspensions.ini	_EXTENSION	DAMPER_LUTS
+suspensions.ini	_EXTENSION	TORQUE_MODE_EX
+suspensions.ini	_EXTENSION	FIX_PROGRESSIVE_RATE
+suspensions.ini	_EXTENSION	SEPARATE_BSH_GAPS
+# cosmic wheel bodies
+suspensions.ini	COSMIC	ENABLE_WHEEL_BODIES
+# chassis flex
+suspensions.ini	_EXTENSION_FLEX	TORSIONAL_STIFFNESS
+# chassis flex (car.ini)
+car.ini	_EXTENSION_FLEX	TORSIONAL_STIFFNESS
+# extra links
+suspensions.ini	_EXTRA_LINK_0	FROM_POS
+# ARB extension
+suspensions.ini	ARB	EXTEND
+# explicit inertia
+car.ini	EXPLICIT_INERTIA	INERTIA
+# car [_EXTENSION]
+car.ini	_EXTENSION	REQUIRED_VERSION
+car.ini	_EXTENSION	RAIN_DEV
+car.ini	_EXTENSION	SCRIPT_INPUTS_REPLAY
+# steering rack / power steering
+car.ini	CONTROLS	RACK_TRAVEL_LUT
+car.ini	CONTROLS	POWER_STEERING_SETTING
+car.ini	CONTROLS	FFB_LOW_PASS_HZ
+# damper hysteresis
+dampers.ini	HEADER	ENABLE
+# bump-stop stacks
+bumpstops.ini	HEADER	ENABLE
+# brakes extension
+brakes.ini	_EXTENSION	ENABLE
+brakes.ini	_EXTENSION	USE_ADVANCED_SYSTEM
+# drivetrain damage
+drivetrain.ini	DAMAGE	TORQUE_THRESHOLD
+drivetrain.ini	DAMAGE	ENGINE_TORQUE_THRESHOLD
+drivetrain.ini	DAMAGE	CLUTCH_TORQUE_THRESHOLD
+# autoclutch extension
+drivetrain.ini	_EXTENSION_AUTOCLUTCH	ENGAGING_RPM_THRESHOLD
+# aero maps
+aero.ini	MAP_0	NAME
+# colliders extension
+colliders.ini	_EXTENSION	VERSION
+colliders.ini	_EXTENSION	EXTEND
+# traction control 2
+electronics.ini	TRACTION_CONTROL_2	SETTING_1
