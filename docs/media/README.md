@@ -2,12 +2,43 @@
 
 ## Resume here
 
-- Parts 1 to 4 are done. Resume 2 (2026-12-10/11): the camera fix proven on the game's own camera code
-  (fresh area camera tapes), the driver banner's camera name fixed, the Spa videos made again, 32 raw
-  clips in `ignored/video/raw/` with `clips.md` (Kunos only; made by `re/scratch/taskD2/clips.sh`,
-  `debug_vs_ac.sh`, `proof_moving.sh` with `video.sh --crf 16` and `--no-hud`). Left for later: mod cars
-  and tracks (every installed mod car is a packed data.acd: which are plain was not checked), a crash with
-  sparks, a pit stop, the setup screen, the launcher in use, the browser build (no cheap headless capture).
+- D2 Resume 3 (2026-12-11) done: the Spa videos again as `*_v2` (frame 0 already on the TV camera at Eau
+  Rouge, apps filled, the first 120 frames within 10 % of the brightness at 2 s), the README's media list
+  brought in line with the README of fa47bbd5, the six `renderer_core_*` site pictures again. Left for later
+  as in Resume 2: mod content in the clips, a crash with sparks, a pit stop, the setup screen, the launcher
+  in use, the browser build.
+
+## Resume 3: what the game does in its first second
+
+Checked against the game's code; nothing in the port differed, so nothing in it was changed:
+
+- **Exposure.** YEBIS's auto exposure starts every session at 1.0 and moves at most 8 stops a second
+  (`AutoExposure`, the game's `CTextureLuminanceManage::UpdateFrame` 0x140433230 and `UpdateAutoExposure`).
+  It moves by the frame time the game hands it: `YebisPP::updatePPCameraValues` 0x14002bcc0 stores its `dt`
+  as `pp.dt`, and `updatePP` 0x14002c270 passes that to `SetRenderSceneParameters`. So the game's own first
+  frames are bright too, until the eye has adapted: about 2 s at 1/60 s a frame. The render oracle's eye case
+  (Resume 1) is IDENTICAL on both sides from frame 1 on with that clock. Not traced: the frame time the game's
+  main loop gives the very first frame after loading.
+- **`LAB_TEXT`** (Performance Delta): `PerformanceMeterApp::render` 0x140303090 draws the form
+  (`CarLabel::render`) before it sets the label's text, so in the game too the first frame an app is drawn
+  shows the label's name. The port does the same (GUI oracle sequence `app_delta`).
+- **The Realtime app's gaps** (-78.4, -159.3, -238.1 on the grid): `getTimeDifferenceOnSpline` 0x1400d3860
+  divides the distance by the car's speed, floored at 0.1 m/s. Standing on the grid, 7.84 m reads 78.4 s.
+  **Its empty black rows**: `FormRealTimeTiming::render` 0x14032cda0 always draws the dark background of
+  seven rows and three last laps, filled or not. Both as the game (GUI oracle sequence `app_realtime`
+  plays the grid and the start).
+- **The chase camera before the TV camera**: the old command's `--focus-script track@0`. The camera changed
+  at the first frame, and the eye adapted from the chase view's exposure to the TV camera's 30.
+
+So the videos now start after the picture has settled: `--video --at <s>` (new in D2 Resume 3) draws the
+race from its start but writes frames from `<s>` on. `--duration` and `--focus-script` still count from the
+session's start, and the sound starts at the first written frame. The state hash is the same with and
+without `--at` (`3670c30f512eb9b0`, 2132 steps: the 488 GT3 at Laguna Seca, `--autodrive --duration 5`).
+
+The same holds for `--screenshot`: with no `--lead-in` it draws one frame, so the eye never adapts.
+`--lead-in 1` is still a quarter too bright (Spa, the F2004 at 12 s: mean brightness 122 against about 96
+with 2 to 8 s). The README stills and Part 3's ten site pictures used `--lead-in 1`; the `renderer_core_*`
+pictures below use `--lead-in 4`.
 
 ## Resume 1: why the first video looked bright and blurred
 
@@ -58,6 +89,10 @@ with `cargo build --release -p rustyac-game --bin rustyac`; ffmpeg on the PATH):
 | `video_poster.webp` | 180 KB | a frame (10 s) of the Spa README video (until the video's own address replaces it) |
 | all seven | 958 KB | (under the task's 3 MB) |
 
+Since fa47bbd5 the README shows only `logo.webp` and `proof_spa.webp` (and the video, by its upload address).
+**Not used by anything any more** (Super removes them): `shot_cockpit.webp`, `shot_race.webp`,
+`shot_launcher.webp`, `shot_hud.webp`, `video_poster.webp`. Their commands stay below until then.
+
 ## How each was made
 
 **logo.webp** (the site's `src/assets/logo.png`, read only):
@@ -104,18 +139,21 @@ The four PNGs to WebP:
 
     ffmpeg -i <shot>.png -vf scale=1920:-2 -c:v libwebp -q:v 80 -compression_level 6 docs/media/shot_<name>.webp
 
-**video_poster.webp** and the videos. None is committed: GitHub plays a README video only from its own
-upload address, so Super uploads one and its address replaces the poster. All are H.264 (x264 slow) with
+**video_poster.webp** (not used any more) and the videos. None is committed: GitHub plays a README video
+only from its own upload address, so Super uploads one and its address goes on the line under the README's
+`<!-- VIDEO -->` comment. All are H.264 (x264 slow) with
 AAC sound, BT.709, `+faststart` (they start playing before they have loaded), in `ignored/video/readme/`:
 
 | File | What | Length | Size, bitrate |
 |---|---|---|---|
+| `rustyac_readme_spa_v2.mp4` | **for the README** (D2 Resume 3): the same Spa race on lap 1, from 25 s on: a TV camera at Eau Rouge as the pack comes down from La Source, the chase view of the Z4 GT3 through Eau Rouge, the cockpit up Raidillon and the Kemmel straight | 20 s | 36.9 MB, 15.3 Mbit/s (two-pass) |
+| `rustyac_site_spa_v2.mp4` | **for rustyac.com** (D2 Resume 3): the same, and from 45 s a TV camera at Les Combes, where the cars are side by side | 35 s | 33.3 MB, 7.8 Mbit/s (two-pass) |
 | `rustyac_readme_spa.mp4` | for the README: the BMW Z4 GT3 at Spa in a field of Kunos GT3 cars (track camera at the start, chase from 7 s, cockpit from 14 s) | 20 s | 36.9 MB, 15.5 Mbit/s (CRF 21) |
 | `rustyac_site_spa.mp4` | for rustyac.com: the same race, track, chase, cockpit, track | 35 s | 125.3 MB, 30.0 Mbit/s (CRF 14) |
 | `rustyac_readme.mp4`, `rustyac_site.mp4` | the same at Laguna Seca with nine 488 GT3s (`--sun -40`) | 20 s, 35 s | 31.4 MB at 13.2 Mbit/s; 125.8 MB at 30.2 Mbit/s |
 
 The Spa grid is every Kunos GT3 car of this install and the 458 GT2: car 0, on pole, the 911 GT3 R 2016
-(AI), then the 488 GT3, Hurac·n GT3, 650S GT3, Mercedes-AMG GT3, **the Z4 GT3 (slot 5, `--focus 5`: every
+(AI), then the 488 GT3, Hurac√°n GT3, 650S GT3, Mercedes-AMG GT3, **the Z4 GT3 (slot 5, `--focus 5`: every
 camera follows it)**, GT-R GT3, SLS GT3, MP4-12C GT3 and 458 GT2. rustyAC has no option for the player's
 grid slot, so the Z4 is a focused AI car rather than car 0. Spa's `skins/default` replaces one flag texture.
 At the start AC shows its focus banner ("Driver 5, BMW Z4 GT3, TV 1, Position : 6"): default names only. The Spa pair
@@ -130,6 +168,18 @@ Seca pair has no banner (no focus change), so it stayed.
 
 The Laguna Seca pair: `--car ks_ferrari_488_gt3 --track ks_laguna_seca --ai-cars 9 --ai-drive --sun -40` in
 place of `$GRID`, the same shots and CRFs.
+
+The `_v2` pair (D2 Resume 3): the race runs from its start, the file from 25 s (the exit of La Source on lap 1).
+The TV camera is on from 20 s, so the eye has adapted to it before the first written frame. The frame-0
+check (`re/scratch/taskD2/r3/frame0.sh`: the mean brightness of frames 0 to 119 against frame 120) gave
+-2.4 % to +2.5 % (README copy) and -4.2 % to +2.5 % (site copy); frame 0 is saved beside each file as
+`<name>_frame0.png`.
+
+    bash tools/media/video.sh ignored/video/readme/rustyac_readme_spa_v2.mp4 --max-mb 37.5 -- $GRID --race-start-in 2 --at 25 --duration 45 --focus-script "track@20,chase@29.5,cockpit@33" $QUALITY
+    bash tools/media/video.sh ignored/video/readme/rustyac_site_spa_v2.mp4 --max-mb 35 -- $GRID --race-start-in 2 --at 25 --duration 60 --focus-script "track@20,chase@29.5,cockpit@33,track@45" $QUALITY
+
+Two runs of the same race are not the same race: at 25 s the Z4 is fifth in one and sixth in the other,
+although only `--duration` and `--focus-script` differ. Not looked into here.
 
 ## The site's new pictures (Part 3, not committed here)
 
@@ -157,3 +207,28 @@ flag texture (`flag_8.dds`), Monza's two (`Flag_3.dds`, `flag_8.dds`); Laguna Se
 | `gallery_crash_damage_v2.webp` (1.6 MB) | `gallery_crash_damage` | `--car bmw_1m --track spa --no-race-ini --show-damage 70,65,80,75,80 --at 2 $K --no-hud --motion-blur 0 --free-camera -3,1.0,5/0,0.6,0.5/40` |
 | `gallery_f40_monza_v2.webp` (1.3 MB) | `gallery_f40_monza` | `--car ferrari_f40 --track monza --no-race-ini --autodrive --at 12 --lead-in 1 $K --no-hud --motion-blur 0 --free-camera -4,0.7,7/0,0.6,0/38` |
 | `gallery_488_gt3_laguna_seca_v2.webp` (1.3 MB) | `gallery_488_gt3_laguna_seca` | stronger: in a pack of AI cars, `--car ks_ferrari_488_gt3 --track ks_laguna_seca --ai-cars 9 --ai-drive --race-start-in 4 --at 14 --lead-in 1 --focus 3 $K --no-hud --motion-blur 0 --free-camera -4.5,0.9,8/0,0.6,0/35` |
+
+### The renderer_core pictures (D2 Resume 3)
+
+The six slider pictures of the site's renderer page (the real renderer and the debug view, the same pose),
+made again after the camera exposure fix as `renderer_core_<track>[_debug]_v2.png` in
+`..\rustyACSite\assets-src\media\screenshots\`, 2560 x 1440 PNG like the old ones. The site's commands
+(its `assets-src/media/README.md`) plus `--lead-in 4` (one drawn frame has no eye adaptation) and the
+scratch folders:
+
+    S="--no-race-ini --autodrive --at 12 --lead-in 4 --width 2560 --height 1440 --graphics max --cube-size 2048 --aa 8 --motion-blur 0 --supersample 2 --no-hud --no-steam --cfg-dir $D/cfg --documents $D/docs"
+    target/release/rustyac.exe --car ks_ferrari_f2004 --track spa $S [--debug-view] --screenshot renderer_core_spa[_debug]_v2.png
+    target/release/rustyac.exe --car bmw_1m --track monza $S [--debug-view] --screenshot renderer_core_monza[_debug]_v2.png
+    target/release/rustyac.exe --car bmw_m3_e30 --track ks_laguna_seca $S [--debug-view] --screenshot renderer_core_laguna_seca[_debug]_v2.png
+
+| New file | Replaces | Mean brightness, old to new |
+|---|---|---|
+| `renderer_core_spa_v2.png` (6.1 MB) | `renderer_core_spa.png` | 124.6 to 97.8 |
+| `renderer_core_spa_debug_v2.png` (4.7 MB) | `renderer_core_spa_debug.png` | 87.9 to 88.4 |
+| `renderer_core_monza_v2.png` (7.3 MB) | `renderer_core_monza.png` | 90.0 to 117.7 (the October one had no YEBIS: darker tarmac) |
+| `renderer_core_monza_debug_v2.png` (5.4 MB) | `renderer_core_monza_debug.png` | 73.9 to 73.9 |
+| `renderer_core_laguna_seca_v2.png` (5.7 MB) | `renderer_core_laguna_seca.png` | 143.7 to 118.0 |
+| `renderer_core_laguna_seca_debug_v2.png` (4.2 MB) | `renderer_core_laguna_seca_debug.png` | 106.3 to 106.4 |
+
+`web_laguna_full` (/play) can be made again from the browser build: `web/check.mjs --screenshot` takes a
+Full-mode picture in headless Chrome, as the browser area's render-scale cases do. Not made here.
