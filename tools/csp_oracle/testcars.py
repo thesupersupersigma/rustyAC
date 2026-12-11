@@ -149,13 +149,13 @@ def own_rain(t, c):
         t.copy(f"THERMAL_{s}_1", f"THERMAL_{s}_2")
 
 
-def inertia(t, c):
+def inertia(t, c, value="1900,2150,470"):
     """car.ini (Task K2): no [BASIC] INERTIA, an [EXPLICIT_INERTIA] section instead; VERSION stays 1
     (a plain car, so a Vanilla run can drive it too)."""
     f = c / "data/car.ini"
     i = Ini(f.read_text(encoding="latin-1"))
     i.drop("BASIC", "INERTIA")
-    i.set("EXPLICIT_INERTIA", "INERTIA", "1900,2150,470")
+    i.set("EXPLICIT_INERTIA", "INERTIA", value)
     f.write_text(i.text(), encoding="latin-1", newline="")
 
 
@@ -177,10 +177,97 @@ def cosmic(t, c):
     f.write_text(i.text(), encoding="latin-1", newline="")
 
 
-CARS = {"tc_thermal": thermal, "tc_master": master, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain, "tc_inertia": inertia, "tc_tester": tester, "tc_cosmic": cosmic}
+# tc_all's tyre extension keys, every one off its default (csp::tyre_ext)
+EXTENSION = {"USE_NEW_ROLL_RADIUS": 1, "USE_NEW_RR_SLIP": 1, "SLIP_VERSION": 1, "USE_NEW_RELAX_LENGTH": 1, "USE_RELAX_LENGTH_ON_FORCE": 1,
+             "USE_NEW_VKM": 1, "ENABLE_COMPONENT_SLIP_VEL": 1, "USE_CP_FLEX": 1, "SIDEWALL_STRETCH_SCALE": 0.5, "LATERAL_RAYS": 5,
+             "LONGITUDINAL_RAYS": 8, "MAX_RAY_ANGLE": 45, "MAX_RAY_WIDTH_RATIO": 1.1, "DISABLE_RAY_DOUBLING": 1, "ENABLE_RAY_FORCE_WEIGHTING": 1,
+             "FREQUENCY_SENSITIVITY": 0.1, "FREQUENCY_REF": 20, "PRACTICAL_TEMP_RATIO": 0.4, "CS_WEAR_MULT": 1.2, "CS_TEMP_MULT": 1.1,
+             "CS_GRIP_MULT": 0.8, "GENERATE_EXTRA_TYRES": 1}
+# tc_all's compound keys (csp::tyre_compound), near their defaults but not on them, in every compound
+COMPOUND = {"SAT_PEAK_K": 0.75, "SAT_MULT": 0.25, "SAT_MIN_REF": -0.02, "SAT_LOAD_K": -0.00001, "SAT_MULT_K": 0.85, "SAT_SPEED": 2.5,
+            "SAT_CAMBER_GAIN": 0.05, "COMBINED_FACTOR_1": 0.1, "COMBINED_FACTOR_LOAD_K": 0.00001, "COMBINED_FACTOR_BRAKE_MULT": 1.1,
+            "DROPOFF_FACTOR_0": 50, "DROPOFF_FACTOR_1": 1.1, "FALLOFF_YSPEED_MULT": 0.9, "FALLOFF_LOAD_K1": 0.00001, "FALLOFF_LOAD_K2": 0.00001,
+            "HYST_ALPHA": 0.9, "HYST_BETA": 1500, "HYST_SHAPE": 1.1, "HYST_TIME_CONST": 2.5, "HYST_RATIO": 0.1, "HYST_MAX_VEL": 8,
+            "SIDEWALL_K_MULT": 1.2, "SIDEWALL_K_MULT_X": 1.2, "SIDEWALL_K_EXP": 2.2, "SIDEWALL_MAX_DEFLECTION": 0.12, "SIDEWALL_TREAD_MASS": 4.5,
+            "RELAXATION_LENGTH_SLIP_EXP": 1.8, "RELAXATION_LENGTH_MULT_X": 1.1, "RELAXATION_LENGTH_VERT": 0.02, "SLIP_VEL_MULT": 1.05,
+            "SLIP_VEL_MULT_SCALE": 1.1, "SLIP_VEL_OFFSET": 0.1, "SLIP_FREQUENCY_SCALE": 1.1, "SLIP_CS_FACTOR_0": 0.05, "DX_CAMBER_REF": 2.5,
+            "DX_CAMBER_MULT": 1.05, "PRESSURE_GROWTH_GAIN": 0.01, "PRESSURE_IDEAL_X_MULT": 1.02, "GRIP_MULT_X": 1.02, "GRIP_MULT_Y": 0.98,
+            "LOAD_SENS_MULT_X": 1.05, "LOAD_SENS_MULT_Y": 0.95, "ROLLING_RADIUS_MULT": 0.01, "RADIUS_ANGULAR_K_2": 0.01, "SPRING_ANGULAR_K": 0.01,
+            "WEAR_RATE": 1.1, "WEAR_MU_K": 0.01, "OVERRIDE_BLANKETS_TEMP": 70, "DAMP_MIN": 100, "DAMP_MAX_VEL": 5000, "TYPE_HINT": "SLICK"}
+# tc_all's car script: one call of each ported native a step (docs/csp/coverage.md), the rpm limit made of all their results
+SCRIPT = """-- Task C7: tc_all's car script, written for the test car (never a mod's)
+local data = ac.accessCarPhysics()
+local item = ac.getScriptSetupValue('tc_all_limit')
+local lut = ac.DataLUT11.parse('|0=0.98|10000=1|20000=1.02|')
+local grip = ac.DataLUT21.carData(0, 'tc_grip.2Dlut')
+local button = ac.ControlButton('__EXT_CAR_TC_ALL')
+-- car.ini: INIConfig.carData of tyres.ini (CSP's generated tyres) is not ported
+local radius = ac.INIConfig.carData(0, 'car.ini'):get('BASIC', 'TOTALMASS', 600) / 1000
+local packed = ac.StructItem.combine({ x = ac.StructItem.float() })
+function script.update(dt)
+  local sim, car = ac.getSim(), ac.getCar(0)
+  if sim.isInMainMenu or car.isAIControlled then return end
+  packed.x = data.rpm
+  local k = lut:get(data.rpm) * grip:get(vec2(data.wheels[0].load / 1000, 0.5)) * (button:down() and 0.5 or 1)
+  k = k * (#ac.structBytes(packed) + #ac.encodeBase64('tc_all') + ac.getPatchVersionCode() % 7) / 16
+  ac.setEngineRPMLimit(item.value * k + radius, false)
+  ac.overrideCarState('fuel', car.rpmLimiter / 1000)
+end
+"""
+
+
+def everything(t, c):
+    """Task C7: every ported feature that can live in one car (docs/csp/coverage.md), on ks_ferrari_f2004
+    (compounds 0 soft, 1 medium = [COMPOUND_DEFAULT] the drive's, 2 hard): the tyre extension keys, thermal
+    VERSION 5 with its layers and DEBUG, a PERFORMANCE_MAP file and master curves on the drive's compound,
+    every _MAP holder there (PRESSURE_GAIN_MAP = the volume curve), empty and missing holders on the hard
+    one, CSP's compound keys, tyre_tester.ini, RIM_RATE, [EXPLICIT_INERTIA] and a car script."""
+    for k, v in EXTENSION.items():
+        t.set("_EXTENSION", k, v)
+    t.set("THERMAL_MODEL", "VERSION", "5")
+    t.set("THERMAL_MODEL", "EXTRA_LAYERS", "10")
+    t.set("THERMAL_MODEL", "DEBUG", "1")
+    t.set("THERMAL_FRONT", "PERFORMANCE_MAP", INLINE)
+    t.set("THERMAL_REAR", "USE_MASTER_CURVE", "1")
+    t.set("THERMAL_FRONT_1", "PERFORMANCE_MAP", "tc_grip.2Dlut")
+    t.set("THERMAL_FRONT_1", "OPTIMAL_TEMP_OFFSET", "4")
+    for k, v in [("USE_MASTER_CURVE", "1"), ("USE_PRACTICAL_TEMP", "0"), ("MASTER_CURVE_GAIN", "1.2"), ("MASTER_CURVE_K_A", "3.5, 1.2"), ("GLASS_TRANSITION", "-20")]:
+        t.set("THERMAL_REAR_1", k, v)
+    (c / "data/tc_empty.2Dlut").write_text("")
+    t.set("THERMAL_FRONT_2", "PERFORMANCE_MAP", "tc_empty.2Dlut")
+    t.set("THERMAL_REAR_2", "PERFORMANCE_MAP", "tc_missing.2Dlut")
+    for s in ["FRONT", "REAR", "FRONT_1", "REAR_1", "FRONT_2", "REAR_2"]:
+        for k, v in COMPOUND.items():
+            t.set(s, k, v)
+    t.set("FRONT_1", "PRESSURE_GAIN_MAP", INLINE)
+    t.set("REAR_1", "PRESSURE_GAIN_MAP", "tc_grip.2Dlut")
+    t.set("FRONT_1", "SLIP_CURVE_X_MAP", "tc_grip.2Dlut")
+    t.set("FRONT_1", "SLIP_CURVE_Y_MAP", INLINE)
+    t.set("FRONT_1", "CAMBER_SPRING_MULT_MAP", INLINE)
+    t.set("FRONT_1", "CAMBER_SPRING_MULT", "(0=1|5=1.05|10=1.1)")
+    t.set("REAR_1", "CAMBER_PRESSURE_LOAD_GAIN_LAT_MAP", "tc_grip.2Dlut")
+    t.set("REAR_1", "CAMBER_PRESSURE_LOAD_STRETCH_LAT_MAP", INLINE)
+    t.set("FRONT_2", "CAMBER_SPRING_MULT_MAP", "()")
+    t.set("REAR_2", "SLIP_CURVE_Y_MAP", "tc_missing.2Dlut")
+    (c / "data/tyre_tester.ini").write_text("")
+    f = c / "data/suspensions.ini"
+    s = Ini(f.read_text(encoding="latin-1"))
+    s.set("FRONT", "RIM_RATE", "450000")
+    s.set("REAR", "RIM_RATE", "500000")
+    f.write_text(s.text(), encoding="latin-1", newline="")
+    inertia(t, c, "750,800,120")  # an F1 car of ~600 kg
+    (c / "data/script.lua").write_text(SCRIPT)
+    f = c / "data/setup.ini"
+    s = Ini(f.read_text(encoding="latin-1"))
+    for k, v in [("ID", "tc_all_limit"), ("DEFAULT", "18000"), ("MIN", "15000"), ("MAX", "20000"), ("STEP", "100"), ("NAME", "tc_all limit")]:
+        s.set("CUSTOM_SCRIPT_ITEM_0", k, v)
+    f.write_text(s.text(), encoding="latin-1", newline="")
+
+
+CARS = {"tc_thermal": thermal, "tc_master": master, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain, "tc_inertia": inertia, "tc_tester": tester, "tc_cosmic": cosmic, "tc_all": everything}
 PLAIN = {"tc_inertia"}
 # cars not made from BASE
-BASES = {"tc_cosmic": "vrc_formula_alpha_2026_csp"}
+BASES = {"tc_cosmic": "vrc_formula_alpha_2026_csp", "tc_all": "ks_ferrari_f2004"}
 
 
 def main():
