@@ -49,6 +49,7 @@ mod row8;
 mod sctm;
 mod sectors;
 mod heat;
+mod hub;
 mod inipp;
 use self::inipp as inipp_csp;
 mod lua;
@@ -1039,6 +1040,14 @@ fn never_ran(kind: char) -> bool {
     NEVER_RAN.fetch_or(armed, Ordering::Relaxed);
     armed
 }
+/// Task C5l Resume 30: `never_ran` for kinds shared by several functions: whether a break at one of
+/// `rvas` is armed (and the run then fails)
+fn never_ran_at(rvas: &[usize]) -> bool {
+    let dll = DLL_BASE.load(Ordering::Relaxed);
+    let armed = BREAKS.lock().unwrap().iter().any(|&(a, ..)| rvas.contains(&a.wrapping_sub(dll)));
+    NEVER_RAN.fetch_or(armed, Ordering::Relaxed);
+    armed
+}
 static WATCHED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
 unsafe fn arm_breaks(dll: usize) {
@@ -1325,6 +1334,8 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x6a_dcc0 => heat::enter_set(context),
             0x6a_d790 => heat::enter_prac(context),
             0x6a_db60 => heat::enter_step(context),
+            0x118_a080 => hub::enter(context),
+            0x118_a13d => hub::at_call(context, step),
             _ => heat::leave(context, step, at),
         }
     } else if step != usize::MAX && dump == '~' {
@@ -2861,7 +2872,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &hub::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {

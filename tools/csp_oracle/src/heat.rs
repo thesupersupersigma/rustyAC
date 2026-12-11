@@ -381,7 +381,7 @@ pub unsafe fn leave(context: usize, step: usize, at: usize) {
 
 pub fn finish() -> String {
     let Some(t) = TALLY.lock().unwrap().take() else {
-        return if crate::never_ran('+') { "heat (+0x6ae3f0): FAILED, armed and never ran\n".to_string() } else { String::new() };
+        return if crate::never_ran_at(&[0x6a_e3f0, 0x6a_d300, 0x6a_dcc0, 0x6a_d790, 0x6a_db60]) { "heat (+0x6ae3f0): FAILED, armed and never ran\n".to_string() } else { String::new() };
     };
     let mut out = format!("heat (+0x6ae3f0) over {} steps: {} calls {} differ; road code set {}\n", t.steps, t.checks, t.wrong, t.coded);
     out.push_str(&format!("set temperature (+0x6adcc0): {} calls {} differ; {} floats compared, CSP thermal objects {}\n", t.set[0], t.set[1], t.set[2], t.set[3]));
