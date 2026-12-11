@@ -908,7 +908,7 @@ for checks, without anybody at the controls:
                         (default: video.ini [CUBEMAP] FACES_PER_FRAME; 0 = only once at load)
   --screenshot <png>    draw one frame off screen into a PNG and stop
   --at <s>              with --screenshot: seconds into the drive (default: the end of the replay, or 3)
-  --no-hud              with --screenshot: the picture alone, without AC's HUD and rustyAC's panels
+  --no-hud              with --screenshot or --video: the picture alone, without AC's HUD and rustyAC's panels
   --debug-hud           rustyAC's own panels and numbers too (in the window: F10 switches them);
                         without it the screen shows AC's GUI and HUD only
   --no-gui              without AC's GUI and HUD (the app bar, messages, flags, name tags ...)
@@ -1281,8 +1281,11 @@ impl Options {
         if o.width * o.supersample > 7680 || o.height * o.supersample > 4320 {
             return Err(format!("--supersample {}: the picture would be drawn at {} x {}, more than 7680 x 4320", o.supersample, o.width * o.supersample, o.height * o.supersample));
         }
-        if (o.supersample > 1 || o.free_camera.is_some() || o.no_hud) && o.screenshot.is_none() {
-            return Err("--supersample, --free-camera and --no-hud need --screenshot".to_string());
+        if (o.supersample > 1 || o.free_camera.is_some()) && o.screenshot.is_none() {
+            return Err("--supersample and --free-camera need --screenshot".to_string());
+        }
+        if o.no_hud && o.screenshot.is_none() && o.video.is_none() {
+            return Err("--no-hud needs --screenshot or --video".to_string());
         }
         if o.flat_out_brake > 0.0 && !o.flat_out {
             return Err("--flat-out-brake needs --flat-out".to_string());
@@ -1375,6 +1378,7 @@ mod tests {
         let plain = parse("--screenshot a.png").unwrap();
         assert_eq!((plain.supersample, plain.free_camera, plain.no_hud), (1, None, false));
         assert!(parse("--screenshot a.png --no-hud").unwrap().no_hud && parse("--no-hud").is_err());
+        assert!(parse("--video a.mp4 --no-hud").unwrap().no_hud);
         let o = parse("--screenshot a.png --width 2560 --height 1440 --supersample 2 --free-camera -4,0.6,-5").unwrap();
         assert_eq!(o.supersample, 2);
         assert_eq!(o.free_camera, Some(FreeCamera { eye: [-4.0, 0.6, -5.0], look: [0.0, 0.4, 0.0], fov: 60.0 }));

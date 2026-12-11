@@ -1702,6 +1702,10 @@ fn run_window(options: &Options) -> Result<(), String> {
     if (options.virtual_mirror || options.force_virtual_mirror) && !renderer.vr() {
         renderer.set_virtual_mirror(true);
     }
+    // --no-hud: the virtual mirror is part of the display
+    if options.no_hud {
+        renderer.set_virtual_mirror(false);
+    }
     let mut audio = start_audio(options, &feed, &car_info, &other_infos);
     // Task 47c: OculusManager (Sim::createCamera, MODE=OCULUS): the Rift's sound device
     if let (Some(audio), Some(id)) = (audio.as_mut(), renderer.rift_audio_driver()) {
@@ -1830,8 +1834,9 @@ fn run_window(options: &Options) -> Result<(), String> {
     let mut frame_max = Duration::ZERO;
     let mut result = Ok(());
     let mut world = shared.world_at(Instant::now());
-    // rustyAC's own panels and numbers: --debug-hud, F10, or when AC's HUD is not there
-    let mut debug_hud = options.debug_hud || renderer.gui().is_none();
+    // rustyAC's own panels and numbers: --debug-hud, F10, or when AC's HUD is not there (but not
+    // with --no-hud: a video of the picture alone)
+    let mut debug_hud = options.debug_hud || (renderer.gui().is_none() && !options.no_hud);
     if let (Some(commands), Some(gui)) = (&options.gui_do, renderer.gui()) {
         gui.script(commands)?;
     }
