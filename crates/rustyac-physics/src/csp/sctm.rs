@@ -2,17 +2,21 @@
 
 //! Task C5l Resume 28: CSP's own SCTM::solve (dwrite.dll 4305, body +0x68fd60), which the detour +0x690f70
 //! runs in place of acs's for every wheel of a car with CSP's extension (from acs Tyre::addTyreForces).
-//! Its callees first, each proven on its own against the running game (csp_oracle kind `Z`). `cfg` is
+//! Its callees, each proven on its own against the running game (csp_oracle kind `Z`), then the body
+//! and the detour (Resume 29, kind `^`). `cfg` is
 //! the extension's +0x210 object's +0x20 block; `axle` is Tyre+0x628 / 2 (C's division).
 
 // the negated comparisons keep CSP's comiss branches: NaN goes the way they send it
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use super::lut::lut_value;
-use super::lut::maxss;
+use super::lut::{maxss, minss};
 use super::tyre_contact::LoadCurve;
 use super::tyre_d::curve;
+use super::tyre_finish::mul;
+use crate::tyre::{TyreModelInput, TyreModelOutput};
 use rustyac_math::csp::{expf, powf, sinf};
+use rustyac_math::pure::tanf;
 
 /// +0x68fc60: the axle's curve (cfg vector 0x23 + axle) at Tyre+0x2ec times `scale`, and the ratio of
 /// how far Tyre+0xa4 and Tyre+0x348 sit from it: `[v, 1 / ((|a − v|·k + 1) / (|b − v|·k + 1))]`.
@@ -77,6 +81,7 @@ pub fn shape(i: &ShapeIn) -> f32 {
 
 /// +0x68f640's 2D map (cfg +0x218 + 8·axle, when there is one): its holder's constant (+8) when the
 /// holder has no table, else the table's first key's y (+4) and the table's value (+0x14a6100).
+#[derive(Clone, Copy)]
 pub enum Map<'a> {
     Constant(f32),
     Table { y0: f32, eval: &'a dyn Fn(f32, f32) -> f32 },
@@ -188,7 +193,7 @@ pub fn camber_grip(i: &CamberIn, m2: Option<Map>, m3: Option<Map>) -> f32 {
         let q = if !(p >= f32::from_bits(0xbe91_4d76)) {
             f32::from_bits(0xbe91_4d76)
         } else {
-            let q = super::lut::minss(p, f32::from_bits(0x3e91_4d76));
+            let q = minss(p, f32::from_bits(0x3e91_4d76));
             if q > -1.0 { q } else { -0.9 }
         };
         return (i.o1cc / (q + 1.0) - i.o1cc) + 1.0;
@@ -208,15 +213,238 @@ pub fn camber_grip(i: &CamberIn, m2: Option<Map>, m3: Option<Map>) -> f32 {
     let g3 = map(m3, lut_value(&i.g3, i.x, false, false));
     let read = |x: f32| curve(i.spline, &i.references, &i.values, i.tagged, x);
     let (c1, c2) = (read(-1000.0), read(1000.0));
-    let lo = super::lut::minss(c2, c1);
+    let lo = minss(c2, c1);
     let mut u = (i.a5 * f32::from_bits(0x4265_2ee0) - g1) / g2;
     if i.spline {
         // CSP throws without references
-        u = super::lut::minss(maxss(u, i.references[0]), *i.references.last().unwrap());
+        u = minss(maxss(u, i.references[0]), *i.references.last().unwrap());
     }
     let v = read(u);
-    let s = maxss(super::lut::minss((g3 - 1.0) / (1.0 - lo) * (v - lo) + 1.0, g3), 0.0);
+    let s = maxss(minss((g3 - 1.0) / (1.0 - lo) * (v - lo) + 1.0, g3), 0.0);
     maxss(s * (v - 1.0) + 1.0, lo)
+}
+
+/// +0x68fd60's inputs, read at its entry. `cfg` is the block's float words from 0 to 0x550 (its per-axle
+/// arrays sit at `off + 4·axle`); `v23`.. its curves at the axle (vectors 0x23, 0x29, 0x2b, 0x1f + 2·axle,
+/// 0x20 + 2·axle, and the one at +0x568 + 24·axle). The SCTM's fields by their acs names; the Tyre's, the
+/// +0x210 object's (`o`, values at the wheel) and the extension's by offset. `surface` is the Tyre+0x410
+/// surface's +0x90 times the sim's [[+0x2814e40]+0x198]+0x128. `e` is cfg+0xe8 + 8·wheel: its +0xd0, +0x28
+/// and whether +0x320 is set or byte +0xac. The callees' inputs come built from memory; the body sets the
+/// arguments it works out. `slip` is +0x8cae80 (`tyre_slip::slip_vel`) at (slip ratio, speed, exponent).
+pub struct SolveIn<'a> {
+    pub wheel: i32,
+    pub input: TyreModelInput,
+    pub fz0: f32,
+    pub max_slip: [f32; 2],
+    pub falloff_speed: f32,
+    pub speed_sensitivity: f32,
+    pub camber_gain: f32,
+    pub pressure_cf_gain: f32,
+    pub brake_dx_mod: f32,
+    pub combined_factor: f32,
+    pub t2ec: f32,
+    pub t45c: f32,
+    pub t60c: f32,
+    pub t610: f32,
+    pub t4e4: f32,
+    pub t39c: f32,
+    pub t2f8: f32,
+    pub ta0: f32,
+    pub t348: f32,
+    pub ta4: f32,
+    pub surface: f32,
+    /// ext+0xb0 == 0; ext+0x6ec; ext+0x300's byte +8
+    pub debug: bool,
+    pub e6ec: f32,
+    pub zero: bool,
+    pub flag_a: bool,
+    pub count: i32,
+    pub o2048: f32,
+    pub o204c: f32,
+    pub o730: f32,
+    pub o734: f32,
+    pub o738: f32,
+    pub o2e0: f32,
+    pub o2f0: f32,
+    pub o5a0: f32,
+    pub o73c: f32,
+    pub o510: f32,
+    pub o520: f32,
+    pub o550: f32,
+    pub o560: f32,
+    pub cfg: &'a [f32],
+    pub v23: &'a [[f32; 2]],
+    pub v29: &'a [[f32; 2]],
+    pub v2b: &'a [[f32; 2]],
+    pub v1f: &'a [[f32; 2]],
+    pub v20: &'a [[f32; 2]],
+    pub v568: &'a [[f32; 2]],
+    pub e: Option<(f32, f32, bool)>,
+    /// the SCTM's DY / DX load curves (+0x8cdb60 / +0x8cdbe0)
+    pub dy: &'a LoadCurve,
+    pub dx: &'a LoadCurve,
+    pub camber: CamberIn,
+    pub camber_maps: [Option<Map<'a>>; 2],
+    pub falloff: ([f32; 3], [f32; 3]),
+    pub relax: RelaxIn,
+    pub relax_dy: &'a LoadCurve,
+    pub relax_dx: &'a LoadCurve,
+    pub map: MapIn,
+    pub map218: Option<Map<'a>>,
+    pub map208: Option<Map<'a>>,
+    pub slip: &'a dyn Fn(f32, f32, f32) -> [f32; 2],
+}
+
+/// What +0x68fd60 writes: the output, the SCTM's max slips (+0x1c / +0x20, set from the curves when
+/// `debug`), and the +0x210 object's fields at the wheel (none when the output is zeroed early).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Solved {
+    pub out: TyreModelOutput,
+    pub max_slip: [f32; 2],
+    pub state: Option<State>,
+}
+
+/// +0x2d0, +0x3d0, +0x3e0 / +0x3e4 (8·wheel), +0x4a0, +0x630, then +0x510 .. +0x560 (step 0x10)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct State {
+    pub o2d0: f32,
+    pub o3d0: f32,
+    pub o3e0: f32,
+    pub o3e4: f32,
+    pub o4a0: f32,
+    pub o630: f32,
+    pub relax: [f32; 6],
+}
+
+/// +0x690f70, CSP's detour on acs `SCTM::solve`: the body runs when the thread's +0x4e0 object (a Tyre,
+/// its +0x654 the car index) has a car extension (CSP's car list at +0x28213f0, or +0x2817d90's +0xe0 while
+/// the byte +0x26bad10 is set) with its +0x318 and +0x210 objects; `ext` is those two, none without an
+/// object or an extension. Otherwise acs's own `SCTM::solve` (`tyre::sctm`) runs.
+pub fn detour(ext: Option<[bool; 2]>) -> bool {
+    ext.is_some_and(|[a, b]| a && b)
+}
+
+/// +0x68fd60, CSP's SCTM::solve body.
+pub fn solve(mut i: SolveIn) -> Solved {
+    let a = (i.wheel / 2) as usize;
+    let c = |off: usize| i.cfg[off / 4 + a];
+    let sign = |b: bool| if b { 1.0f32 } else { -1.0 };
+    let inp = i.input;
+    let mut max_slip = i.max_slip;
+    if i.debug {
+        let mut t = lut_value(i.v29, i.t2ec, false, false);
+        if let Some((d0, x28, _)) = i.e {
+            t *= lut_value(i.v568, (1.0 - d0) * i.t45c + d0 * x28, false, false);
+        }
+        max_slip = [t * c(0), t * c(8)];
+    }
+    let s = sinf(inp.camber_rad);
+    let alpha = s * i.camber_gain + inp.slip_angle_rad;
+    // ucomiss: a NaN counts as equal
+    let zero = |x: f32| x == 0.0 || x.is_nan();
+    if 0.0 >= inp.load || (zero(alpha) && zero(inp.slip_ratio)) {
+        return Solved { out: TyreModelOutput::default(), max_slip, state: None };
+    }
+    let side = if i.flag_a { sign(-0.0 >= i.o2f0) } else { sign(alpha >= 0.0) };
+    let a5 = if sign(inp.camber_rad >= 0.0) == side { -inp.camber_rad.abs() } else { inp.camber_rad.abs() };
+    let (mut sy, mut sx) = (tanf(alpha), inp.slip_ratio);
+    let h = (i.t610 * i.t610 + i.t60c * i.t60c).sqrt();
+    if i.flag_a && h > 1.0 {
+        sy = (-1.0 / h) * i.o2f0;
+        sx = i.o2e0 / h;
+    }
+    let sum = sy * sy + sx * sx;
+    let mut comb = sum.sqrt();
+    // the combined slip's exponent from the load and CSP's own factors
+    let l = (i.t2ec - i.fz0) * c(0x1c8) * f32::from_bits(0x38d1_b717) + 1.0;
+    let k = (if inp.slip_ratio >= 0.0 { 1.0 } else { c(0x1c0) }) * (if l >= 0.01 { minss(l, 4.0) } else { 0.01 });
+    let n = i.combined_factor;
+    let m = maxss((n * k - 2.0) / (n - 2.0), 0.0) * c(0x1b8);
+    let e = if comb > 0.0 && n > 0.0 { maxss((n - (sy * sx).abs() / sum * m) + m * 0.5, 0.01) * k } else { 2.0 };
+    if n > 0.0 && n != 2.0 {
+        comb = powf(powf(sy.abs(), e) + powf(sx.abs(), e), 1.0 / e);
+    }
+    let b = inp.blister * 0.01;
+    let inv_b = 1.0 / ((if b >= 0.0 { minss(b, 1.0) } else { 0.0 }) * 0.2 + 1.0);
+    let mut kx = inp.u * d_blend(i.dx, inp.load, c(0x10)) * inv_b;
+    if 0.0 > inp.slip_ratio {
+        kx *= i.brake_dx_mod;
+    }
+    let p1 = lut_pair(i.v23, i.t2ec, c(0x4a0), c(0x498), i.t348, i.ta4);
+    let p2 = lut_pair(i.v23, i.t2ec, 1.0, i.ta0, i.t348, i.ta4);
+    (i.camber.x, i.camber.a5) = (inp.load, a5);
+    let ky = camber_grip(&i.camber, i.camber_maps[0], i.camber_maps[1]) * p2[1] * (inp.u * d_blend(i.dy, inp.load, c(0x18)) * inv_b);
+    let g = lut_value(i.v1f, inp.load, false, false);
+    let q = (1.0 - lut_value(i.v20, inp.load, false, false)) / (g * g) * (a5 * a5) * f32::from_bits(0x454d_2ce5) + 1.0;
+    let kx = kx * ((f32::from_bits(0x3ecc_cccc) / (q * q) + 0.6) * p1[1]);
+    let hyp = (i.o2e0 * i.o2e0 + i.o2f0 * i.o2f0).sqrt();
+    let o2d0 = if e > 0.0 { powf(powf(i.o2f0.abs(), e) + powf(i.o2e0.abs(), e), 1.0 / e) } else { hyp };
+    let inv = 1.0 / (o2d0 * i.speed_sensitivity + 1.0);
+    let ratio = if 0.0 >= i.o2048 {
+        1.0
+    } else {
+        let (r1, r2) = i.falloff;
+        let x = (i.t2ec - i.o5a0).abs() / i.e6ec * f32::from_bits(0x39c9_a634);
+        falloff(r1, r2, x, i.o2048) / falloff(r1, r2, i.o204c.abs(), i.o2048)
+    };
+    let sp = (i.slip)(inp.slip_ratio, hyp, e);
+    let dx0 = c(0x540) * c(0x538) * sp[0] * ratio;
+    let dy0 = c(0x548) * c(0x538) * sp[1] * ratio;
+    let relaxed = |v, w5, w6, second| relax(&RelaxIn { angle: comb, v, w5, w6, w8: i.e6ec, second, ..i.relax }, i.relax_dy, i.relax_dx);
+    let (dxr, dyr) = (relaxed(dx0, i.o520, i.o560, false), relaxed(dy0, i.o510, i.o550, true));
+    let relax = [dyr, dxr, dy0 * ky * inv, dx0 * kx * inv, dy0, dx0];
+    let (dy, dx) = (inv * ky * dyr, inv * kx * dxr);
+    // the load the force curve peaks at: grip, wear, grain, pressure
+    let v119 = 1.0 - (1.0 - i.o734) * (1.0 - i.t4e4);
+    let v192 = 1.0 - (1.0 - i.o730) * (1.0 - i.t39c);
+    let v123 = (inp.load - i.fz0) / i.fz0 * (max_slip[1] - max_slip[0]) + max_slip[0];
+    let v120 = inp.grain * 0.01 + 1.0;
+    let v5 = i.pressure_cf_gain * inp.pressure_ratio + 1.0;
+    let x5 = if i.count > 0 && i.e.is_some_and(|e| e.2) {
+        let w = 1.0 - (1.0 - i.surface * i.o73c) * (1.0 - i.o738);
+        234.375 / (maxss(1.0 / (w * v192 * v119), 0.01) * v123 * v120) * v5
+    } else {
+        234.375 / (((maxss(inp.u / (v192 * v119), 0.01) - 1.0) * i.o738 + 1.0) * v123 * v120) * v5
+    };
+    // x86's NaN rule: LLVM would make the ±1 product a negation
+    let o3e4 = mul(map_or_shape(i.map218, &MapIn { shape: ShapeIn { x5, s: comb, ..i.map.shape }, ..i.map }), sign(sy >= 0.0));
+    let v135 = lut_value(i.v2b, inp.load, false, false);
+    let mag = match i.map208 {
+        Some(Map::Constant(v)) => v.abs(),
+        Some(Map::Table { y0, eval }) => {
+            // unproven: no car here has the 2D map at cfg+0x208
+            static LOGGED: std::sync::Once = std::sync::Once::new();
+            LOGGED.call_once(|| eprintln!("CSP tyres: SCTM's 2D map at cfg+0x208 (+0x68fd60) ran (unproven: csp/sctm.rs solve)"));
+            eval(i.t2ec, if y0 >= 0.0 { comb } else { mul(sign(!(0.0 > i.t2f8)), comb) }).abs()
+        }
+        None => {
+            let k8 = powf((powf(i.t2ec / i.fz0, c(0x4f0)) + 1.0) * 0.5, c(0x4f8)) * i.falloff_speed;
+            shape(&ShapeIn { x5: v135 * x5, s: comb, k8, second: false, ..i.map.shape })
+        }
+    };
+    let o3d0 = map_or_shape(i.map218, &MapIn { shape: ShapeIn { x5, s: tanf(inp.slip_angle_rad).abs(), ..i.map.shape }, ..i.map });
+    let (ax, ay) = (sx.abs(), sy.abs());
+    let o3e0 = mul(mag, sign(sx >= 0.0));
+    let inv_c = 1.0 / comb;
+    let fx = o3e0 * dx * (ax * inp.load * inv_c);
+    let fy = o3e4 * dy * (ay * inp.load * inv_c);
+    let nd_slip = x5 * f32::from_bits(0x3b8b_cf65) * comb;
+    let o630 = (p1[0] * ax + p2[0] * ay) / (ax + ay);
+    // the trail
+    let v167 = (i.fz0 - inp.load) * c(0x520) + c(0x518);
+    let q = 1.0 - powf(nd_slip.abs() * f32::from_bits(0x3ea3_d70b) * c(0x500), c(0x528)).abs();
+    let q9 = {
+        let q4 = q * q * (q * q);
+        q4 * q4 * q
+    };
+    let q19 = q9 * q9 * q;
+    let f = if q19 >= 0.0 { minss(q19, 1.0) } else { 0.0 };
+    let speed = if inp.speed >= 0.0 { minss(inp.speed, 1.0) } else { 0.0 };
+    let trail = ((3.0 - (f + f)) * f * ((1.0 - v167) * f) + v167) * inp.cp_length * ((c(0x510) * i.t2ec * f32::from_bits(0x38fb_a883) + 0.12) * (speed * c(0x508)));
+    let o4a0 = s * f * (i.t2ec * dy * c(0x530));
+    let mz = o4a0 - fy * trail;
+    let out = if i.zero { TyreModelOutput { mz, trail, nd_slip, ..TyreModelOutput::default() } } else { TyreModelOutput { fy, fx, mz, trail, nd_slip, dy, dx } };
+    Solved { out, max_slip, state: Some(State { o2d0, o3d0, o3e0, o3e4, o4a0, o630, relax }) }
 }
 
 #[cfg(test)]
@@ -245,5 +473,28 @@ mod tests {
         assert_eq!(relax(&r, &c, &c), 0.25);
         // w8 = 0 keeps w5
         assert_eq!(relax(&RelaxIn { on: true, w5: 0.75, w8: 0.0, ..r }, &c, &c), 0.75);
+    }
+
+    #[test]
+    fn solve_airborne() {
+        let c = LoadCurve { scale: 1.0, exponent: 1.0, reference: 3000.0, references: Vec::new(), values: Vec::new() };
+        let shape = ShapeIn { x5: 0.0, s: 0.0, k8: 0.0, second: false, in24: 0.6, c: [1.0; 7] };
+        let cfg = [0.5f32; 0x550 / 4];
+        let i = SolveIn {
+            wheel: 3, input: TyreModelInput { load: 0.0, slip_angle_rad: 0.1, ..Default::default() }, fz0: 3000.0, max_slip: [0.1, 0.2],
+            falloff_speed: 1.0, speed_sensitivity: 0.0, camber_gain: 0.0, pressure_cf_gain: 0.0, brake_dx_mod: 1.0, combined_factor: 2.0,
+            t2ec: 1000.0, t45c: 0.0, t60c: 0.0, t610: 0.0, t4e4: 0.0, t39c: 0.0, t2f8: 0.0, ta0: 0.0, t348: 0.0, ta4: 0.0, surface: 0.0,
+            debug: true, e6ec: 1.0, zero: false, flag_a: false, count: 0, o2048: 0.0, o204c: 0.0, o730: 0.0, o734: 0.0, o738: 0.0,
+            o2e0: 0.0, o2f0: 0.0, o5a0: 0.0, o73c: 0.0, o510: 0.0, o520: 0.0, o550: 0.0, o560: 0.0, cfg: &cfg,
+            v23: &[], v29: &[[0.0, 2.0]], v2b: &[], v1f: &[], v20: &[], v568: &[], e: None, dy: &c, dx: &c,
+            camber: CamberIn { x: 0.0, a5: 0.0, t348: 0.0, g1: Vec::new(), g2: Vec::new(), g3: Vec::new(), spline: false, references: Vec::new(), values: Vec::new(), tagged: None, o34: 0.0, o38: 0.0, o1cc: 0.0 },
+            camber_maps: [None, None], falloff: ([1.0; 3], [1.0; 3]),
+            relax: RelaxIn { on: false, angle: 0.0, v: 0.0, w5: 0.0, w6: 0.0, w8: 1.0, second: false, t78: 1.0, t2ec: 1.0, t678: 1.0, t254: 1.0, t614: 1.0, b: [1.0; 3], blend_dy: 0.0, blend_dx: 0.0 },
+            relax_dy: &c, relax_dx: &c,
+            map: MapIn { wheel: 3, x: 1000.0, t2f4: 0.0, in18: 3000.0, in28: 1.0, c4f0: 1.0, c4f8: 1.0, c1b0: 1.0, shape }, map218: None, map208: None,
+            slip: &|_, _, _| [1.0, 1.0],
+        };
+        // no load: zero output and no state, the debug curve (one point, 2) still sets the max slips: 2 * 0.5
+        assert_eq!(solve(i), Solved { out: TyreModelOutput::default(), max_slip: [1.0, 1.0], state: None });
     }
 }

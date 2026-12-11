@@ -1061,7 +1061,7 @@ unsafe fn arm_breaks(dll: usize) {
         let (rva, dump) = match rva.chars().last() {
             // Task C5l Resume 28: `.` = a plain break at an rva whose last digit is a kind letter
             Some('.') => (&rva[..rva.len() - 1], ' '),
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W' | 'Z' | '%')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W' | 'Z' | '%' | '^')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1304,6 +1304,16 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         match at - dll {
             0x68_fc60 | 0x8c_dbe0 | 0x8c_d610 | 0x68_f390 | 0x68_f640 | 0x8c_d7a0 | 0x68_f820 => sctm::enter(dll, context, at - dll, step),
             _ => sctm::leave(context, step, at),
+        }
+    } else if step != usize::MAX && dump == '^' {
+        // Task C5l Resume 29: SCTM::solve's body against csp::sctm::solve
+        let dll = DLL_BASE.load(Ordering::Relaxed);
+        match at - dll {
+            0x69_0f70 => sctm::detour_enter(dll, context),
+            0x68_fd60 => sctm::solve_enter(context),
+            0x69_061d => sctm::slip_args(context),
+            0x69_0622 => sctm::slip_out(context),
+            _ => sctm::solve_leave(dll, step, at),
         }
     } else if step != usize::MAX && dump == 'D' {
         // Task C5l row 6: CSP's Tyre::getDY / getDX hooks against tyre_d
@@ -2832,7 +2842,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &sctm::solve_finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {

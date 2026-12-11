@@ -328,7 +328,7 @@ pub struct TorqueOut {
 
 /// x86's SSE result: of NaNs the first operand's (quieted), else the second's, else the default NaN (sign
 /// set). Spelled out: LLVM swaps a product's operands and folds -(k·-x), and ARM's rule differs.
-fn x86(a: f32, b: f32, r: f32) -> f32 {
+pub(crate) fn x86(a: f32, b: f32, r: f32) -> f32 {
     if !r.is_nan() {
         r
     } else if a.is_nan() {
@@ -339,7 +339,7 @@ fn x86(a: f32, b: f32, r: f32) -> f32 {
         f32::from_bits(0xffc0_0000)
     }
 }
-fn mul(a: f32, b: f32) -> f32 {
+pub(crate) fn mul(a: f32, b: f32) -> f32 {
     x86(a, b, a * b)
 }
 fn sub(a: f32, b: f32) -> f32 {
