@@ -140,9 +140,16 @@ and the engine) read it through `ChassisEnvironment::air_density` (`--air-densit
 track's altitude (`csp_altitude`: the two keys, the table, `AC_PIT_0`'s world Y; flat road: 0).
 Without `--csp` nothing changes: `csp_air` stays `None` and every path is the old one.
 
+The engine's density (C5l Resume 34): `ext+0x6cf` is set by +0x7ef3a0, the record's last loader, when
+the car's engine has a turbo (`car+0x548`, Engine `turbos`: engine.ini `[TURBO_0]`), and the
+`Engine::step` detour (`0x5bdfa0` through `0x67e0d0`) then gives the engine a fixed 1.1839 instead of
+the law; aero keeps the law. Resumes up to 33 said no data sets it: wrong, every extended car with a
+turbo does (BDC S14, S13, R32, Miata, most No Hesi cars, the VRC cars). `VanillaEngine::step` takes
+1.1839 with `csp_air` set and a turbo (`--air-density` still wins). Proven by BDC S14's row once the
+C5l driver runs; the byte itself by kind `T`'s record compare.
+
 Not ported (shortcuts in the code): `FORCE_EXTENDED_PHYSICS` / server `EXTENDED_PHYSICS`; the
-per-car Lua multiplier (always 1); the 1.1839 constant of `ext+0x6cf` (set by no data rustyAC
-loads); CSP's slipstream formula (`0x588850`, differs from acs's only with a car ahead: C4b); the
+per-car Lua multiplier (always 1); CSP's slipstream formula (`0x588850`, differs from acs's only with a car ahead: C4b); the
 "old CSP track config" test in the unknown-track rule (taken as false).
 
 ### The proof
