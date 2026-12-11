@@ -7,6 +7,7 @@
 //! the wheel's surface list (e+0x3d8 + 16 * wheel) to t+0x424 zeroes (t+0x424 as the block began).
 //! Neither is data the rays need, so the caller does both. Offsets: `t*` the acs Tyre's, `o*` the extended object's.
 
+use super::heap::Mem;
 use rustyac_math::{atanf, cosf, sinf};
 
 /// One ray as +0x6a5c50 takes it: origin, direction, length.
@@ -174,5 +175,31 @@ mod tests {
         assert_eq!(r[0], [0.0, 0.3, 0.0, 0.0, -1.0, 0.0, 0.4]);
         assert_eq!(rays(&GridIn { n: 0, m: 0, ..i }).len(), 1);
         assert_eq!(sincosf(0.0), (0.0, 1.0));
+    }
+}
+
+/// The axle's rows ([o+0x760][wheel / 2], n + 1 of them) the grid reads.
+pub fn read_table(m: &impl Mem, obj: usize, wheel: usize, n: i32) -> Vec<[f64; 3]> {
+    let rows = m.ptr(m.ptr(obj + 0x760) + 24 * (wheel / 2));
+    (0..(n + 1).max(0) as usize).map(|k| [0, 8, 16].map(|o| m.f64(rows + 24 * k + o))).collect()
+}
+
+/// The block's inputs read at the Tyre `tyre` and the object `obj`; the hub matrix, row 3's hub
+/// position and grid sizes (step locals) and CSP's global +0x28031fc come from the caller.
+#[allow(clippy::too_many_arguments)]
+pub fn read_in<'a>(m: &impl Mem, tyre: usize, obj: usize, hub: [f32; 16], origin: [f32; 3], global: u32, n: i32, mm: i32, table: &'a [[f64; 3]]) -> GridIn<'a> {
+    let w = m.i32(tyre + 0x628) as usize;
+    GridIn {
+        hub,
+        origin,
+        global,
+        n,
+        m: mm,
+        offset: [m.f32(obj + 0x6b0 + 4 * w), m.f32(obj + 0x690 + 4 * w)],
+        t2fc: m.f32(tyre + 0x2fc),
+        t50: m.f32(tyre + 0x50),
+        t10: m.f32(tyre + 0x10),
+        step: m.f32(obj + 0x754),
+        table,
     }
 }

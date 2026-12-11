@@ -17,6 +17,7 @@ pub mod car_script;
 #[cfg(feature = "lua")]
 pub mod config;
 pub mod filter;
+pub mod heap;
 pub mod inipp;
 pub mod lut;
 pub mod lut2d;

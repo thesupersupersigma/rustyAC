@@ -853,6 +853,15 @@ unsafe fn read<T: Copy>(address: usize) -> T {
     std::ptr::read_unaligned(address as *const T)
 }
 
+/// This process's memory, for the port's readers (`csp::heap::Mem`); only used at addresses CSP's own
+/// code reads at the same break.
+pub(crate) struct Process;
+impl rustyac_physics::csp::heap::Mem for Process {
+    fn bytes(&self, at: usize, out: &mut [u8]) {
+        unsafe { std::ptr::copy_nonoverlapping(at as *const u8, out.as_mut_ptr(), out.len()) }
+    }
+}
+
 unsafe fn poke(address: usize, bytes: &[u8]) {
     let mut old = 0;
     VirtualProtect(address as *mut c_void, bytes.len(), 0x40, &mut old);
@@ -1345,7 +1354,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         let dll = DLL_BASE.load(Ordering::Relaxed);
         match at - dll {
             0x8c_97a0 => sectors::enter(context),
-            0x6a_0711 => sectors::enter_prologue(context),
+            0x6a_0711 => sectors::enter_prologue(context, step),
             0x6a_089b => sectors::leave_prologue(context, step),
             _ => sectors::leave(context, step, at),
         }

@@ -49,9 +49,46 @@ pub fn prologue(i: &PrologueIn) -> PrologueOut {
     }
 }
 
+/// +0x69dde0, the prologue's compound select (+0x6a0866): the Tyre's compound index (t+0x648) against
+/// the one the extension holds (+0x23c). `None` when they are the same; else the new held index and
+/// the entry +0x20 points at (of the `count` 1528-byte entries from +8): the first for a negative index,
+/// else the index clamped to the last (-1 with no entries: CSP points before the vector).
+pub fn select_compound(held: i32, idx: i32, count: usize) -> Option<(i32, i64)> {
+    (held != idx).then(|| (idx, if idx < 0 { 0 } else { (idx as i64).min(count as i64 - 1) }))
+}
+
+/// What +0x8c9260 (run when the select changed the compound and the car's blanket byte,
+/// car+0x138 → +0xb8, is clear) writes for each wheel. Per wheel it is CSP's TyreThermalModel::reset
+/// hook (+0x6ae230) inlined: acs's reset of the wheel's thermal model first, then the record's
+/// +0xc4 = 1, the extension's +0x460 / +0x470 + 4w = the Tyre's radius (t+0x10), its +0x158 + 4w = 0,
+/// and with a thermal version (+0x238) above 0 the model's core (+0x3c) = CSP's road temperature
+/// (+0x2814e40 → +0x104) and +0x6adcc0 with mask 15 (tyre_heat::set_patches / fill_layers).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CompoundReset {
+    pub ec4: f32,
+    pub o460: f32,
+    pub o470: f32,
+    pub o158: f32,
+    /// the temperature +0x6adcc0 gets, `None`: acs's reset only
+    pub road: Option<f32>,
+}
+
+pub fn compound_reset(radius: f32, thermal_version: i32, road: f32) -> CompoundReset {
+    CompoundReset { ec4: 1.0, o460: radius, o470: radius, o158: 0.0, road: (thermal_version > 0).then_some(road) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compound_select() {
+        assert_eq!(select_compound(2, 2, 4), None);
+        assert_eq!(select_compound(-2, 1, 4), Some((1, 1)));
+        assert_eq!(select_compound(0, 9, 4), Some((9, 3)));
+        assert_eq!(select_compound(0, -1, 4), Some((-1, 0)));
+        assert_eq!(select_compound(0, 1, 0), Some((1, -1)));
+    }
 
     #[test]
     fn filter_and_slip() {

@@ -10,8 +10,8 @@
 //! speed, the reset, the nudge's car flag, stand-in objects at e+0x308 / e+0x310) and puts the
 //! extension's back at the end break.
 
-use crate::read;
-use rustyac_physics::csp::tyre_frame::{frame, FrameIn};
+use crate::{read, Process};
+use rustyac_physics::csp::tyre_frame::{frame, read_in, writes, FrameIn};
 use std::sync::Mutex;
 
 #[derive(Clone, Copy)]
@@ -76,51 +76,8 @@ pub unsafe fn start(context: usize, dll: usize, step: usize) {
     if forced(step) {
         force(tyre, e, w);
     }
-    let t = |at: usize| read::<f32>(tyre + at);
-    let (timer, limits) = (read::<f32>(e + 0xc4), read::<usize>(e + 0x320));
-    let (eb0, global) = (read::<i32>(e + 0xb0), read::<u8>(dll + 0x274_6f90) != 0);
-    let car = read::<usize>(tyre + 0x640);
-    let (off, extra) = (read::<usize>(e + 0x308), read::<usize>(e + 0x310));
-    let input = FrameIn {
-        wheel: w,
-        dt: read::<f32>(rsp + 0x60),
-        timer,
-        ebc: read::<f32>(e + 0xbc),
-        ec0: read::<f32>(e + 0xc0),
-        ec8: read::<f32>(e + 0xc8),
-        // read only on the path that reads them
-        limit: if timer > 0.0 { 0.0 } else { read::<f32>(limits + 0xd94 + 4 * w) },
-        level: if timer > 0.0 { 0.0 } else { read::<f32>(limits + 0xa60 + 4 * w) },
-        t350: read::<f64>(tyre + 0x350),
-        t678: read::<u32>(tyre + 0x678),
-        t54: t(0x54),
-        t67c: t(0x67c),
-        t680: t(0x680),
-        t20: t(0x20),
-        t448: t(0x448),
-        t2fc: t(0x2fc),
-        t0: [t(0), t(4), t(8)],
-        hub: [0.0; 16],
-        t30c: read::<u8>(tyre + 0x30c),
-        swapped: r13 != 0,
-        car3d10: (car != 0).then(|| read::<i32>(car + 0x3d10)),
-        scale_on: read::<u8>(read::<usize>(obj) + 0xb6) != 0,
-        o238: read::<i32>(obj + 0x238),
-        eb0,
-        global,
-        n: read::<i32>(obj + 0x74c),
-        m: read::<i32>(obj + 0x750),
-        angle: read::<f32>(obj + 0x754),
-        o7a8: read::<u8>(obj + 0x7a8),
-        speed: if eb0 == 0 && !global { read::<f32>(read::<usize>(e + 0x318) + 0x3e90) } else { 0.0 },
-        wheel_off: off != 0 && read::<u8>(off + 8) != 0,
-        load: read::<f32>(obj + 0x2220 + 4 * w),
-        held: read::<f32>(obj + 0x2230 + 4 * w),
-        extra: (extra != 0 && read::<u8>(extra + 8) != 0).then(|| {
-            (read::<f32>(extra + 0x4a8 + 4 * w), [0, 4, 8].map(|k| read::<f32>(extra + 0x518 + 12 * w + k)))
-        }),
-        shift: read::<u8>(dll + 0x280_3214) != 0,
-    };
+    let global = read::<u8>(dll + 0x274_6f90) != 0;
+    let input = read_in(&Process, tyre, e, read::<f32>(rsp + 0x60), r13 != 0, global, read::<u8>(dll + 0x280_3214) != 0);
     let mut open = OPEN.lock().unwrap();
     open.retain(|o| o.tyre != tyre);
     open.push(Open { tyre, input, t378: read::<u32>(tyre + 0x378), nudge: None });
@@ -141,32 +98,15 @@ pub unsafe fn end(context: usize, step: usize) {
     let (obj, w) = (read::<usize>(e + 0x210), i.wheel);
     let f = |a: usize| read::<u32>(a);
     let bits = |x: f32| x.to_bits();
-    let mut pairs: Vec<(String, u32, u32)> = vec![
-        ("e+0xc4".into(), f(e + 0xc4), bits(out.timer)),
-        ("t+0x378".into(), f(tyre + 0x378), if out.reset { 0 } else { o.t378 }),
-        ("t+0x6c".into(), f(tyre + 0x6c), out.t6c),
-        ("t+0x67c".into(), f(tyre + 0x67c), bits(out.t67c)),
-        ("t+0x680".into(), f(tyre + 0x680), bits(out.t680)),
-        ("t+0x20".into(), f(tyre + 0x20), bits(out.t20)),
-        ("t+0x448".into(), f(tyre + 0x448), bits(out.t448)),
-        ("t+0x2fc".into(), f(tyre + 0x2fc), bits(out.t2fc)),
+    let mut pairs: Vec<(String, u32, u32)> = writes(tyre, e, obj, w, &out, o.t378).into_iter().map(|(n, at, p)| (n, f(at), p)).collect();
+    pairs.extend([
         ("n".into(), f(rbp - 0x10), out.n as u32),
         ("m".into(), f(rbp - 0x6c), out.m as u32),
         ("mode".into(), read::<u8>(rbp - 0x6e) as u32, out.mode as u32),
         ("load".into(), f(rbp + 0x38), bits(out.load)),
         ("held".into(), f(rbp + 0x218), bits(out.held)),
-        ("o+0x2240".into(), f(obj + 0x2240 + 4 * w), bits(out.sum)),
-    ];
-    for (k, at) in [0x2e8, 0x300, 0x304, 0x308, 0x310, 0x32c, 0x334, 0x410, 0x414].into_iter().enumerate() {
-        pairs.push((format!("t+{at:#x}#{k}"), f(tyre + at), 0));
-    }
-    pairs.push(("o+0x2220".into(), f(obj + 0x2220 + 4 * w), 0));
-    pairs.push(("o+0x2230".into(), f(obj + 0x2230 + 4 * w), 0));
-    for k in 0..16 {
-        pairs.push((format!("t+{:#x}", 0x3a8 + 4 * k), f(tyre + 0x3a8 + 4 * k), bits(out.t3a8[k])));
-    }
+    ]);
     for k in 0..3 {
-        pairs.push((format!("t+{:#x}", 0x5f8 + 4 * k), f(tyre + 0x5f8 + 4 * k), bits(out.t5f8[k])));
         pairs.push((format!("dir{k}"), f(rbp + 0x98 + 4 * k), bits(out.dir[k])));
     }
     let nudge_ok = o.nudge.map(|v| v.map(bits)) == out.nudge.map(|v| v.map(bits));

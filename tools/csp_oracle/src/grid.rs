@@ -11,8 +11,8 @@
 //! through CSP's global (+0x28031fc byte 0 set, byte 3 = 2) and puts it back at the raycast;
 //! CSP_ORACLE_GRID_M=<m>@<step>,... sets row 3's m.
 
-use crate::read;
-use rustyac_physics::csp::tyre_grid::{rays, GridIn, Ray};
+use crate::{read, Process};
+use rustyac_physics::csp::tyre_grid::{rays, read_in, read_table, Ray};
 use std::sync::Mutex;
 
 struct Open {
@@ -58,22 +58,18 @@ pub unsafe fn start(context: usize, dll: usize, step: usize) {
         ((rbp - 0x6c) as *mut i32).write(m);
     }
     let (n, m) = (read::<i32>(rbp - 0x10), read::<i32>(rbp - 0x6c));
-    let rows = read::<usize>(read::<usize>(obj + 0x760) + 24 * (w / 2));
-    let table: Vec<[f64; 3]> = (0..(n + 1).max(0) as usize).map(|k| [0, 8, 16].map(|o| read::<f64>(rows + 24 * k + o))).collect();
-    let t = |at: usize| read::<f32>(tyre + at);
-    let i = GridIn {
-        hub: std::array::from_fn(|k| read::<f32>(rbp + 0x5e0 + 4 * k)),
-        origin: [0, 4, 8].map(|k| read::<f32>(rbp + 0x40 + k)),
-        global: read::<u32>(dll + 0x280_31fc),
+    let table = read_table(&Process, obj, w, n);
+    let i = read_in(
+        &Process,
+        tyre,
+        obj,
+        std::array::from_fn(|k| read::<f32>(rbp + 0x5e0 + 4 * k)),
+        [0, 4, 8].map(|k| read::<f32>(rbp + 0x40 + k)),
+        read::<u32>(dll + 0x280_31fc),
         n,
         m,
-        offset: [read::<f32>(obj + 0x6b0 + 4 * w), read::<f32>(obj + 0x690 + 4 * w)],
-        t2fc: t(0x2fc),
-        t50: t(0x50),
-        t10: t(0x10),
-        step: read::<f32>(obj + 0x754),
-        table: &table,
-    };
+        &table,
+    );
     let out = rays(&i);
     let grid = out.len() > 1 || (i.global as u8 == 0 || (i.global >> 24) as u8 != 2) && (n > 0 || m > 0);
     // which side of each angled row's min won (the port's sums again, for the tally only)

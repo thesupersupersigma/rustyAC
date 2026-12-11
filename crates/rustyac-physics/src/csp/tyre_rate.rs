@@ -6,6 +6,7 @@
 //! Offsets: `t*` the acs Tyre's, `e*` the extended object's (per wheel unless said), entries the
 //! compound's (front/rear pairs). Its last write (+0x72d200: CSP's car debug app data) has no physics.
 
+use super::heap::Mem;
 use super::lut::{lut_value, maxss};
 use super::lut2d::{build2d, get2d};
 use super::tyre_compound::Compound;
@@ -42,6 +43,47 @@ pub struct RateOut {
     pub t250: f32,
     pub t560: f32,
     pub state: [f32; 2],
+}
+
+/// The block's inputs read at the Tyre `tyre` and the record `e` (its extension object at e+0x210),
+/// with the compound entry's index (from o+0x20).
+pub fn read_in(m: &impl Mem, tyre: usize, e: usize, dt: f32) -> (RateIn, usize) {
+    let obj = m.ptr(e + 0x210);
+    let wheel = m.i32(tyre + 0x628) as usize;
+    let entry = m.ptr(obj + 0x20);
+    let thermal = m.ptr(entry + 0xe8 + 8 * wheel);
+    let t = |at: usize| m.f32(tyre + at);
+    let input = RateIn {
+        wheel,
+        dt,
+        t94: t(0x94),
+        t2f0: t(0x2f0),
+        t2fc: t(0x2fc),
+        t344: t(0x344),
+        t348: t(0x348),
+        t45c: t(0x45c),
+        t4e8: t(0x4e8),
+        t60c: t(0x60c),
+        t610: t(0x610),
+        thermal: (thermal != 0).then(|| [m.f32(thermal + 0xd0), m.f32(thermal + 0x28)]),
+        e5a0: m.f32(obj + 0x5a0 + 4 * wheel),
+        state: [m.f32(obj + 0x640 + 4 * wheel), m.f32(obj + 0x650 + 4 * wheel)],
+    };
+    (input, (entry - m.ptr(obj + 0x8)) / 0x5f8)
+}
+
+/// Where the block's outputs go: (name, address, value) for the Tyre `tyre` and the object `obj`.
+pub fn writes(tyre: usize, obj: usize, wheel: usize, out: &RateOut) -> [(&'static str, usize, f32); 8] {
+    [
+        ("t+0x14", tyre + 0x14, out.t14),
+        ("t+0x7c", tyre + 0x7c, out.t7c),
+        ("t+0x250", tyre + 0x250, out.t250),
+        ("t+0x684", tyre + 0x684, out.t250),
+        ("t+0x560", tyre + 0x560, out.t560),
+        ("t+0x688", tyre + 0x688, out.t560),
+        ("e+0x640", obj + 0x640 + 4 * wheel, out.state[0]),
+        ("e+0x650", obj + 0x650 + 4 * wheel, out.state[1]),
+    ]
 }
 
 fn f(c: &Compound, at: usize) -> f32 {
