@@ -1040,11 +1040,11 @@ fn never_ran(kind: char) -> bool {
     NEVER_RAN.fetch_or(armed, Ordering::Relaxed);
     armed
 }
-/// Task C5l Resume 30: `never_ran` for kinds shared by several functions: whether a break at one of
-/// `rvas` is armed (and the run then fails)
+/// Task C5l Resume 30: `never_ran` for kinds shared by several functions: whether a kind `+` break at
+/// one of `rvas` is armed (and the run then fails; other kinds, the core case's, may break there too)
 fn never_ran_at(rvas: &[usize]) -> bool {
     let dll = DLL_BASE.load(Ordering::Relaxed);
-    let armed = BREAKS.lock().unwrap().iter().any(|&(a, ..)| rvas.contains(&a.wrapping_sub(dll)));
+    let armed = BREAKS.lock().unwrap().iter().any(|&(a, _, k)| k == '+' && rvas.contains(&a.wrapping_sub(dll)));
     NEVER_RAN.fetch_or(armed, Ordering::Relaxed);
     armed
 }
