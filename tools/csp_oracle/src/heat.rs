@@ -5,13 +5,16 @@
 //! the return CSP's inputs are compared bit for bit.
 
 use crate::read;
-use rustyac_physics::csp::tyre_heat::{add_thermal_input, cp_temp, HeatIn};
+use rustyac_physics::csp::tyre_heat::{add_thermal_input, cp_temp, fill_layers, set_patches, HeatIn};
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 /// return address, the model, the port's inputs (addThermalInput) or its temperature (getCurrentCPTemp, None: acs's)
 type Open = (usize, usize, Result<Vec<f32>, Option<f32>>);
+/// setTemperature: return address, every float the port wrote or kept (address, value)
+type OpenSet = (usize, Vec<(usize, f32)>);
+thread_local!(static OPEN_SET: RefCell<Vec<OpenSet>> = const { RefCell::new(Vec::new()) });
 thread_local!(static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) });
 
 #[derive(Default)]
@@ -23,6 +26,8 @@ struct Tally {
     coded: usize,
     /// getCurrentCPTemp: calls, differ, CSP's branch
     cp: [usize; 3],
+    /// setTemperature: calls, differ, floats compared, CSP objects reached
+    set: [usize; 4],
     lines: Vec<String>,
 }
 static TALLY: Mutex<Option<Tally>> = Mutex::new(None);
@@ -99,7 +104,59 @@ pub unsafe fn enter_cp(context: usize) {
     crate::arm_return(ret, '+');
 }
 
+/// +0x6adcc0 (setTemperature's hook) at its entry: t (xmm1), the mask (r8b).
+pub unsafe fn enter_set(context: usize) {
+    let (model, rsp) = (read::<usize>(context + 0x80), read::<usize>(context + 0x98));
+    let (t, mask) = (read::<f32>(context + 0x1b0), read::<u8>(context + 0xb8));
+    let patches = read::<usize>(model + 8);
+    let mut pt: Vec<f32> = vec::<[f32; 10]>(model + 8, 40).iter().map(|p| p[6]).collect();
+    let rest = set_patches(mask, t, &mut pt);
+    let mut out: Vec<(usize, f32)> = pt.iter().enumerate().map(|(k, &x)| (patches + 40 * k + 0x18, x)).collect();
+    out.push((model + 0x3c, if rest { t } else { read(model + 0x3c) }));
+    let mut objects = 0;
+    let e = ext(crate::DLL_BASE.load(Ordering::Relaxed), model);
+    let o = if e == 0 { 0 } else { read::<usize>(e + 0x210) };
+    if rest && o != 0 && read::<i32>(o + 0x238) >= 1 {
+        let w = read::<u8>(model + 0xc1) as usize;
+        for k in 0..read::<i32>(o + 0x240).max(0) as usize {
+            let obj = read::<usize>(read::<usize>(o + 8) + 1528 * k + 0xe8 + 8 * w);
+            objects += 1;
+            out.extend((0..7).map(|f| (obj + 0x28 + 4 * f, t)));
+            let grids: Vec<usize> = vec::<[usize; 3]>(obj + 0x1f8, 24).iter().map(|g| g[0]).collect();
+            let sizes: Vec<usize> = vec::<[usize; 3]>(obj + 0x1f8, 24).iter().map(|g| g[1].saturating_sub(g[0]) / 40).collect();
+            let mut g: Vec<Vec<f32>> = grids.iter().zip(&sizes).map(|(&a, &n)| (0..n).map(|i| read::<f32>(a + 40 * i + 0x18)).collect()).collect();
+            fill_layers(read::<u8>(obj + 0x258) != 0, read(obj + 0x1b4), read(obj + 0x1bc), read(obj + 0x1c0), &[t; 3], &mut g);
+            for (gi, v) in g.iter().enumerate() {
+                out.extend(v.iter().enumerate().map(|(i, &x)| (grids[gi] + 40 * i + 0x18, x)));
+            }
+        }
+    }
+    TALLY.lock().unwrap().get_or_insert_with(Tally::default).set[3] += objects;
+    let ret = read::<usize>(rsp);
+    OPEN_SET.with(|o| o.borrow_mut().push((ret, out)));
+    crate::arm_return(ret, '+');
+}
+
 pub unsafe fn leave(context: usize, step: usize, at: usize) {
+    if let Some((_, out)) = OPEN_SET.with(|o| {
+        let mut o = o.borrow_mut();
+        let k = o.iter().rposition(|e| e.0 == at)?;
+        Some(o.remove(k))
+    }) {
+        let bad: Vec<_> = out.iter().filter(|&&(a, x)| read::<f32>(a).to_bits() != x.to_bits()).collect();
+        let mut g = TALLY.lock().unwrap();
+        let g = g.get_or_insert_with(Tally::default);
+        g.steps = g.steps.max(step + 1);
+        g.set[0] += 1;
+        g.set[2] += out.len();
+        if !bad.is_empty() {
+            g.set[1] += 1;
+            if g.lines.len() < 8 {
+                g.lines.push(format!("  step {step} set temperature: {} of {} floats differ, first at {:#x} port {}", bad.len(), out.len(), bad[0].0, bad[0].1));
+            }
+        }
+        return;
+    }
     let Some((_, model, port)) = OPEN.with(|o| {
         let mut o = o.borrow_mut();
         let k = o.iter().rposition(|e| e.0 == at)?;
@@ -142,6 +199,7 @@ pub fn finish() -> String {
         return if crate::never_ran('+') { "heat (+0x6ae3f0): FAILED, armed and never ran\n".to_string() } else { String::new() };
     };
     let mut out = format!("heat (+0x6ae3f0) over {} steps: {} calls {} differ; road code set {}\n", t.steps, t.checks, t.wrong, t.coded);
+    out.push_str(&format!("set temperature (+0x6adcc0): {} calls {} differ; {} floats compared, CSP thermal objects {}\n", t.set[0], t.set[1], t.set[2], t.set[3]));
     out.push_str(&format!("cp temp (+0x6ad300): {} calls {} differ; CSP's branch {}, acs's {}\n", t.cp[0], t.cp[1], t.cp[2], t.cp[0] - t.cp[2]));
     t.lines.iter().for_each(|l| out.push_str(&format!("{l}\n")));
     out

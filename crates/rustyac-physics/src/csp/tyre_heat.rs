@@ -65,6 +65,40 @@ pub fn cp_temp(layer_count: i32, triples: &[[i32; 3]], weights: &[f32], layers: 
     Some(sum / total)
 }
 
+/// +0x6adcc0, the TyreThermalModel::setTemperature hook (acs+0x284ef5, the blankets), its acs
+/// half: mask 15 sets every patch's temperature (+0x18), else bits 0..2 set rows 0..2's first
+/// twelve; true when the rest runs (mask 15 or bit 3): the core (+0x3c) and, with one CSP thermal
+/// layer or more, every compound's thermal object of this wheel (its floats +0x28..+0x44 and
+/// `fill_layers`).
+pub fn set_patches(mask: u8, t: f32, patch_t: &mut [f32]) -> bool {
+    if mask == 15 {
+        patch_t.iter_mut().for_each(|x| *x = t);
+        return true;
+    }
+    for row in 0..3 {
+        if mask & (1 << row) != 0 {
+            patch_t[12 * row..12 * row + 12].iter_mut().for_each(|x| *x = t);
+        }
+    }
+    mask & 8 != 0
+}
+
+/// +0x8f15d0 on a CSP thermal object: when +0x258 is set, the first +0x1b4 - 1 grids of +0x1f8
+/// (their entries' +0x18) get `a[stripe]` for stripe < +0x1bc, column < +0x1c0.
+// shortcut: CSP reads its 3-float argument past the end with more than 3 stripes (none installed has), the port panics
+pub fn fill_layers(active: bool, rows: i32, stripes: i32, columns: i32, a: &[f32; 3], grids: &mut [Vec<f32>]) {
+    if !active {
+        return;
+    }
+    for grid in grids.iter_mut().take((rows - 1).max(0) as usize) {
+        for j in 0..stripes.max(0) as usize {
+            for i in 0..columns.max(0) as usize {
+                grid[i + j * columns as usize] = a[j];
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +125,17 @@ mod tests {
         let tr = [[0, 1, 1], [1, 1, 3]];
         assert_eq!(cp_temp(3, &tr, &[0.0, 1.0], &[1.0, 1.0], &[0.0; 4]), None);
         assert_eq!(cp_temp(4, &tr, &[0.0, 1.0], &[1.0, 3.0], &[0.0, 10.0, 0.0, 30.0]), Some(25.0));
+    }
+
+    #[test]
+    fn set_patches_masks() {
+        let mut t = vec![0.0; 36];
+        assert!(!set_patches(2, 5.0, &mut t));
+        assert_eq!(t.iter().filter(|&&x| x == 5.0).count(), 12);
+        assert_eq!(t[12], 5.0);
+        assert!(set_patches(15, 1.0, &mut t) && t.iter().all(|&x| x == 1.0));
+        let mut g = vec![vec![0.0; 6], vec![0.0; 6]];
+        fill_layers(true, 2, 3, 2, &[1.0, 2.0, 3.0], &mut g);
+        assert_eq!((g[0].clone(), g[1][0]), (vec![1.0, 1.0, 2.0, 2.0, 3.0, 3.0], 0.0));
     }
 }
