@@ -168,6 +168,10 @@ impl TyreModel for VanillaSctm {
         def.mirror_into_sctm(self);
     }
 
+    fn sctm(&mut self) -> Option<&mut VanillaSctm> {
+        Some(self)
+    }
+
     /// `SCTM::solve` @ 0x14044bc20
     fn solve(&self, r#in: &TyreModelInput) -> TyreModelOutput {
         let mut out = TyreModelOutput::default();

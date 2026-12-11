@@ -98,4 +98,10 @@ pub trait TyreModel: Send {
     /// Take the parameters of a compound. Not part of AC's `ITyreModel` either:
     /// `Tyre::setCompound` writes the SCTM's members itself.
     fn set_compound(&mut self, def: &TyreCompoundDef);
+
+    /// The model as the tyre's own SCTM (`Tyre::scTM`), for CSP's record tyre step, which reads and
+    /// writes its members by offset (`csp::tyre_image`); `None` for a model swapped in.
+    fn sctm(&mut self) -> Option<&mut VanillaSctm> {
+        None
+    }
 }
