@@ -2,11 +2,12 @@
 
 ## Resume here
 
-- D2 Resume 3 (2026-12-11) done: the Spa videos again as `*_v2` (frame 0 already on the TV camera at Eau
-  Rouge, apps filled, the first 120 frames within 10 % of the brightness at 2 s), the README's media list
-  brought in line with the README of fa47bbd5, the six `renderer_core_*` site pictures again. Left for later
-  as in Resume 2: mod content in the clips, a crash with sparks, a pit stop, the setup screen, the launcher
-  in use, the browser build.
+- D2 Resume 4 (2026-12-11) done: the Spa videos again as `*_v3` with `--no-hud` (Super's choice: the
+  picture alone) and `--ai-seed 0`; why two runs of the same race differed (the AI seed is the clock's,
+  no camera option touches the physics); the ten gallery and hero pictures again as `*_v3` with
+  `--lead-in 4`; `web_laguna_full_v3` from the browser build. Open: one of the two full-length README runs
+  crashed at its exit (below). Left for later as in Resume 2: mod content in the clips, a crash with
+  sparks, a pit stop, the setup screen, the launcher in use, the browser build.
 
 ## Resume 3: what the game does in its first second
 
@@ -146,6 +147,8 @@ AAC sound, BT.709, `+faststart` (they start playing before they have loaded), in
 
 | File | What | Length | Size, bitrate |
 |---|---|---|---|
+| `rustyac_readme_spa_v3.mp4` | **for the README** (D2 Resume 4): the `_v2` shots with no HUD at all (no apps, banner, virtual mirror or arrows) and a fixed AI seed; the cockpit's dash is the one instrument in view | 20 s | 36.9 MB, 15.5 Mbit/s (two-pass) |
+| `rustyac_site_spa_v3.mp4` | **for rustyac.com** (D2 Resume 4): the same, and from 45 s the TV cameras along Les Combes | 35 s | 33.3 MB, 8.0 Mbit/s (two-pass) |
 | `rustyac_readme_spa_v2.mp4` | **for the README** (D2 Resume 3): the same Spa race on lap 1, from 25 s on: a TV camera at Eau Rouge as the pack comes down from La Source, the chase view of the Z4 GT3 through Eau Rouge, the cockpit up Raidillon and the Kemmel straight | 20 s | 36.9 MB, 15.3 Mbit/s (two-pass) |
 | `rustyac_site_spa_v2.mp4` | **for rustyac.com** (D2 Resume 3): the same, and from 45 s a TV camera at Les Combes, where the cars are side by side | 35 s | 33.3 MB, 7.8 Mbit/s (two-pass) |
 | `rustyac_readme_spa.mp4` | for the README: the BMW Z4 GT3 at Spa in a field of Kunos GT3 cars (track camera at the start, chase from 7 s, cockpit from 14 s) | 20 s | 36.9 MB, 15.5 Mbit/s (CRF 21) |
@@ -178,8 +181,35 @@ check (`re/scratch/taskD2/r3/frame0.sh`: the mean brightness of frames 0 to 119 
     bash tools/media/video.sh ignored/video/readme/rustyac_readme_spa_v2.mp4 --max-mb 37.5 -- $GRID --race-start-in 2 --at 25 --duration 45 --focus-script "track@20,chase@29.5,cockpit@33" $QUALITY
     bash tools/media/video.sh ignored/video/readme/rustyac_site_spa_v2.mp4 --max-mb 35 -- $GRID --race-start-in 2 --at 25 --duration 60 --focus-script "track@20,chase@29.5,cockpit@33,track@45" $QUALITY
 
-Two runs of the same race are not the same race: at 25 s the Z4 is fifth in one and sixth in the other,
-although only `--duration` and `--focus-script` differ. Not looked into here.
+Two runs of the same race were not the same race (at 25 s the Z4 fifth in one, sixth in the other). D2
+Resume 4 found why: a live run, and so a `--video` run, takes the AI drivers' seed from the clock
+(`desktop.rs`, `setup.ai.seed` and the referee's seed; only `--screenshot` and `--headless` take 0), as the
+game's `rand()` does. No race.ini is read here (no wind, no grip draw), so `--race-seed` plays no part. The
+state hash of the race over 30 s (9995 steps, `re/scratch/taskD2/r4/hash.sh`, 640 x 360):
+
+| Run | Options | State hash |
+|---|---|---|
+| a1, a2 | the same options, no seed | `97dab9c1fb5410b7`, `92c5781daa3f86d3` |
+| b1, b2 | `--ai-seed 0 --race-seed 1` | `87504609b4441647` both |
+| c | b, the camera list `chase@0` | `87504609b4441647` |
+| d | b, no camera list, `--camera cockpit` | `87504609b4441647` |
+
+So no camera option changes the physics, and `--ai-seed 0` makes the race the same every time.
+
+The `_v3` pair (D2 Resume 4): `$GRID` plus `--ai-seed 0`, `$QUALITY` plus `--no-hud`, the `_v2` shots. With
+the seed the race is another draw than `_v2`'s; the pack is still together through Eau Rouge and side by
+side along Les Combes. Frame 0 check: -1.9 % to +7.8 % (README copy) and -1.5 % to +8.2 % (site copy), none
+outside 10 %. Beside each file: `<name>_frame0.png`, `_tv.png` (2 s), `_chase.png` (6 s), `_cockpit.png` (14 s).
+
+    bash tools/media/video.sh ignored/video/readme/rustyac_readme_spa_v3.mp4 --max-mb 37.5 -- $GRID --ai-seed 0 --race-start-in 2 --at 25 --duration 45 --focus-script "track@20,chase@29.5,cockpit@33" $QUALITY --no-hud
+    bash tools/media/video.sh ignored/video/readme/rustyac_site_spa_v3.mp4 --max-mb 35 -- $GRID --ai-seed 0 --race-start-in 2 --at 25 --duration 60 --focus-script "track@20,chase@29.5,cockpit@33,track@45" $QUALITY --no-hud
+
+**Open: a crash at the end.** The first README `_v3` run wrote all 1200 frames and the WAV, then `rustyac.exe`
+stopped with an access violation after the referee's last line ("referee: wrote ...") and before the
+end-of-run report, so in the swap chain's, the window's or FMOD's teardown (`desktop.rs`, after the physics
+thread's join). `video.sh` then stops without joining the file. The same command again, the site copy, four
+4 s runs (with and without `--no-hud` and the quality flags) and the six 30 s hash runs all ended cleanly:
+once in thirteen `--video` runs, with no dump and no event log entry. Not traced here.
 
 ## The site's new pictures (Part 3, not committed here)
 
@@ -230,5 +260,32 @@ scratch folders:
 | `renderer_core_laguna_seca_v2.png` (5.7 MB) | `renderer_core_laguna_seca.png` | 143.7 to 118.0 |
 | `renderer_core_laguna_seca_debug_v2.png` (4.2 MB) | `renderer_core_laguna_seca_debug.png` | 106.3 to 106.4 |
 
-`web_laguna_full` (/play) can be made again from the browser build: `web/check.mjs --screenshot` takes a
-Full-mode picture in headless Chrome, as the browser area's render-scale cases do. Not made here.
+### The gallery and hero pictures again, and web_laguna_full (D2 Resume 4)
+
+The ten pictures of the table above made again with `--lead-in 4` in place of `--lead-in 1` (one second of
+eye adaptation left them about a quarter too bright), as `<old name>_v3.webp` in the same site folder. The
+options are the table's, with two changes: the burnout pair keeps its `--lead-in 5` (it was already long
+enough), and the crash picture is at `--at 4` (at `--at 2` the lead-in stops at the session's start; the
+car stands still, so the pose is the same). Commands: `re/scratch/taskD2/r4/pics.sh` (it checks for 12 GB of
+free RAM before each picture).
+
+| New file (site folder) | Replaces | Mean brightness, `_v2` to `_v3` |
+|---|---|---|
+| `hero_burnout_v3.webp` (1.8 MB) | `hero_burnout` | 103.4 to 103.4 (the same command) |
+| `og_burnout_v3.webp` (0.8 MB) | `og_burnout` | 103.1 to 103.1 (the same command) |
+| `gallery_f2004_spa_chase_v3.webp` (1.1 MB) | `gallery_f2004_spa_chase` | 119.5 to 112.5 |
+| `gallery_f2004_spa_trackside_v3.webp` (1.6 MB) | `gallery_f2004_spa_trackside` | 118.0 to 104.5 |
+| `gallery_f2004_cockpit_v3.webp` (0.9 MB) | `gallery_f2004_cockpit` | 99.4 to 84.1 |
+| `gallery_night_lights_v3.webp` (1.5 MB) | `gallery_night_lights` | 135.3 to 125.9 |
+| `gallery_heavy_clouds_v3.webp` (1.7 MB) | `gallery_heavy_clouds` | 76.9 to 76.9 (the eye's start and its target agree there) |
+| `gallery_crash_damage_v3.webp` (1.4 MB) | `gallery_crash_damage` | 165.8 to 121.6 (the `_v2` one had no lead-in at all) |
+| `gallery_f40_monza_v3.webp` (1.3 MB) | `gallery_f40_monza` | 120.0 to 109.8 |
+| `gallery_488_gt3_laguna_seca_v3.webp` (1.2 MB) | `gallery_488_gt3_laguna_seca` | 141.1 to 119.8 |
+| `web_laguna_full_v3.png` (1.1 MB) | `web_laguna_full` (/play) | the browser build of this checkout |
+
+`web_laguna_full_v3.png`: the browser build (`python web/build.py`) in Full mode (AC's renderer on WebGPU)
+with the install's files, the F2004 at Laguna Seca, 1280 x 720 like the old one, taken by headless Chrome
+20 s into the drive (the page's key list shows for the first 15 s):
+
+    python web/serve.py --port 8150 --ac "$AC_ROOT" &
+    node web/check.mjs --url "http://127.0.0.1:8150/?testfolder=/ac-test/&go=1&car=ks_ferrari_f2004&track=ks_laguna_seca&spawn=hotlap&autodrive=1&backend=full&graphics=high" --seconds 20 --screenshot web_laguna_full_v3.png --profile <scratch>/chrome_profile --port 9343 --timeout 900 --flags "--enable-features=Vulkan"
