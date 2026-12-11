@@ -5,7 +5,9 @@
 //! CSP put at suspension +0x18; calls that jump straight to acs's are counted.
 
 use crate::read;
+use rustyac_physics::csp::core_body::vector_to_world;
 use rustyac_physics::csp::hub_camber::hub_camber;
+use rustyac_physics::vecmath::Vec3f;
 use std::cell::Cell;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
@@ -84,7 +86,53 @@ pub unsafe fn at_call(context: usize, step: usize) {
     }
 }
 
+/// +0x934f90 (R v) at the entry: the port's answer; at the return (rax = the out pointer) CSP's
+type OpenVec = (usize, usize, [f32; 3]);
+static VEC: Mutex<(Vec<OpenVec>, [usize; 2], Vec<String>)> = Mutex::new((Vec::new(), [0; 2], Vec::new()));
+
+pub unsafe fn enter_vec(context: usize) {
+    let [rcx, rdx, r8, rsp] = [0x80, 0x88, 0xb8, 0x98].map(|o| read::<usize>(context + o));
+    let r: [f64; 12] = read(read::<usize>(rcx + 0x48) + 0x158);
+    let v: [f32; 3] = read(r8);
+    let p = vector_to_world(&r, &Vec3f::new(v[0], v[1], v[2]));
+    let ret = read::<usize>(rsp);
+    VEC.lock().unwrap().0.push((ret, rdx, [p.x, p.y, p.z]));
+    crate::arm_return(ret, '+');
+}
+
+/// a return of +0x934f90's: true when it was one
+pub unsafe fn leave_vec(step: usize, at: usize) -> bool {
+    let mut g = VEC.lock().unwrap();
+    let Some(k) = g.0.iter().rposition(|e| e.0 == at) else { return false };
+    let (_, out, p) = g.0.remove(k);
+    let csp: [f32; 3] = read(out);
+    g.1[0] += 1;
+    if csp.map(f32::to_bits) != p.map(f32::to_bits) {
+        g.1[1] += 1;
+        if g.2.len() < 8 {
+            g.2.push(format!("  step {step} vector to world: CSP {csp:?}, port {p:?}"));
+        }
+    }
+    true
+}
+
 pub fn finish() -> String {
+    let vec = {
+        let g = VEC.lock().unwrap();
+        if g.1[0] > 0 {
+            let mut o = format!("vector to world (+0x934f90): {} calls {} differ\n", g.1[0], g.1[1]);
+            g.2.iter().for_each(|l| o.push_str(&format!("{l}\n")));
+            o
+        } else if crate::never_ran_at(&[0x93_4f90]) {
+            "vector to world (+0x934f90): FAILED, armed and never ran\n".to_string()
+        } else {
+            String::new()
+        }
+    };
+    vec + &camber_finish()
+}
+
+fn camber_finish() -> String {
     let Some((n, lines)) = TALLY.lock().unwrap().take() else {
         return if crate::never_ran_at(&[0x118_a080]) { "hub camber (+0x118a080): FAILED, armed and never ran\n".to_string() } else { String::new() };
     };

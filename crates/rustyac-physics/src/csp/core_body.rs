@@ -67,11 +67,9 @@ impl CspBody {
         v3(self.core.world_to_local(id(body), a3(p)))
     }
 
-    /// R v (`dBodyVectorToWorld`; no CSP call of it was recorded).
+    /// R v: CSP's body slot +0x934f90 (`vector_to_world`).
     pub fn local_to_world_normal(&self, body: RigidBody, v: &Vec3f) -> Vec3f {
-        let r = &self.core.body(id(body)).r;
-        let (x, y, z) = (v.x as f64, v.y as f64, v.z as f64);
-        Vec3f::new(((r[0] * x + r[1] * y) + r[2] * z) as f32, ((r[4] * x + r[5] * y) + r[6] * z) as f32, ((r[8] * x + r[9] * y) + r[10] * z) as f32)
+        vector_to_world(&self.core.body(id(body)).r, v)
     }
 
     pub fn world_to_local_normal(&self, body: RigidBody, v: &Vec3f) -> Vec3f {
@@ -231,4 +229,11 @@ impl CspBody {
         let shape = matches!(col.geoms[g].shape, rustyac_ode::csp_collision::Shape::Mesh { .. }).then(|| Shape { geom: GeomRef::Dyn(GeomId(g as u32)), group: col.geoms[g].category });
         (self.core.geom_body(g).map(rigid_body), shape)
     }
+}
+
+/// dwrite.dll 4305's +0x934f90 (a body interface slot, body +0x48 → its R at +0x158): R v in doubles,
+/// each row rounded to f32. Proven in process (oracle kind `+`, C5l Resume 30).
+pub fn vector_to_world(r: &[f64; 12], v: &Vec3f) -> Vec3f {
+    let (x, y, z) = (v.x as f64, v.y as f64, v.z as f64);
+    Vec3f::new(((r[0] * x + r[1] * y) + r[2] * z) as f32, ((r[4] * x + r[5] * y) + r[6] * z) as f32, ((r[8] * x + r[9] * y) + r[10] * z) as f32)
 }
