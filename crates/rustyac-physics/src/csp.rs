@@ -33,6 +33,7 @@ pub mod tyre_thermal;
 pub mod tyre_post;
 pub mod tyre_end;
 pub mod tyre_finish;
+pub mod tyre_sectors;
 pub mod tyre_proc;
 pub mod tyre_rate;
 pub mod tyre_d;
