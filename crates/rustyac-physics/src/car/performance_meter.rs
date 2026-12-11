@@ -58,7 +58,7 @@ impl Default for PerformanceMeter {
 
 /// `cvttsd2si` into 32 bits: NaN and what does not fit is `i32::MIN`.
 #[allow(clippy::manual_range_contains)]
-fn cvttsd2si32(x: f64) -> i32 {
+pub(crate) fn cvttsd2si32(x: f64) -> i32 {
     if x.is_nan() || x >= 2_147_483_648.0 || x <= -2_147_483_649.0 {
         i32::MIN
     } else {
