@@ -87,7 +87,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
 | C5l Resume 26. row 8 | not reached in a race: +0x6a84a0 runs only from CSP's detour of acs `addTyreForcesV10`, which acs's own `Tyre::step` calls, which CSP's record step runs only for a car without an extension, and the detour then finds none (one lookup by car+0x3e9c, one by t+0x654). Callees named (camber with CSP's UCRT `asinf`, `_fdtest`, SCTM static DY/DX, the dirt detour); ports kept as scratch patches, not committed; fresh area 67/67; NaN rules unit test from CSP's captured inputs |
-| C5l Resume 29. names, who needs what, SCTM::solve's body | IDA names: the VRC/tc_cosmic "extension objects" are CSP's COSMIC suspension (`cphys_suspension_cosmic`), +0x8354b0 its engine maps, so those rows (1905 instructions) go with the COSMIC port (C7); order from now on BDC S14 (1939 left), tc_tester, tc_thermal (4635 for the three); SCTM::solve's body and detour `csp::sctm::solve` / `detour` kind `^` 0 differ on five cars natural, forced and airborne (and f2004's acs branch); CSP's tanf without FMA3 = `pure::tanf` over 2^32; about 4-6 sessions left |
+| C5l Resume 29. names, who needs what, SCTM::solve's body | IDA names: the VRC/tc_cosmic "extension objects" are CSP's COSMIC suspension (`cphys_suspension_cosmic`), +0x8354b0 its engine maps, so those rows (1905 instructions) go with the COSMIC port (C8; Resume 30: not C7, which is the test-car task); order from now on BDC S14 (1939 left), tc_tester, tc_thermal (4635 for the three); SCTM::solve's body and detour `csp::sctm::solve` / `detour` kind `^` 0 differ on five cars natural, forced and airborne (and f2004's acs branch); CSP's tanf without FMA3 = `pure::tanf` over 2^32; about 4-6 sessions left |
 | C5l Resume 28. inventory, SCTM callees, row 8 | the inventory of every CSP function an extended car's step reaches (five cars, 4630 breaks from the running game): 7429 instructions left to port in 44 functions (row 8's body 1958, SCTM::solve's body 920, the VRC/cosmic extension objects ~1900, row 11 ~850, row 10's tail ~680, CSP's thermal hooks ~360), about 6-8 sessions with the wiring; SCTM::solve's seven callees `csp::sctm` kind `Z` 0 differ natural and forced; row 8 is reached (VRC, RSS 3, the test cars) and its callees are proven (kind `%`: `W` was row 7's); tanf = `pure::tanf` |
 | C5l Resume 27. SCTM::solve, the ghost category, row 8 count, getPhysicsState | +0x69100e is CSP's `SCTM::solve` detour calling its own body +0x68fd60 for every wheel of every extended car (from acs `Tyre::addTyreForces`): on the wiring's path, ~2.4k new instructions, about 2 sessions; csp_oracle's ghost track gives the objects their real category back (mask dropped, f2004 lap IDENTICAL); CSP rows fail if row 8 is entered (0 on f2004 and BDC S14); the getPhysicsState hook +0x590220 named (wheel speeds low-passed 0.25 against the buffer's old values, `acc_g` ramp, plane from +0x1111d20), not ported (0.5-1 session); row 8's callees committed unproven; wiring not started |
 | C5l Resume 25. G7 part 2, the four branches | `csp::tyre_finish::torque` (+0x6a582b..+0x6a5bda: the wheel's gyroscopic torque to the suspension, the cosmic split, x86's NaN rules spelled out) kind `J` 0 differ on ten 4000-step laps (BDC S14, VRC alpha 2026, tc_thermal, tc_tester, tc_cosmic, natural and forced); part 1's four branches reached: volume curve = tyres.ini `PRESSURE_GAIN_MAP` on the default compound, +0x308 = CSP's tyre tester (`data/tyre_tester.ini`, offline races; forced on), cosmic = suspensions.ini `[COSMIC] ENABLE_WHEEL_BODIES=1`; row 8 surveyed |
@@ -3059,7 +3059,7 @@ set makes every `[PHYSICS_EXPERIMENTS_DONE]` key true (the three bytes and +0x28
   (set at +0x8752b2 in the cosmic loader +0x873d80; name decoded from the XOR table, decoder +0x896bb0). VRC alpha
   2026 is cosmic without it. `tc_cosmic` = VRC alpha 2026 with the key: its wheel speeds go NaN at once (wheel
   bodies explode), still compared bit for bit. The cosmic suspension's own wheel speed (+0x69e640) stays taken as
-  given (the cosmic suspension is not ported: C7's list).
+  given (the cosmic suspension is not ported: C8's list).
 
 **Part 2** (+0x6a582b..+0x6a5bda; +0x6a5bda on is a local's destructor, the stack cookie and the epilogue),
 `csp::tyre_finish::torque`: nothing when t+0x640 or the extension is null; when the wheel's object in the
@@ -3215,9 +3215,9 @@ own at its return, bit for bit:
 | +0x8cdbe0 (+0x8cdb60, +0x8cdaa0) | `d_blend` | 1046-1104, 0 | `d_power` (no curve values: the power law), 0 |
 | +0x8cd610 | `falloff` | 0 calls (no car's +0x2048 is above 0) | `falloff`: CSP's function called on a made-up object at every +0x68fc60, 7704-7776 calls, 0 |
 | +0x68f390 | `shape` | 3138-3312; below the peak on all, past it on VRC and the test cars | `shape_zero` (args 5/6 = ∞/0: the peak at 0), 3839-3889 at 0, 0 |
-| +0x68f640 | `map_or_shape` | 2092-2208, no map | `map_const` (a holder with no table, -1.75), 0; the 2D table branch unproven (logs once) |
+| +0x68f640 | `map_or_shape` | 2092-2208, no map | `map_const` (a holder with no table, -1.75), 0; the 2D table (tc_tester, Resume 30), 0 |
 | +0x8cd7a0 | `relax` | 2092-2208, off | `relax_on` (+0x22b set, +0x22c clear), on and second 3834-3892, 0 |
-| +0x68f820 | `camber_grip` | 1046-1104; closed form on S14/thermal/tester, curve on VRC/cosmic | `map_const`, 0; its 2D maps unproven (logs once) |
+| +0x68f820 | `camber_grip` | 1046-1104; closed form on S14/thermal/tester, curve on VRC/cosmic | `map_const`, 0; its 2D maps (tc_cosmic, Resume 30), 0 |
 
 The 788-instruction maths function Resume 27 left unnamed (+0x1db47a0) is CSP's `powf`, ported and proven in
 Resume 13 (`rustyac_math::csp::powf`). The body also calls CSP's `tanf` (+0x1dc8300, FMA3 switch +0x27f8710):
@@ -3376,7 +3376,7 @@ sessions, then the wiring (1-2): **about 6-8 sessions**.
 **Left after Resume 29** (SCTM::solve's body and detour done, 969 instructions): 6460 instructions in 42
 functions by the count above (6565 with the glue in 35 rows by `who.py`). 1905 of them are the COSMIC
 suspension and engine map rows, which only VRC alpha 2026 and tc_cosmic reach and which go with the COSMIC
-port (C7). What BDC S14, tc_tester and tc_thermal need is 4635 (S14 alone 1939, tc_tester 4369,
+port (C8). What BDC S14, tc_tester and tc_thermal need is 4635 (S14 alone 1939, tc_tester 4369,
 tc_thermal 4509). At 1200-1500 instructions a session that is about 3-4 sessions, then the wiring (1-2):
 **about 4-6 sessions** for the C5l cars.
 
@@ -3393,7 +3393,7 @@ inventory's "what" column has the names now.
 
 **Who needs what.** VRC alpha 2026 and tc_cosmic have COSMIC suspensions, which the port refuses
 (`car/chassis.rs`, csp.sh's `still_refused`): their eleven COSMIC / engine map rows (about 1900 instructions)
-belong to the COSMIC port (C7, physics_config_and_api.md sizes it XL), not to the C5l wiring. Unported rows
+belong to the COSMIC port (C8, physics_config_and_api.md sizes it XL; see Resume 30), not to the C5l wiring. Unported rows
 each car reaches (`re/scratch/taskC5l/r29/who.py`, the inventory's left = port or with its caller):
 
 | car | functions | instructions | its own rows besides the all-five set |
@@ -3435,7 +3435,7 @@ thread's +0x4e0 Tyre, CSP's car list) at its entry and compares the choice with 
 Forced is `CSP_ORACLE_SOLVE=debug,flag_a,relax_on,power,map_const,count,falloff,zero`, airborne
 `CSP_ORACLE_SOLVE=airborne`. `count` crashes tc_thermal in +0x8cae80 (the car has no per-count data to
 read), so it ran without it; the count branch runs naturally on VRC and tc_cosmic. Not reached: the 2D map
-table at cfg+0x208 (no car has one; ported, marked `unproven:` with its one-time log line). The first run
+table at cfg+0x208 (`SLIP_CURVE_X_MAP`; proven in Resume 30 on tc_tester). The first run
 differed only in NaN sign bits on BDC S14's wheel 0 at spawn: LLVM turns the ±1 product into a negation
 (xor of the sign bit) where CSP multiplies; the products use `tyre_finish`'s x86 `mul` now.
 
@@ -3443,6 +3443,43 @@ differed only in NaN sign bits on BDC S14's wheel 0 at spawn: LLVM turns the ±1
 +0x27f8710 is 0 (a CPU without FMA3). `CSP_ORACLE_MATHS=tanf` with `--maths` runs both bodies over all
 2^32 inputs against `rustyac_math::pure::tanf`: 0 differ on both (and 0 from the UCRT's): the port is right whichever body the CPU takes. **wasm:** clippy for wasm32-unknown-unknown
 and wasm32-wasip1 (the repo sysroot) on `rustyac-physics` with `csp::sctm`: clean.
+
+### C5l Resume 30: the 2D maps, C8, BDC S14's rows
+
+**The 2D maps** (cfg+0x208 and the rest, `tools/csp_oracle/testcars.py`). The keys are tyres.ini's
+`SLIP_CURVE_X_MAP` (cfg+0x208 + 8 per axle), `SLIP_CURVE_Y_MAP` (+0x218), `CAMBER_PRESSURE_LOAD_GAIN_LAT_MAP` (+0x268)
+and `CAMBER_PRESSURE_LOAD_STRETCH_LAT_MAP` (+0x278) (`csp::tyre_compound`'s `MAPS`). tc_thermal had the slip maps,
+but on `[FRONT]` while its default compound is `INDEX=1`, so no run reached them. Now tc_tester carries both slip
+maps on its default compound (front an inline table and a file, rear a table whose first key's y is below 0, so the
+signed branch runs) and tc_cosmic the two camber maps on its own (`INDEX=2`; the camber maps need the model's camber
+curve, which only the VRC-based car has). 1000 steps each, natural:
+
+| run | what ran | differ |
+|---|---|---|
+| kind `Z` tc_tester | `map_or_shape` table 3888, table signed 3884 | 0 of 7772 |
+| kind `Z` tc_cosmic | `camber_grip` with the 2D maps (curve 3825) | 0 of 3825 |
+| kind `^` tc_tester | `solve` map208 table 4000 | 0 of 4000 |
+| kind `^` tc_cosmic | `solve` (map208 none) | 0 of 4000 |
+
+The three `unproven:` markers and their log lines in `csp/sctm.rs` are gone.
+
+**C8, the COSMIC suspension port** (survey only; not written yet; C7 is the test-car task, its coverage table and
+`tc_all`, not a port):
+
+- *Which installed cars have it* (`TYPE=COSMIC` in suspensions.ini, every non-Kunos car, packed ones unpacked with
+  `tools/acd_extract.py`): `vrc_formula_alpha_2025_csp`, `vrc_formula_alpha_2026_csp`, `vrc_formula_beta_2024_csp`,
+  COSMIC on both axles each; plus `tc_cosmic` (alpha 2026 with `[COSMIC] ENABLE_WHEEL_BODIES=1`).
+  `vrc_rhp_showroom_model` has no physics data. The fourth car in csp.sh's `still_refused`, `urd_darche_992_23`, is
+  not COSMIC by this survey (csp.sh's header: the other refusal is a car its maker encrypted for CSP).
+- *What it needs outside the tyre step*: the car build (the cosmic loader +0x873d80, 60 KB with the XOR-decoded key
+  names, decoder +0x896bb0; `car/chassis.rs` refuses the type today); the class `cphys::cphys_suspension_cosmic`
+  (vtable +0x22d4370, 25 slots, about 43 KB of code: the step slot 1 +0x8874f0, +0x888df0 the 10 KB geometry solve
+  with the matrix helpers +0x307830 / +0x307e60, +0x884070 11 KB and +0x88cbb0 15 KB which build its links and
+  wheel bodies, slots 3/4/21/24, +0x891110 the wheel body velocity); the wheel bodies are ODE bodies and joints in
+  the car's world, so the solver side is `csp_world` (ported, C5e) plus whatever joint types they use; CSP's engine
+  maps / fuel flow (+0x8354b0) and the suspension adjustment flush (+0x84dc70) go with it, as the VRC cars reach them.
+- *Size*: about 100 KB of code, maybe 25000 instructions (the loader's share is mostly key reads), so **XL, about
+  10-15 sessions** at 1500-2500 instructions a session, more if the wheel bodies need joint types `csp_world` lacks.
 
 ### Left for the renderer phase (C5l)
 

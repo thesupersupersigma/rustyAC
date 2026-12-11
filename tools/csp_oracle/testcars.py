@@ -22,6 +22,8 @@ BASE = "ks_ferrari_488_gt3"
 
 GRIP = "\t20\t60\t90\t120\n0\t0.85\t0.98\t1.0\t0.9\n0.5\t0.8\t0.97\t1.0\t0.88\n1\t0.75\t0.95\t0.99\t0.85\n"
 INLINE = "(20,0=0.9|80,0=1|110,0=0.92|20,1=0.95|80,1=1|110,1=0.9)"
+# a 2D table whose first key's y is negative, over a wheel's load in N
+SIGNED = "(1000,-0.5=0.9|5000,-0.5=1|1000,0.5=0.95|5000,0.5=1.02)"
 
 
 def junction(link, target):
@@ -166,6 +168,12 @@ def tester(t, c):
     t.set("FRONT_1", "PRESSURE_GAIN_MAP", INLINE)
     t.set("REAR_1", "PRESSURE_GAIN_MAP", "tc_grip.2Dlut")
     (c / "data/tyre_tester.ini").write_text("")
+    # C5l Resume 30: SCTM::solve's 2D maps (cfg+0x208 / +0x218 + 8·axle), load by combined slip; the rear X
+    # map's first key has y < 0, so the body signs the slip by side (+0x68fd60, +0x68f640)
+    t.set("FRONT_1", "SLIP_CURVE_X_MAP", INLINE)
+    t.set("REAR_1", "SLIP_CURVE_X_MAP", SIGNED)
+    t.set("FRONT_1", "SLIP_CURVE_Y_MAP", "tc_grip.2Dlut")
+    t.set("REAR_1", "SLIP_CURVE_Y_MAP", SIGNED)
 
 
 def cosmic(t, c):
@@ -175,6 +183,10 @@ def cosmic(t, c):
     i = Ini(f.read_text(encoding="latin-1"))
     i.set("COSMIC", "ENABLE_WHEEL_BODIES", "1")
     f.write_text(i.text(), encoding="latin-1", newline="")
+    # C5l Resume 30: SCTM's camber 2D maps (+0x68f820, cfg+0x268 / +0x278) on the default compound (INDEX=2);
+    # they need the model's camber curve, which VRC has and the 488-based cars do not
+    t.set("FRONT_2", "CAMBER_PRESSURE_LOAD_GAIN_LAT_MAP", INLINE)
+    t.set("REAR_2", "CAMBER_PRESSURE_LOAD_STRETCH_LAT_MAP", "tc_grip.2Dlut")
 
 
 CARS = {"tc_thermal": thermal, "tc_master": master, "tc_v3": old, "tc_nofk": no_fk, "drm_aero": own_rain, "tc_inertia": inertia, "tc_tester": tester, "tc_cosmic": cosmic}

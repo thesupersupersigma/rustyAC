@@ -108,9 +108,7 @@ pub fn map_or_shape(map: Option<Map>, i: &MapIn) -> f32 {
     match map {
         Some(Map::Constant(v)) => v.abs(),
         Some(Map::Table { y0, eval }) => {
-            // unproven: no car here has the 2D map (kind Z forces only the constant holder)
-            static LOGGED: std::sync::Once = std::sync::Once::new();
-            LOGGED.call_once(|| eprintln!("CSP tyres: SCTM's 2D map table (+0x68f640) ran (unproven: csp/sctm.rs map_or_shape)"));
+            // proven on tc_tester's SLIP_CURVE_Y_MAP, y0 >= 0 and < 0 (C5l Resume 30, kind Z)
             let mut y = i.shape.s;
             if !(y0 >= 0.0) {
                 let s = if 0.0 > i.t2f4 { -y } else { y };
@@ -202,9 +200,7 @@ pub fn camber_grip(i: &CamberIn, m2: Option<Map>, m3: Option<Map>) -> f32 {
         None => otherwise,
         Some(Map::Constant(v)) => v,
         Some(Map::Table { eval, .. }) => {
-            // unproven: no car here has the 2D maps (kind Z forces only the constant holder)
-            static LOGGED: std::sync::Once = std::sync::Once::new();
-            LOGGED.call_once(|| eprintln!("CSP tyres: SCTM's camber 2D maps (+0x68f820) ran (unproven: csp/sctm.rs camber_grip)"));
+            // proven on tc_cosmic's CAMBER_PRESSURE_LOAD_*_LAT_MAP (C5l Resume 30, kind Z)
             eval(i.t348, i.x)
         }
     };
@@ -412,9 +408,7 @@ pub fn solve(mut i: SolveIn) -> Solved {
     let mag = match i.map208 {
         Some(Map::Constant(v)) => v.abs(),
         Some(Map::Table { y0, eval }) => {
-            // unproven: no car here has the 2D map at cfg+0x208
-            static LOGGED: std::sync::Once = std::sync::Once::new();
-            LOGGED.call_once(|| eprintln!("CSP tyres: SCTM's 2D map at cfg+0x208 (+0x68fd60) ran (unproven: csp/sctm.rs solve)"));
+            // cfg+0x208 = SLIP_CURVE_X_MAP: proven on tc_tester, y0 >= 0 and < 0 (C5l Resume 30, kind ^)
             eval(i.t2ec, if y0 >= 0.0 { comb } else { mul(sign(!(0.0 > i.t2f8)), comb) }).abs()
         }
         None => {
