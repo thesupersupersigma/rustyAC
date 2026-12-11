@@ -87,6 +87,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 | C5l s1 part 1. survey | record on: 60 functions per step vs 22; CSP's own ray grid, contact and forces (11 rows); all ten BDC cars the same path; about 10-14 sessions, stopped before a port |
 | C5l Resume 17. car mesh on the track | `rustyac_ode::csp_collide` takes a car mesh collider against the track (+0x92ce22): tagged surface (mode 28902, plane-space motion), the normal smoothing (`SMOOTH_COLLISIONS` on now and off at the core's creation; per-world state), the soft branch (d² on mu, bounce, erp/cfm and the callback's mass scale); kind `j` tc_thermal lap 917 calls (351 mesh, 214 soft) 0 differ, forced (`CSP_ORACLE_JOINTS=1`) 730 / 0 with every branch; callback 0 mass scales differ, pin taken out; BDC S14's lap makes no contact; `csp_hit` NaN speed fix |
 | C5l Resume 26. row 8 | not reached in a race: +0x6a84a0 runs only from CSP's detour of acs `addTyreForcesV10`, which acs's own `Tyre::step` calls, which CSP's record step runs only for a car without an extension, and the detour then finds none (one lookup by car+0x3e9c, one by t+0x654). Callees named (camber with CSP's UCRT `asinf`, `_fdtest`, SCTM static DY/DX, the dirt detour); ports kept as scratch patches, not committed; fresh area 67/67; NaN rules unit test from CSP's captured inputs |
+| C5l Resume 30. 2D maps, C8, BDC S14's functions | the 2D maps (cfg+0x208 and the camber maps) proven on tc_tester/tc_cosmic (kinds `Z`, `^`); C7 is the test-car task, the COSMIC port is **C8** (survey: three VRC cars plus tc_cosmic, XL 10-15 sessions); every one of BDC S14's 22 functions placed: ported and proven in process (kinds `~`, `+`: `csp::tyre_sectors`, `csp::tyre_heat` with +0x6ad790 and +0x8f15d0 that Resume 28's list missed, `csp::hub_camber`, `csp::core_body::vector_to_world`) or found not to need a port (the shared-memory export, scene plumbing, glue); csp case `kinds bdc_streetspec_s14_v4` (every in-process kind, 300 steps, about 12 s). Left: S14 0, tc_tester 2430, tc_thermal 2696 instructions; S14's row needs the wiring |
 | C5l Resume 29. names, who needs what, SCTM::solve's body | IDA names: the VRC/tc_cosmic "extension objects" are CSP's COSMIC suspension (`cphys_suspension_cosmic`), +0x8354b0 its engine maps, so those rows (1905 instructions) go with the COSMIC port (C8; Resume 30: not C7, which is the test-car task); order from now on BDC S14 (1939 left), tc_tester, tc_thermal (4635 for the three); SCTM::solve's body and detour `csp::sctm::solve` / `detour` kind `^` 0 differ on five cars natural, forced and airborne (and f2004's acs branch); CSP's tanf without FMA3 = `pure::tanf` over 2^32; about 4-6 sessions left |
 | C5l Resume 28. inventory, SCTM callees, row 8 | the inventory of every CSP function an extended car's step reaches (five cars, 4630 breaks from the running game): 7429 instructions left to port in 44 functions (row 8's body 1958, SCTM::solve's body 920, the VRC/cosmic extension objects ~1900, row 11 ~850, row 10's tail ~680, CSP's thermal hooks ~360), about 6-8 sessions with the wiring; SCTM::solve's seven callees `csp::sctm` kind `Z` 0 differ natural and forced; row 8 is reached (VRC, RSS 3, the test cars) and its callees are proven (kind `%`: `W` was row 7's); tanf = `pure::tanf` |
 | C5l Resume 27. SCTM::solve, the ghost category, row 8 count, getPhysicsState | +0x69100e is CSP's `SCTM::solve` detour calling its own body +0x68fd60 for every wheel of every extended car (from acs `Tyre::addTyreForces`): on the wiring's path, ~2.4k new instructions, about 2 sessions; csp_oracle's ghost track gives the objects their real category back (mask dropped, f2004 lap IDENTICAL); CSP rows fail if row 8 is entered (0 on f2004 and BDC S14); the getPhysicsState hook +0x590220 named (wheel speeds low-passed 0.25 against the buffer's old values, `acc_g` ramp, plane from +0x1111d20), not ported (0.5-1 session); row 8's callees committed unproven; wiring not started |
@@ -113,7 +114,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Resume 27 found CSP's own `SCTM::solve` body (+0x68fd60) on every extended car's path. Resume 28 took the inventory from the running game ("C5l Resume 28": 44 functions, 7429 instructions left), ported and proved SCTM::solve's seven callees (`csp::sctm`) and found row 8 reached after all (VRC, RSS 3, the test cars; its callees proven). Resume 29 named the rest (the VRC/tc_cosmic rows are CSP's COSMIC suspension: C7), set the order (BDC S14's rows, then tc_tester's, then tc_thermal's) and ported and proved SCTM::solve's body and detour (`csp::sctm::solve`, kind `^`). Next: BDC S14's rows ("C5l Resume 29"), then row 8's body, then the rest, then the wiring (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 4-6 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Resume 27 found CSP's own `SCTM::solve` body (+0x68fd60) on every extended car's path. Resume 28 took the inventory from the running game ("C5l Resume 28": 44 functions, 7429 instructions left), ported and proved SCTM::solve's seven callees (`csp::sctm`) and found row 8 reached after all (VRC, RSS 3, the test cars; its callees proven). Resume 29 named the rest (the VRC/tc_cosmic rows are CSP's COSMIC suspension: C8, its own task), set the order (BDC S14's rows, then tc_tester's, then tc_thermal's) and ported and proved SCTM::solve's body and detour (`csp::sctm::solve`, kind `^`). Resume 30 proved the 2D maps, surveyed C8 and placed all of BDC S14's functions (ported and proven in process, or no port needed; csp case `kinds bdc_streetspec_s14_v4`). Next: S14's wiring (the record branch of the port's tyre step), then row 8's body for tc_tester, then tc_thermal's glue (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3-5 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -3252,24 +3253,24 @@ through the track load take over 20 minutes), the `.` suffix (plain break at an 
 | +0x2bace0 | std vector growth (operator new) | 29 | 591 / 13041 / 13012 / 612 / 13043 | - | oracle main.rs | no port |
 | +0x307830 | 4x4 float matrix multiply in place (SSE; generic, reached only from the COSMIC step) | 68 | 0 / 4400 / 0 / 0 / 0 | - | - | port |
 | +0x307e60 | matrix rotate by an angle (sinf/cosf; generic, reached only from the COSMIC step) | 212 | 0 / 8800 / 0 / 0 / 0 | - | - | port |
-| +0x576770 | row 11 record step: body force | 29 | 100 / 100 / 100 / 100 / 100 | - | - | port |
-| +0x5767e0 | row 11 record step: body torque | 29 | 100 / 100 / 100 / 100 / 100 | - | - | port |
-| +0x588cd0 | row 11 record step body | 595 | 100 / 100 / 100 / 100 / 100 | - | - | port |
+| +0x576770 | row 11 record step: body force | 29 | 100 / 100 / 100 / 100 / 100 | - | - | no port (shm export) |
+| +0x5767e0 | row 11 record step: body torque | 29 | 100 / 100 / 100 / 100 / 100 | - | - | no port (shm export) |
+| +0x588cd0 | row 11 record step body | 595 | 100 / 100 / 100 / 100 / 100 | - | - | no port (shm export) |
 | +0x5897d0 | see collider.rs | 935 | 100 / 100 / 100 / 100 / 100 | collider.rs | oracle main.rs | done |
 | +0x692530 | record step's debug readout (reads its Sim only) | 154 (7 chunks) | 800 / 800 / 800 / 800 / 800 | - | oracle main.rs | no port |
 | +0x72d200 | see tyre_contact.rs | 59 | 5818 / 10076 / 9384 / 6984 / 10067 | tyre_contact.rs, tyre_end.rs, tyre_rate.rs | %, E, J, X | done |
-| +0x763070 | row 11 record step | 118 (3 chunks) | 100 / 100 / 100 / 100 / 100 | - | - | port |
+| +0x763070 | row 11 record step | 118 (3 chunks) | 100 / 100 / 100 / 100 / 100 | - | - | no port (shm export) |
 | +0x8354b0 | CSP's engine maps and fuel flow step (`__EXT_ENGINEMAP_UP`, "Engine Map", "Fuel flow (kg/hr): "; the controls button +0x13b87c0, LUTs) | 528 | 0 / 100 / 0 / 0 / 100 | - | - | port |
 | +0x8874f0 | `cphys::cphys_suspension_cosmic` vtable +0x22d4370 slot 1: the COSMIC suspension's step (calls +0x307830/+0x307e60) | 314 (3 chunks) | 0 / 4400 / 0 / 0 / 3600 | - | - | port |
 | +0x91b5e0 | see csp_core.rs | 64 | 100 / 100 / 100 / 100 / 100 | csp_core.rs | - | done |
 | +0x9347a0 | see csp_core.rs | 39 | 200 / 200 / 200 / 200 / 200 | csp_core.rs | core | done |
 | +0x934ec0 | see csp_core.rs | 42 | 1400 / 1400 / 1400 / 1400 / 1400 | csp_core.rs | core | done |
-| +0x934f90 | csp_core point transform (doubles) | 42 | 100 / 100 / 100 / 100 / 100 | - | - | port |
+| +0x934f90 | csp_core point transform (doubles) | 42 | 100 / 100 / 100 / 100 / 100 | core_body.rs | + (R30) | done |
 | +0x936db0 | see csp_core.rs | 26 | 100 / 100 / 100 / 100 / 100 | csp_core.rs | core | done |
 | +0x937620 | see csp_core.rs | 43 (3 chunks) | 3000 / 1600 / 4200 / 3800 / 1400 | csp_core.rs | core | done |
-| +0x118a080 | extension lookup by car+0x3e9c, then (acs + tyre step) | 54 | 2000 / 0 / 3200 / 2800 / 0 | - | - | port |
+| +0x118a080 | extension lookup by car+0x3e9c, then (acs + tyre step) | 54 | 2000 / 0 / 3200 / 2800 / 0 | hub_camber.rs | + (R30, block forced) | done |
 | +0x13b87c0 | controls button state (the Lua host's hooked key) | 31 (3 chunks) | 0 / 100 / 0 / 0 / 100 | - | - | input, no physics |
-| +0x142b2a0 | row 11 record step | 73 | 100 / 100 / 100 / 100 / 100 | - | - | port |
+| +0x142b2a0 | row 11 record step | 73 | 100 / 100 / 100 / 100 / 100 | - | - | no port (shm export) |
 | +0x14a2120 | see lut.rs | 51 | 800 / 1000 / 800 / 800 / 1000 | lut.rs, tyre_finish.rs, tyre_rate.rs | - | done |
 | +0x14a3780 | lut::segment (inline in csp::lut) | 73 (3 chunks) | 0 / 1700 / 0 / 0 / 1700 | lut.rs, tyre_rate.rs | - | done |
 | +0x15d0810 | record step: name to UTF-8 (WideCharToMultiByte) | 126 | 100 / 100 / 100 / 100 / 100 | - | - | no port |
@@ -3278,16 +3279,16 @@ through the track load take over 20 minutes), the `.` suffix (plain break at an 
 | +0x2b94f0 | std copy (memcpy) | 56 | 0 / 1600 / 1600 / 0 / 1600 | - | - | no port |
 | +0x2bad90 | std copy (memcpy) | 46 (3 chunks) | 0 / 1200 / 1200 / 0 / 1200 | - | - | no port |
 | +0x2bafe0 | std allocation | 30 | 0 / 12400 / 12400 / 0 / 12400 | - | - | no port |
-| +0x2bbcf0 | virtual getter glue (vtable +0x58) | 12 | 300 / 300 / 300 / 300 / 300 | - | - | with its caller |
-| +0x2bbd30 | virtual getter glue (vtable +0x68) | 12 | 800 / 800 / 800 / 800 / 800 | - | - | with its caller |
+| +0x2bbcf0 | virtual getter glue (vtable +0x58) | 12 | 300 / 300 / 300 / 300 / 300 | - | - | done (with +0x6a0570) |
+| +0x2bbd30 | virtual getter glue (vtable +0x68) | 12 | 800 / 800 / 800 / 800 / 800 | - | - | done (with +0x6a0570) |
 | +0x2be0a0 | see tyre_end.rs | 26 | 10400 / 7600 / 10400 / 10400 / 7600 | tyre_end.rs, tyre_finish.rs, tyre_grid.rs | - | done |
-| +0x2c60e0 | CSP's callback list (empty without scripts) | 21 | 400 / 400 / 400 / 400 / 400 | - | oracle main.rs | with its caller |
-| +0x2c85f0 | callback list glue | 17 | 400 / 400 / 400 / 400 / 400 | - | - | with its caller |
+| +0x2c60e0 | CSP's callback list (empty without scripts) | 21 | 400 / 400 / 400 / 400 / 400 | - | oracle main.rs | done (with +0x6a0570) |
+| +0x2c85f0 | callback list glue | 17 | 400 / 400 / 400 / 400 / 400 | - | - | done (with +0x6a0570) |
 | +0x2cad10 | std allocation | 33 | 0 / 1200 / 1200 / 0 / 1200 | - | - | no port |
 | +0x2e4370 | std vector reserve | 11 | 491 / 538 / 509 / 509 / 540 | - | - | no port |
 | +0x334eb0 | row 10 tail | 48 (3 chunks) | 0 / 400 / 400 / 0 / 400 | - | - | port |
 | +0x5ad600 | CSP's Curve::getCubicSplineValue path (clamped spline) | 25 | 0 / 258 / 0 / 0 / 255 | - | - | port |
-| +0x5ad680 | CSP's Curve::getValue hook (linear, TLS tag) | 26 | 1200 / 1716 / 1200 / 1600 / 1710 | - | - | port |
+| +0x5ad680 | CSP's Curve::getValue hook (linear, TLS tag) | 26 | 1200 / 1716 / 1200 / 1600 / 1710 | tyre_d.rs | D (R30: linear) | done |
 | +0x67e0d0 | air glue (calls +0xb10410) | 43 | 0 / 400 / 400 / 0 / 400 | - | - | with its caller |
 | +0x68fd60 | CSP's SCTM::solve body (`csp::sctm::solve`, Resume 29) | 920 (4 chunks) | 400 / 400 / 400 / 400 / 400 | sctm.rs | D, Z, ^ | done |
 | +0x690f70 | CSP's SCTM::solve detour (S14; the others enter the body from row 8; `csp::sctm::detour`) | 49 | 400 / 0 / 0 / 0 / 0 | sctm.rs | ^ | done |
@@ -3310,15 +3311,17 @@ through the track load take over 20 minutes), the `.` suffix (plain break at an 
 | +0x6abef0 | see tyre_grid.rs | 138 | 491 / 538 / 509 / 509 / 540 | tyre_grid.rs | Y | done |
 | +0x6ac0c0 | layered thermal vector copy (o+0x238 >= 4) | 78 (3 chunks) | 0 / 400 / 400 / 0 / 400 | - | - | port |
 | +0x6aca80 | see tyre_grid.rs | 78 | 79600 / 54000 / 79600 / 79600 / 54000 | tyre_grid.rs | - | done |
-| +0x6ad300 | CSP's TyreThermalModel::getCurrentCPTemp hook | 80 (3 chunks) | 800 / 134 / 46 / 821 / 240 | - | - | port |
-| +0x6adb60 | CSP's TyreThermalModel::step hook | 80 (3 chunks) | 400 / 400 / 400 / 400 / 400 | - | - | port |
-| +0x6adcc0 | row 10 tail (from acs+0x284ef5) | 143 (7 chunks) | 400 / 400 / 400 / 400 / 400 | - | - | port |
-| +0x6ae380 | CSP's TyreThermalModel::addThermalInput hook | 25 | 400 / 0 / 0 / 400 / 0 | - | - | port |
-| +0x6ae3f0 | its body | 101 | 400 / 0 / 0 / 400 / 0 | - | - | port |
+| +0x6ad300 | CSP's TyreThermalModel::getCurrentCPTemp hook | 80 (3 chunks) | 800 / 134 / 46 / 821 / 240 | tyre_heat.rs | + (R30) | done |
+| +0x6adb60 | CSP's TyreThermalModel::step hook | 80 (3 chunks) | 400 / 400 / 400 / 400 / 400 | tyre_heat.rs | + (R30) | done |
+| +0x6ad790 | CSP's practical temperature (the step hook's +0xc8; missing from Resume 28's list; VRC not run) | 228 | 400 / 0 / 400 / 400 / 400 | tyre_heat.rs | + (R30, counts 1-3 forced) | done |
+| +0x6adcc0 | row 10 tail (from acs+0x284ef5) | 143 (7 chunks) | 400 / 400 / 400 / 400 / 400 | tyre_heat.rs | + (R30) | done |
+| +0x8f15d0 | setTemperature's layer fill (missing from Resume 28's list; VRC not run) | 54 | 0 / 0 / 1074 / 0 / 2800 | tyre_heat.rs | + (R30) | done |
+| +0x6ae380 | CSP's TyreThermalModel::addThermalInput hook | 25 | 400 / 0 / 0 / 400 / 0 | tyre_heat.rs | + (R30) | done |
+| +0x6ae3f0 | its body | 101 | 400 / 0 / 0 / 400 / 0 | tyre_heat.rs | + (R30, road code forced) | done |
 | +0x6f06d0 | see tyre_proc.rs | 53 | 3 / 3 / 3 / 3 / 3 | tyre_proc.rs | X | done |
 | +0x83f440 | row 10 tail | 49 | 0 / 400 / 400 / 0 / 400 | - | - | port |
 | +0x83f500 | row 10 tail | 48 (3 chunks) | 0 / 400 / 400 / 0 / 400 | - | - | port |
-| +0x83f5a0 | row 10 tail | 46 | 400 / 400 / 400 / 400 / 400 | - | - | port |
+| +0x83f5a0 | row 10 tail | 46 | 400 / 400 / 400 / 400 / 400 | - | - | no port (std fill, inside +0x8c97a0) |
 | +0x84dc70 | pending suspension adjustment flush: car+0x1188 / +0x118c (flag +0x1190) into the front / rear suspension's per-type field (+0x84a030: type byte +0x36 1/2/4/5) | 29 | 0 / 100 / 0 / 0 / 100 | - | - | port |
 | +0x886be0 | see tyre_finish.rs | 231 | 0 / 100 / 0 / 0 / 100 | tyre_finish.rs | - | done |
 | +0x887030 | see tyre_finish.rs | 253 (5 chunks) | 0 / 100 / 0 / 0 / 100 | tyre_finish.rs | - | done |
@@ -3330,7 +3333,7 @@ through the track load take over 20 minutes), the `.` suffix (plain break at an 
 | +0x8c8ff0 | see tyre_rate.rs | 91 | 400 / 400 / 400 / 400 / 400 | tyre_rate.rs | - | done |
 | +0x8c9150 | see tyre_rate.rs | 29 | 400 / 400 / 400 / 400 / 400 | tyre_rate.rs | - | done |
 | +0x8c9760 | see tyre_finish.rs | 11 | 400 / 400 / 400 / 400 / 400 | tyre_finish.rs | - | done |
-| +0x8c97a0 | row 10 tail | 314 (9 chunks) | 400 / 400 / 400 / 400 / 400 | - | - | port |
+| +0x8c97a0 | row 10 tail | 314 (9 chunks) | 400 / 400 / 400 / 400 / 400 | tyre_sectors.rs | ~ (R30) | done |
 | +0x8ca8f0 | see tyre_proc.rs | 322 (3 chunks) | 0 / 47600 / 0 / 0 / 47600 | tyre_proc.rs | - | done |
 | +0x8cae10 | see tyre_proc.rs | 23 | 0 / 47600 / 0 / 0 / 47600 | tyre_proc.rs | E | done |
 | +0x8cae80 | see tyre_end.rs | 539 (9 chunks) | 308 / 258 / 291 / 291 / 255 | tyre_end.rs, tyre_slip.rs | D, X, oracle main.rs | done |
@@ -3341,8 +3344,8 @@ through the track load take over 20 minutes), the `.` suffix (plain break at an 
 | +0x91b510 | see csp_core.rs | 39 | 1418 / 6772 / 3038 / 3026 / 2318 | csp_core.rs | - | done |
 | +0x91b740 | see csp_core.rs | 47 | 800 / 662 / 691 / 691 / 1170 | csp_core.rs | - | done |
 | +0x91b840 | see csp_core.rs | 36 | 400 / 400 / 400 / 400 / 400 | csp_core.rs | - | done |
-| +0x922390 | row 6 surface lookup per hit | 18 | 800 / 800 / 800 / 800 / 800 | - | - | port |
-| +0x9229f0 | row 6 surface lookup (thread cache) | 75 | 800 / 800 / 800 / 800 / 800 | - | C/R | port |
+| +0x922390 | row 6 surface lookup per hit | 18 | 800 / 800 / 800 / 800 / 800 | - | - | no port (scene plumbing) |
+| +0x9229f0 | row 6 surface lookup (thread cache) | 75 | 800 / 800 / 800 / 800 / 800 | - | C/R | no port (Core::embree_ready) |
 | +0x922c00 | see csp_ray.rs | 1863 | 491 / 538 / 509 / 509 / 540 | csp_ray.rs | C/R | done |
 | +0x933e30 | see csp_core.rs | 26 | 800 / 662 / 691 / 691 / 1170 | csp_core.rs | core | done |
 | +0x936fc0 | see csp_core.rs | 20 | 1018 / 324 / 1119 / 1113 / 1019 | csp_core.rs | core | done |
@@ -3351,7 +3354,7 @@ through the track load take over 20 minutes), the `.` suffix (plain break at an 
 | +0xb0fcc0 | see air.rs | 308 (3 chunks) | 400 / 1600 / 1600 / 400 / 1600 | air.rs | oracle main.rs | done |
 | +0xb102a0 | see tyre_finish.rs | 77 | 400 / 400 / 400 / 400 / 400 | tyre_finish.rs | - | done |
 | +0xb10410 | see air.rs | 82 | 0 / 400 / 400 / 0 / 400 | air.rs | oracle main.rs | done |
-| +0xf32f00 | row 10 tail (post-step state) | 29 | 600 / 600 / 600 / 600 / 600 | - | oracle main.rs | port |
+| +0xf32f00 | row 10 tail (post-step state) | 29 | 600 / 600 / 600 / 600 / 600 | - | oracle main.rs | no port (script context getter) |
 | +0xf4c6f0 | profiler scope (QueryPerformanceCounter) | 82 (3 chunks) | 0 / 66 / 137 / 131 / 104 | - | - | no port |
 | +0xf4ca00 | profiler scope begin | 72 | 600 / 666 / 737 / 731 / 704 | - | - | no port |
 | +0xf4cb70 | profiler scope end | 79 | 600 / 666 / 737 / 731 / 704 | - | - | no port |
@@ -3480,6 +3483,44 @@ The three `unproven:` markers and their log lines in `csp/sctm.rs` are gone.
   maps / fuel flow (+0x8354b0) and the suspension adjustment flush (+0x84dc70) go with it, as the VRC cars reach them.
 - *Size*: about 100 KB of code, maybe 25000 instructions (the loader's share is mostly key reads), so **XL, about
   10-15 sessions** at 1500-2500 instructions a session, more if the wheel bodies need joint types `csp_world` lacks.
+
+**BDC S14's functions.** Every one of the 22 is placed (the inventory table above says which):
+
+| rva | what it is | how |
+|---|---|---|
+| +0x8c97a0 (+0x83f5a0 a std fill inside it) | the tyre's contact sectors (count, weights, triples) | `csp::tyre_sectors`, kind `~`, 0 differ S14 / tc_tester / tc_cosmic |
+| +0x6ae380 / +0x6ae3f0 | CSP's `TyreThermalModel::addThermalInput` hook | `csp::tyre_heat::add_thermal_input`, kind `+`, road code forced too |
+| +0x6ad300 | `getCurrentCPTemp` hook | `csp::tyre_heat::cp_temp`, kind `+` (CSP's branch on tc_thermal) |
+| +0x6adcc0 (+0x8f15d0) | `setTemperature` hook, its layer fill | `csp::tyre_heat::set_patches` / `fill_layers`, kind `+` |
+| +0x6adb60 (+0x6ad790) | `step` hook, the practical temperature | `csp::tyre_heat::step_plan` / `step_grip` / `practical`, kind `+`, counts 1-3 forced |
+| +0x118a080 | `Suspension::getHubWorldMatrix` hook (static camber + a block's degrees) | `csp::hub_camber`, kind `+`; no installed car has the block, so `CSP_ORACLE_HUB_DEG` forces one (2.5, -1.25: 32992 calls, 0 differ) |
+| +0x934f90 | the body's R v in doubles | `csp::core_body::vector_to_world`, kind `+`, 0 differ on four cars |
+| +0x5ad680 | CSP's `Curve::getValue` hook | already `csp::tyre_d::linear` (kind `D`) |
+| +0x588cd0, +0x142b2a0, +0x763070, +0x576770, +0x5767e0 | CSP's shared-memory export (`cphys_data`, `ac_ier_mem`: readouts, kerb flags) | no port: it writes no physics state (a feature for the shm task) |
+| +0x9229f0, +0x922390 | Embree scene getter (lazy build), a lazy singleton | no port: `Core::embree_ready` models it |
+| +0xf32f00 | the script runner's car context getter | no port |
+| +0x2bbcf0, +0x2bbd30, +0x2c60e0, +0x2c85f0 | virtual getter and callback-list glue | with +0x6a0570 (done) |
+
+`who.py` (Resume 29's, with +0x68fd60 +0x690f70) before and after:
+
+| car | before | after |
+|---|---|---|
+| BDC S14 | 22 functions, 1939 instructions | 0 |
+| tc_tester | 24, 4369 | 2, 2430 (row 8's body +0x6a84a0 and +0x69f870) |
+| tc_thermal | 27, 4509 | 7, 2696 |
+| VRC alpha 2026 | 36, 6316 | 17, 4557 (COSMIC: C8) |
+| tc_cosmic | 33, 5623 | 14, 3864 (C8) |
+| all | 35 + glue, 6565 | 17, 4626 |
+
+S14's row stays pinned: the pieces are proven in process but none is wired into the port's tyre step yet (the
+port's car runs only the no-record branch, Task C5k). The pin's reason now says so. The new csp case `kinds
+bdc_streetspec_s14_v4` runs every in-process kind (`T F Y B C D Q E X Z ^ ~ + f M`, then `J P`, two runs: `J` and `X`
+share +0x6a511d) on S14's lap for 300 steps and fails on any difference; about 12 s of oracle time.
+
+**Left after Resume 30**: S14 nothing to port, its wiring (the record branch of the port's tyre step calling the
+ported pieces in CSP's order, state kept across steps: about 1-2 sessions, likely more for the first car); then
+row 8's body +0x6a84a0 (1958) and +0x69f870 (472) for tc_tester and the thermal glue rows for tc_thermal (266):
+about 2 sessions. **About 3-5 sessions** for the C5l cars.
 
 ### Left for the renderer phase (C5l)
 
