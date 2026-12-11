@@ -1040,11 +1040,11 @@ fn never_ran(kind: char) -> bool {
     NEVER_RAN.fetch_or(armed, Ordering::Relaxed);
     armed
 }
-/// Task C5l Resume 30: `never_ran` for kinds shared by several functions: whether a kind `+` break at
+/// Task C5l Resume 30: `never_ran` for kinds shared by several functions: whether a `kind` break at
 /// one of `rvas` is armed (and the run then fails; other kinds, the core case's, may break there too)
-fn never_ran_at(rvas: &[usize]) -> bool {
+fn never_ran_at(kind: char, rvas: &[usize]) -> bool {
     let dll = DLL_BASE.load(Ordering::Relaxed);
-    let armed = BREAKS.lock().unwrap().iter().any(|&(a, _, k)| k == '+' && rvas.contains(&a.wrapping_sub(dll)));
+    let armed = BREAKS.lock().unwrap().iter().any(|&(a, _, k)| k == kind && rvas.contains(&a.wrapping_sub(dll)));
     NEVER_RAN.fetch_or(armed, Ordering::Relaxed);
     armed
 }
@@ -1345,6 +1345,8 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         let dll = DLL_BASE.load(Ordering::Relaxed);
         match at - dll {
             0x8c_97a0 => sectors::enter(context),
+            0x6a_0711 => sectors::enter_prologue(context),
+            0x6a_089b => sectors::leave_prologue(context, step),
             _ => sectors::leave(context, step, at),
         }
     } else if step != usize::MAX && dump == 'D' {

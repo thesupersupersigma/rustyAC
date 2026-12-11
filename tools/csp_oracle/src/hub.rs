@@ -123,7 +123,7 @@ pub fn finish() -> String {
             let mut o = format!("vector to world (+0x934f90): {} calls {} differ\n", g.1[0], g.1[1]);
             g.2.iter().for_each(|l| o.push_str(&format!("{l}\n")));
             o
-        } else if crate::never_ran_at(&[0x93_4f90]) {
+        } else if crate::never_ran_at('+', &[0x93_4f90]) {
             "vector to world (+0x934f90): FAILED, armed and never ran\n".to_string()
         } else {
             String::new()
@@ -134,7 +134,7 @@ pub fn finish() -> String {
 
 fn camber_finish() -> String {
     let Some((n, lines)) = TALLY.lock().unwrap().take() else {
-        return if crate::never_ran_at(&[0x118_a080]) { "hub camber (+0x118a080): FAILED, armed and never ran\n".to_string() } else { String::new() };
+        return if crate::never_ran_at('+', &[0x118_a080]) { "hub camber (+0x118a080): FAILED, armed and never ran\n".to_string() } else { String::new() };
     };
     // the port's "through" against CSP's: every call through the camber reached +0x118a13d
     let wrong = n[2] + n[4].abs_diff(n[1]);

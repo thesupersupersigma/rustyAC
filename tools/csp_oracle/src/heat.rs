@@ -5,14 +5,16 @@
 //! the return CSP's inputs are compared bit for bit.
 
 use crate::read;
+use rustyac_physics::tyre::{TyreThermalPatch, VanillaTyreThermalModel};
 use rustyac_physics::csp::tyre_heat::{add_thermal_input, cp_temp, fill_layers, practical, set_patches, step_grip, step_plan, HeatIn, ThermalExt, ThermalObj};
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
-/// return address, the model, the port's inputs (addThermalInput) or its temperature (getCurrentCPTemp, None: acs's)
-type Open = (usize, usize, Result<Vec<f32>, Option<f32>>);
+/// return address, the model, the port's inputs (addThermalInput) or its temperature (getCurrentCPTemp:
+/// CSP's branch, else acs's original on the same model, the hook's tail call)
+type Open = (usize, usize, Result<Vec<f32>, Result<f32, f32>>);
 /// setTemperature: return address, every float the port wrote or kept (address, value)
 type OpenSet = (usize, Vec<(usize, f32)>);
 /// +0x6ad790: return address and what it read
@@ -63,6 +65,8 @@ struct Tally {
     coded: usize,
     /// getCurrentCPTemp: calls, differ, CSP's branch
     cp: [usize; 3],
+    /// setTemperature: CSP objects with the grid-fill byte (+0x258) set
+    fill: usize,
     /// setTemperature: calls, differ, floats compared, CSP objects reached
     set: [usize; 4],
     /// +0x6ad790: calls, differ, acs's original, no block / count 1 / 2-3 / 4+ (blended)
@@ -140,9 +144,16 @@ pub unsafe fn enter_cp(context: usize) {
         let t: Vec<f32> = vec::<[f32; 10]>(model + 8, 40).iter().map(|p| p[6]).collect();
         cp_temp(read(o + 0x238), &triples, &weights, &layers, &t)
     };
+    let port = port.ok_or_else(|| acs_model(model).get_current_cp_temp(read(context + 0x1b0)));
     let ret = read::<usize>(rsp);
     OPEN.with(|o| o.borrow_mut().push((ret, model, Err(port))));
     crate::arm_return(ret, '+');
+}
+
+/// acs's TyreThermalModel as its getCurrentCPTemp reads it (the patches' T, the phase, +0xcc).
+unsafe fn acs_model(model: usize) -> VanillaTyreThermalModel {
+    let patches = vec::<[f32; 10]>(model + 8, 40).iter().map(|p| TyreThermalPatch { t: p[6], ..Default::default() }).collect();
+    VanillaTyreThermalModel { elements: read(model), stripes: read(model + 4), patches, phase: read(model + 0x20), camber_spread_k: read(model + 0xcc), ..Default::default() }
 }
 
 /// +0x6adcc0 (setTemperature's hook) at its entry: t (xmm1), the mask (r8b).
@@ -162,6 +173,9 @@ pub unsafe fn enter_set(context: usize) {
         for k in 0..read::<i32>(o + 0x240).max(0) as usize {
             let obj = read::<usize>(read::<usize>(o + 8) + 1528 * k + 0xe8 + 8 * w);
             objects += 1;
+            if read::<u8>(obj + 0x258) != 0 {
+                TALLY.lock().unwrap().get_or_insert_with(Tally::default).fill += 1;
+            }
             out.extend((0..7).map(|f| (obj + 0x28 + 4 * f, t)));
             let grids: Vec<usize> = vec::<[usize; 3]>(obj + 0x1f8, 24).iter().map(|g| g[0]).collect();
             let sizes: Vec<usize> = vec::<[usize; 3]>(obj + 0x1f8, 24).iter().map(|g| g[1].saturating_sub(g[0]) / 40).collect();
@@ -310,8 +324,13 @@ pub unsafe fn leave(context: usize, step: usize, at: usize) {
         if branch > 0 {
             g.prac[branch] += 1;
         }
+        // None: CSP's tail call into acs's getPracticalTemp, whose getCurrentCPTemp is the hook's (LAST_CP)
+        let port = port.or_else(|| {
+            g.prac[2] += 1;
+            Some((LAST_CP.get() - p.core) * 0.25 + p.core)
+        });
         match port {
-            None => g.prac[2] += 1,
+            None => {}
             Some(x) if x.to_bits() != csp.to_bits() => {
                 g.prac[1] += 1;
                 if g.lines.len() < 8 {
@@ -357,8 +376,11 @@ pub unsafe fn leave(context: usize, step: usize, at: usize) {
             let csp = read::<f32>(context + 0x1a0);
             LAST_CP.set(csp);
             g.cp[0] += 1;
-            if let Some(p) = port {
+            if port.is_ok() {
                 g.cp[2] += 1;
+            }
+            let p = port.unwrap_or_else(|a| a);
+            {
                 if p.to_bits() != csp.to_bits() {
                     g.cp[1] += 1;
                     if g.lines.len() < 8 {
@@ -381,14 +403,14 @@ pub unsafe fn leave(context: usize, step: usize, at: usize) {
 
 pub fn finish() -> String {
     let Some(t) = TALLY.lock().unwrap().take() else {
-        return if crate::never_ran_at(&[0x6a_e3f0, 0x6a_d300, 0x6a_dcc0, 0x6a_d790, 0x6a_db60]) { "heat (+0x6ae3f0): FAILED, armed and never ran\n".to_string() } else { String::new() };
+        return if crate::never_ran_at('+', &[0x6a_e3f0, 0x6a_d300, 0x6a_dcc0, 0x6a_d790, 0x6a_db60]) { "heat (+0x6ae3f0): FAILED, armed and never ran\n".to_string() } else { String::new() };
     };
     let mut out = format!("heat (+0x6ae3f0) over {} steps: {} calls {} differ; road code set {}\n", t.steps, t.checks, t.wrong, t.coded);
-    out.push_str(&format!("set temperature (+0x6adcc0): {} calls {} differ; {} floats compared, CSP thermal objects {}\n", t.set[0], t.set[1], t.set[2], t.set[3]));
+    out.push_str(&format!("set temperature (+0x6adcc0): {} calls {} differ; {} floats compared, CSP thermal objects {} (grid fill set {})\n", t.set[0], t.set[1], t.set[2], t.set[3], t.fill));
     out.push_str(&format!("step hook (+0x6adb60): {} calls {} differ; acs's step kept {}\n", t.step[0], t.step[1], t.step[2]));
     let p = t.prac;
-    out.push_str(&format!("practical (+0x6ad790): {} calls {} differ; acs's {}, no block {} / count 1 {} / 2-3 {} / 4+ {} (blended {})\n", p[0], p[1], p[2], p[3], p[4], p[5], p[6] + p[7], p[7]));
-    out.push_str(&format!("cp temp (+0x6ad300): {} calls {} differ; CSP's branch {}, acs's {}\n", t.cp[0], t.cp[1], t.cp[2], t.cp[0] - t.cp[2]));
+    out.push_str(&format!("practical (+0x6ad790): {} calls {} differ (acs's included); acs's {}, no block {} / count 1 {} / 2-3 {} / 4+ {} (blended {})\n", p[0], p[1], p[2], p[3], p[4], p[5], p[6] + p[7], p[7]));
+    out.push_str(&format!("cp temp (+0x6ad300): {} calls {} differ (acs's included); CSP's branch {}, acs's {}\n", t.cp[0], t.cp[1], t.cp[2], t.cp[0] - t.cp[2]));
     t.lines.iter().for_each(|l| out.push_str(&format!("{l}\n")));
     out
 }
