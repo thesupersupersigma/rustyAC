@@ -114,7 +114,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Resume 27 found CSP's own `SCTM::solve` body (+0x68fd60) on every extended car's path. Resume 28 took the inventory from the running game ("C5l Resume 28": 44 functions, 7429 instructions left), ported and proved SCTM::solve's seven callees (`csp::sctm`) and found row 8 reached after all (VRC, RSS 3, the test cars; its callees proven). Resume 29 named the rest (the VRC/tc_cosmic rows are CSP's COSMIC suspension: C8, its own task), set the order (BDC S14's rows, then tc_tester's, then tc_thermal's) and ported and proved SCTM::solve's body and detour (`csp::sctm::solve`, kind `^`). Resume 30 proved the 2D maps, surveyed C8 and placed all of BDC S14's functions (ported and proven in process, or no port needed; csp case `kinds bdc_streetspec_s14_v4`). Next: S14's wiring (the record branch of the port's tyre step), then row 8's body for tc_tester, then tc_thermal's glue (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3-5 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Resume 27 found CSP's own `SCTM::solve` body (+0x68fd60) on every extended car's path. Resume 28 took the inventory from the running game ("C5l Resume 28": 44 functions, 7429 instructions left), ported and proved SCTM::solve's seven callees (`csp::sctm`) and found row 8 reached after all (VRC, RSS 3, the test cars; its callees proven). Resume 29 named the rest (the VRC/tc_cosmic rows are CSP's COSMIC suspension: C8, its own task), set the order (BDC S14's rows, then tc_tester's, then tc_thermal's) and ported and proved SCTM::solve's body and detour (`csp::sctm::solve`, kind `^`). Resume 30 proved the 2D maps, surveyed C8 and placed all of BDC S14's functions (ported and proven in process, or no port needed; csp case `kinds bdc_streetspec_s14_v4`). Resume 31 checked Resume 30's two open values (the grid-fill byte is set naturally on tc_thermal; acs's cp / practical branches equal on S14), ported and proved the step's prologue (`csp::tyre_step`, kind `~`) and wrote the Tyre's byte image (`csp::tyre_image`), the first piece of the wiring. Next: the per-car images of CSP's record and extension object (about 90 offsets the pieces read, see "C5l Resume 31"), then the driver calling the pieces in the plan's order behind `--csp-core` and S14's row; then row 8's body for tc_tester, then tc_thermal's glue (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 4-6 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -3521,6 +3521,39 @@ share +0x6a511d) on S14's lap for 300 steps and fails on any difference; about 1
 ported pieces in CSP's order, state kept across steps: about 1-2 sessions, likely more for the first car); then
 row 8's body +0x6a84a0 (1958) and +0x69f870 (472) for tc_tester and the thermal glue rows for tc_thermal (266):
 about 2 sessions. **About 3-5 sessions** for the C5l cars.
+
+### C5l Resume 31: the wiring's first pieces, Resume 30's two checks
+
+**Resume 30's two checks** (`tools/csp_oracle/src/heat.rs`, kind `+`, 300 steps):
+- The grid-fill byte (thermal object +0x258) *is* set in set-temperature runs: tc_thermal 1196 of 4800 CSP
+  thermal objects, all compared, 0 differ. Forcing it on objects whose grids are empty panics the port and would
+  make CSP write through an empty vector, a state no car reaches, so the forcing was dropped again.
+- The branches where CSP hands back to acs's own code are now compared too: getCurrentCPTemp's (acs's formula on
+  the same model, the hook's tail call) and getPracticalTemp's (acs's `(cp - core) * 0.25 + core` on the hook's
+  cp): BDC S14 3600 and 1200 calls, 0 differ; tc_thermal takes CSP's branches only (1246 / 1200, 0 differ).
+
+**The step's prologue** (+0x6a05e3..+0x6a0893, the glue before row 2; no kind covered it):
+`csp::tyre_step::prologue` (record e+0x458/+0x468/+0x478 + 4w, the extension's +0x2c0 + 4w and its SLIP flag
++0x22f, cleared on every car but the first). Kind `~` now also breaks at +0x6a0711 (inputs) and +0x6a089b (outputs;
++0x6a0893 is kind T's): S14 1200 calls 0 differ; with `CSP_ORACLE_PROLOGUE=filter,slip` and two cars (a filter
+object at e+0x1f8 with +0x2c = 0.02, the SLIP flag set) 2400 calls 0 differ, filtered 2400, cleared 1200. The csp
+case `kinds bdc_streetspec_s14_v4` arms both breaks. `never_ran_at` takes the kind now. Left in the prologue for
+the driver, not in the piece: the profiler scope, the TLS tyre slot, the wheel-0 suspension adjustment flush
+(+0x84dc70, VRC only), the hub swap while t+0x5a4 bit 2 (+0x6a0490, restored at the step's end) and the
+compound-change reset (+0x8c9260, row 10, only when the compound changes mid-run).
+
+**The Tyre as bytes** (`csp::tyre_image`): the pieces read the Tyre by acs offset (`t2fc` = +0x2fc). `put` writes
+the port's `VanillaTyre` members (151 of them, acs's PDB layout, and the SCTM's at +0x660 through the new
+`TyreModel::sctm`) into a 0x858-byte image, `take` reads them back. Bytes no member covers stay in the image between
+steps: that is where CSP keeps its own Tyre bytes, found so far +0x41a (force scale), +0x5a2 (height byte, G4),
++0x5a4 (flags), +0x62c, +0x64e (tyres.ini `[COMPOUND_DEFAULT] INDEX`, u16, from the ctor detour +0x69de90) and +0x654
+(the loading car's index, same detour).
+
+**What the driver still needs** (the size of the wiring): the oracle readers in `tools/csp_oracle/src/` read about
+90 offsets on CSP's per-car record (e) and the extension object (e+0x210) besides the Tyre (frame 18, contact 14,
+finish 15, end 10, heat 16, sctm 9, ...). Each has to come from the port's loaders (rows 1's holders,
+`csp::tyre_ext`'s `Extended`, the compound table) as a per-car image like the Tyre's, then the pieces called in the
+plan's order ("C5l Resume 22") on those images. That is the S14 wiring: about 2-3 sessions, not 1.
 
 ### Left for the renderer phase (C5l)
 
