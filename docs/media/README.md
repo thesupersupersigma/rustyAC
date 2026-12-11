@@ -106,15 +106,17 @@ AAC sound, BT.709, `+faststart` (they start playing before they have loaded), in
 
 | File | What | Length | Size, bitrate |
 |---|---|---|---|
-| `rustyac_readme_spa.mp4` | for the README: the BMW Z4 GT3 at Spa in a field of Kunos GT3 cars (track camera at the start, chase from 7 s, cockpit from 14 s) | 20 s | 36.2 MB, 15.2 Mbit/s (CRF 21) |
-| `rustyac_site_spa.mp4` | for rustyac.com: the same race, track, chase, cockpit, track | 35 s | 125.7 MB, 30.1 Mbit/s (CRF 14) |
+| `rustyac_readme_spa.mp4` | for the README: the BMW Z4 GT3 at Spa in a field of Kunos GT3 cars (track camera at the start, chase from 7 s, cockpit from 14 s) | 20 s | 36.9 MB, 15.5 Mbit/s (CRF 21) |
+| `rustyac_site_spa.mp4` | for rustyac.com: the same race, track, chase, cockpit, track | 35 s | 125.3 MB, 30.0 Mbit/s (CRF 14) |
 | `rustyac_readme.mp4`, `rustyac_site.mp4` | the same at Laguna Seca with nine 488 GT3s (`--sun -40`) | 20 s, 35 s | 31.4 MB at 13.2 Mbit/s; 125.8 MB at 30.2 Mbit/s |
 
 The Spa grid is every Kunos GT3 car of this install and the 458 GT2: car 0, on pole, the 911 GT3 R 2016
 (AI), then the 488 GT3, Huracán GT3, 650S GT3, Mercedes-AMG GT3, **the Z4 GT3 (slot 5, `--focus 5`: every
 camera follows it)**, GT-R GT3, SLS GT3, MP4-12C GT3 and 458 GT2. rustyAC has no option for the player's
 grid slot, so the Z4 is a focused AI car rather than car 0. Spa's `skins/default` replaces one flag texture.
-At the start AC shows its focus banner ("Driver 5, BMW Z4 GT3"): default names only.
+At the start AC shows its focus banner ("Driver 5, BMW Z4 GT3, TV 1, Position : 6"): default names only. The Spa pair
+was made again in D2 Resume 2 after the banner's camera name was fixed (it read `CAMERA_DESCRIPTION`); the Laguna
+Seca pair has no banner (no focus change), so it stayed.
 
     GRID="--car ks_porsche_911_gt3_r_2016 --track spa --opponent ks_ferrari_488_gt3:ai --opponent ks_lamborghini_huracan_gt3:ai --opponent ks_mclaren_650_gt3:ai --opponent ks_mercedes_amg_gt3:ai --opponent bmw_z4_gt3:ai --opponent ks_nissan_gtr_gt3:ai --opponent mercedes_sls_gt3:ai --opponent mclaren_mp412c_gt3:ai --opponent ferrari_458_gt2:ai --ai-drive --focus 5"
     QUALITY="--cube-size 2048 --aa 8 --motion-blur 0 --cfg-dir $D/cfg_hud --documents $D/docs"
