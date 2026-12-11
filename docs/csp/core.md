@@ -3631,6 +3631,46 @@ surface table and the car body, which the driver takes from the port's own objec
 extension object from `Extended::csp_bytes`, the compound entries from `Compound::bytes`, the record e), and the
 driver's loop behind `--csp-core`.
 
+### C5l Resume 33: the noblanket case, record e, the axle tables
+
+**Csp case `noblanket tc_thermal`.** Resume 32's forced reset as a case: tc_thermal on the lap, 300 steps,
+`CSP_ORACLE_PROLOGUE=compound,noblanket`, kinds `~` (+0x6a0711 / +0x6a089b) and `+` (+0x6adcc0). It reads
+`1200 calls 0 differ; compound changed 3 (forced 2), reset 3 (thermal version > 0: 3); set temperature 12 calls
+0 differ`. The quick run takes every csp case, so it is in there; it adds about 6 s to the csp area.
+
+**Record e.** Its constructor is +0x7eb2a0 (e, car, flag): +0xb0 = the flag (what `ext_compare` reads as the
+no-CP-flex switch), then the constants (+0xb4 0xff000000, +0xd0 / +0xd4 FLT_MAX, +0xd8 200, +0xdc 100, +0xe0 8e6,
++0xe4 80000, +0x134 / +0x13c FLT_MAX, +0x144..+0x150 FLT_MAX, +0x674 -1, +0x6c4 0.1, +0x6c8 FLT_MAX, +0x6dc..+0x6e8
+1.0, +0x6ec 0.003). Next come +0x7ebe60, +0x7ecc50 (which makes the extension object, +0x8bc070 at +0x7eca91) and
++0x7edca0, the loader: car.ini, drivetrain.ini, engine.ini, suspensions.ini and tyres.ini keys. For the tyre step
+the ones that matter are tyres.ini [_EXTENSION] RIM_FRICTION_X / _Z, RIM_SPRING_RATE, RIM_DAMPING_RATE (+0xd8..+0xe4,
+the constructor's values as defaults) and BLOW_WORN_TYRES / BLOW_DRIVEN_TYRES / BLOW_TYRES_WITH_SUSPENSION_DAMAGE
+(+0xbc / +0xc0 / +0xc8, 0 or less is FLT_MAX); also suspensions.ini [FRONT] / [REAR] EXT_DAMAGE_THRESHOLD (no key
+gives FLT_MAX, a key without a value gives 0) and EXT_DAMAGE_GAIN, and +0xb6, the rain byte: 1, set to 0 offline
+when assists.ini says _EXT_RAIN_PHYSICS is off. `csp::record::image` builds those bytes (`record::SET`, 125 bytes in
+8 ranges), and `csp::record::build` puts a car's images on a `Heap`: record, extension object (`Extended::csp_bytes`,
+count at +0x240), compound entries with their vectors, and each wheel's THERMAL_MODEL object at +0xe8 + 8w, linked
+as CSP links them (e+0x210, o+8 / +0x10 / +0x18 / +0x20). Kind `T` compares the game's record against the image at
+its first call (csp case `kinds`: `record e (+0x7eb2a0 / +0x7edca0): 125 bytes in 8 ranges, differ none`). The
+first run disagreed at +0x6cf: it is not the constructor's, +0x7ef3a0 sets it (`car+0x548` vector not empty), so
+it left the set. Left at zero: the car-file cache (+0x28..+0xb0) and the drivetrain / engine keys, because no
+piece of the tyre step reads them.
+
+**The axle tables (o+0x760).** +0x8cd060 (obj, tyre) builds them on the car's first step: the car step +0x58b790
+calls it at +0x58bace (Tyre 0) and +0x58bae1 (Tyre 2) while the vector has fewer than 2 entries. Each axle gets
+rows of three f64 (x, y, z along the tyre's profile, CSP's double `pow`), a row kept once its arc length reaches
+the spacing `width / (2n) * ratio` (o+0x758). It also fills o+0x778 / o+0x790 (x by each curve), and no piece
+reads those. `csp::tyre_grid::table(n, ratio, width, radius)`. Kind `Y` compares each (object, axle, n) once:
+`axle tables (+0x8cd060): 2 tables, 8 rows, 0 differ` on BDC S14.
+
+**Not done.** These are not written yet: the step loop behind `--csp-core`, the readers for the pieces after
+`tyre_grid` (proc, post, end, finish, heat, sctm; they need the world, the surface table and the car body), the
+record's changing fields (+0xc4, +0x338..+0x514, +0x6d0 / +0x6d8, written by the step and the car), and the
+one-time log lines for `WHEEL_CAR_CONTACTS` / Surfaces FX at the core's config read. BDC S14's row stays pinned at
+`car 0 step 0 world_matrix[3]`. The other nine BDC cars (350z, ae86, altezza, aristo, e36, miata, r32, rx7, s13;
+the same path as S14 since C5l s1) get their rows when the driver runs a step. Before that, each would be one more
+row pinned at step 0.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
