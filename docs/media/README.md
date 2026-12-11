@@ -2,8 +2,12 @@
 
 ## Resume here
 
-- Parts 1 to 3 are done (Resume 1, 2026-12-10: the video again, the README pictures at 1920 wide, the
-  site's ten pictures). Next: Part 4 in the next session (the YouTube clips into `ignored/video/raw/`).
+- Parts 1 to 4 are done. Resume 2 (2026-12-10/11): the camera fix proven on the game's own camera code
+  (fresh area camera tapes), the driver banner's camera name fixed, the Spa videos made again, 32 raw
+  clips in `ignored/video/raw/` with `clips.md` (Kunos only; made by `re/scratch/taskD2/clips.sh`,
+  `debug_vs_ac.sh`, `proof_moving.sh` with `video.sh --crf 16` and `--no-hud`). Left for later: mod cars
+  and tracks (every installed mod car is a packed data.acd: which are plain was not checked), a crash with
+  sparks, a pit stop, the setup screen, the launcher in use, the browser build (no cheap headless capture).
 
 ## Resume 1: why the first video looked bright and blurred
 
