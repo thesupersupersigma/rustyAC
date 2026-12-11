@@ -5,7 +5,8 @@
 //! the return CSP's inputs are compared bit for bit.
 
 use crate::read;
-use rustyac_physics::csp::tyre_heat::{add_thermal_input, cp_temp, fill_layers, set_patches, HeatIn};
+use rustyac_physics::csp::tyre_heat::{add_thermal_input, cp_temp, fill_layers, practical, set_patches, HeatIn, ThermalExt, ThermalObj};
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
@@ -14,6 +15,39 @@ use std::sync::Mutex;
 type Open = (usize, usize, Result<Vec<f32>, Option<f32>>);
 /// setTemperature: return address, every float the port wrote or kept (address, value)
 type OpenSet = (usize, Vec<(usize, f32)>);
+/// +0x6ad790: return address and what it read
+type OpenPrac = (usize, Box<Prac>);
+thread_local!(static OPEN_PRAC: RefCell<Vec<OpenPrac>> = const { RefCell::new(Vec::new()) });
+// the last getCurrentCPTemp hook answer (CSP's), the cp input +0x6ad790's short branches take
+thread_local!(static LAST_CP: Cell<f32> = const { Cell::new(f32::NAN) });
+
+#[derive(Default)]
+struct Prac {
+    /// a forced count's address and the count to put back
+    saved: Option<(usize, i32)>,
+    has_ext: bool,
+    wheel: u8,
+    core: f32,
+    elements: i32,
+    stripes: i32,
+    phase: f64,
+    t: Vec<f32>,
+    scale: f32,
+    count: i32,
+    triples: Vec<[i32; 3]>,
+    weights: Vec<f32>,
+    o_core: f32,
+    c: [f32; 3],
+    w: [f32; 3],
+    enabled: bool,
+    active: bool,
+    layers: Vec<f32>,
+    blend: f32,
+    surface: Vec<f32>,
+    depth: Vec<f32>,
+    rows: i32,
+    grids: Vec<Vec<f32>>,
+}
 thread_local!(static OPEN_SET: RefCell<Vec<OpenSet>> = const { RefCell::new(Vec::new()) });
 thread_local!(static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) });
 
@@ -28,6 +62,8 @@ struct Tally {
     cp: [usize; 3],
     /// setTemperature: calls, differ, floats compared, CSP objects reached
     set: [usize; 4],
+    /// +0x6ad790: calls, differ, acs's original, no block / count 1 / 2-3 / 4+ (blended)
+    prac: [usize; 8],
     lines: Vec<String>,
 }
 static TALLY: Mutex<Option<Tally>> = Mutex::new(None);
@@ -137,7 +173,103 @@ pub unsafe fn enter_set(context: usize) {
     crate::arm_return(ret, '+');
 }
 
+/// +0x6ad790 (CSP's practical temperature) at its entry: the model (rcx), the extension (rdx).
+pub unsafe fn enter_prac(context: usize) {
+    let (model, e, rsp) = (read::<usize>(context + 0x80), read::<usize>(context + 0x88), read::<usize>(context + 0x98));
+    let o = read::<usize>(e + 0x210);
+    // CSP_ORACLE_HEAT_COUNT=n: the block's count for this call only (restored at the return), the
+    // short branches no installed car takes
+    let forced = std::env::var("CSP_ORACLE_HEAT_COUNT").ok().and_then(|c| c.parse::<i32>().ok());
+    let saved = if let (Some(n), true) = (forced, o != 0) {
+        let old = read::<i32>(o + 0x238);
+        ((o + 0x238) as *mut i32).write_unaligned(n);
+        Some((o + 0x238, old))
+    } else {
+        None
+    };
+    let mut p = Prac {
+        saved,
+        has_ext: o != 0,
+        wheel: read(model + 0xc1),
+        core: read(model + 0x3c),
+        elements: read(model),
+        stripes: read(model + 4),
+        phase: read(model + 0x20),
+        t: vec::<[f32; 10]>(model + 8, 40).iter().map(|p| p[6]).collect(),
+        ..Prac::default()
+    };
+    if o != 0 && p.wheel < 4 {
+        let w = p.wheel as usize;
+        p.scale = read(o + 0x234);
+        p.count = read(o + 0x238);
+        p.triples = vec::<[i32; 3]>(o + 0x98 + 24 * w, 12);
+        p.weights = vec::<f32>(o + 0xf8 + 24 * w, 4);
+        let obj = read::<usize>(read::<usize>(o + 0x20) + 8 * w + 0xe8);
+        if p.count >= 1 && obj != 0 {
+            p.o_core = read(obj + 0x28);
+            p.c = read(obj + 0x2c);
+            p.w = read(obj + 0xd8);
+            p.enabled = read::<u8>(obj + 0xcd) != 0;
+            p.active = read::<u8>(obj + 0x258) != 0;
+            p.blend = read(obj + 0xa8);
+            p.rows = read(obj + 0x1b4);
+            if p.count >= 4 && p.enabled {
+                p.layers = (0..read::<u32>(obj + 0xf0) as usize).map(|k| read::<f32>(read::<usize>(obj + 0xe8) + 4 * k)).collect();
+                if p.active {
+                    p.surface = (0..p.t.len()).map(|k| read::<f32>(read::<usize>(obj + 0x210) + 4 * k)).collect();
+                    p.depth = (0..p.rows.max(1) as usize).map(|k| read::<f32>(read::<usize>(obj + 0x2c0) + 4 * k)).collect();
+                    p.grids = vec::<[usize; 3]>(obj + 0x1f8, 24).iter().map(|g| (0..g[1].saturating_sub(g[0]) / 40).map(|i| read::<f32>(g[0] + 40 * i + 0x18)).collect()).collect();
+                }
+            }
+        }
+    } else if o != 0 {
+        p.scale = read(o + 0x234);
+    }
+    let ret = read::<usize>(rsp);
+    OPEN_PRAC.with(|o| o.borrow_mut().push((ret, Box::new(p))));
+    crate::arm_return(ret, '+');
+}
+
 pub unsafe fn leave(context: usize, step: usize, at: usize) {
+    if let Some((_, p)) = OPEN_PRAC.with(|o| {
+        let mut o = o.borrow_mut();
+        let k = o.iter().rposition(|e| e.0 == at)?;
+        Some(o.remove(k))
+    }) {
+        let obj = ThermalObj { core: p.o_core, c: p.c, w: p.w, enabled: p.enabled, active: p.active, layers: &p.layers, blend: p.blend, surface: &p.surface, depth: &p.depth, rows: p.rows, grids: &p.grids };
+        let ext = ThermalExt { scale: p.scale, count: p.count, triples: &p.triples, weights: &p.weights, obj };
+        let port = practical(p.has_ext.then_some(&ext), p.wheel, p.core, p.elements, p.stripes, p.phase, &p.t, || LAST_CP.get());
+        let csp = read::<f32>(context + 0x1a0);
+        if let Some((at, old)) = p.saved {
+            (at as *mut i32).write_unaligned(old);
+        }
+        let mut g = TALLY.lock().unwrap();
+        let g = g.get_or_insert_with(Tally::default);
+        g.steps = g.steps.max(step + 1);
+        g.prac[0] += 1;
+        let branch = match (p.has_ext, p.count) {
+            (false, _) => 3,
+            (true, ..=0) => 0,
+            (true, 1) => 4,
+            (true, 2..=3) => 5,
+            _ if p.active => 7,
+            _ => 6,
+        };
+        if branch > 0 {
+            g.prac[branch] += 1;
+        }
+        match port {
+            None => g.prac[2] += 1,
+            Some(x) if x.to_bits() != csp.to_bits() => {
+                g.prac[1] += 1;
+                if g.lines.len() < 8 {
+                    g.lines.push(format!("  step {step} practical: CSP {csp}, port {x} (branch {branch}, count {}, cp {})", p.count, LAST_CP.get()));
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
     if let Some((_, out)) = OPEN_SET.with(|o| {
         let mut o = o.borrow_mut();
         let k = o.iter().rposition(|e| e.0 == at)?;
@@ -171,6 +303,7 @@ pub unsafe fn leave(context: usize, step: usize, at: usize) {
         Ok(port) => port,
         Err(port) => {
             let csp = read::<f32>(context + 0x1a0);
+            LAST_CP.set(csp);
             g.cp[0] += 1;
             if let Some(p) = port {
                 g.cp[2] += 1;
@@ -200,6 +333,8 @@ pub fn finish() -> String {
     };
     let mut out = format!("heat (+0x6ae3f0) over {} steps: {} calls {} differ; road code set {}\n", t.steps, t.checks, t.wrong, t.coded);
     out.push_str(&format!("set temperature (+0x6adcc0): {} calls {} differ; {} floats compared, CSP thermal objects {}\n", t.set[0], t.set[1], t.set[2], t.set[3]));
+    let p = t.prac;
+    out.push_str(&format!("practical (+0x6ad790): {} calls {} differ; acs's {}, no block {} / count 1 {} / 2-3 {} / 4+ {} (blended {})\n", p[0], p[1], p[2], p[3], p[4], p[5], p[6] + p[7], p[7]));
     out.push_str(&format!("cp temp (+0x6ad300): {} calls {} differ; CSP's branch {}, acs's {}\n", t.cp[0], t.cp[1], t.cp[2], t.cp[0] - t.cp[2]));
     t.lines.iter().for_each(|l| out.push_str(&format!("{l}\n")));
     out

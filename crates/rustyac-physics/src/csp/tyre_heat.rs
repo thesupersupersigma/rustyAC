@@ -99,6 +99,93 @@ pub fn fill_layers(active: bool, rows: i32, stripes: i32, columns: i32, a: &[f32
     }
 }
 
+/// The wheel's CSP thermal object (csp::tyre_thermal) as +0x6ad790 reads it.
+#[derive(Debug, Clone, Copy)]
+pub struct ThermalObj<'a> {
+    /// +0x28, +0x2c..+0x34, +0xd8..+0xe0
+    pub core: f32,
+    pub c: [f32; 3],
+    pub w: [f32; 3],
+    /// +0xcd, +0x258
+    pub enabled: bool,
+    pub active: bool,
+    /// +0xe8 (the layers), +0xa8, +0x210 (by patch), +0x2c0 (by grid), +0x1b4
+    pub layers: &'a [f32],
+    pub blend: f32,
+    pub surface: &'a [f32],
+    pub depth: &'a [f32],
+    pub rows: i32,
+    /// +0x1f8: the grids' entries' +0x18
+    pub grids: &'a [Vec<f32>],
+}
+
+/// The extension's thermal block (+0x210): +0x234, +0x238, the wheel's triples (+0x98) and sector
+/// weights (+0xf8), and the wheel's object.
+#[derive(Debug, Clone, Copy)]
+pub struct ThermalExt<'a> {
+    pub scale: f32,
+    pub count: i32,
+    pub triples: &'a [[i32; 3]],
+    pub weights: &'a [f32],
+    pub obj: ThermalObj<'a>,
+}
+
+/// +0x6ad790, CSP's practical temperature (the step hook's +0xc8): `ext` None without the
+/// extension's thermal block; `cp` the getCurrentCPTemp hook's answer (`cp_temp` or acs's); None:
+/// acs's original getPracticalTemp.
+#[allow(clippy::too_many_arguments)]
+pub fn practical(ext: Option<&ThermalExt>, wheel: u8, core: f32, elements: i32, stripes: i32, phase: f64, t: &[f32], cp: impl FnOnce() -> f32) -> Option<f32> {
+    let Some(e) = ext else {
+        return Some((cp() - core) * 0.25 + core);
+    };
+    if wheel >= 4 {
+        return Some((cp() - core) * e.scale + core);
+    }
+    let o = &e.obj;
+    if e.count == 1 {
+        return Some((cp() - o.core) * e.scale + o.core);
+    }
+    if e.count < 4 {
+        if e.count <= 0 {
+            return None;
+        }
+        let [w0, w1, w2] = o.w;
+        let base = (w1 * o.c[1] + w0 * o.c[0]) + w2 * o.c[2];
+        let n = elements;
+        let at = cvttsd2si32(phase * f64::from_bits(0x3fc4_5f30_6446_f9b4) * n as f64);
+        let rem = at.wrapping_rem(n);
+        let at = if rem < 0 { rem + n } else { rem };
+        let patch = |row: i32| if stripes > row && at >= 0 && at < n { (at + row * n) as usize } else { 0 };
+        let mix = (w1 * t[patch(1)] + w0 * t[patch(0)]) + w2 * t[patch(2)];
+        return Some((mix - base) * e.scale + base);
+    }
+    if !o.enabled {
+        return None;
+    }
+    let (mut sum, mut total) = (0.0f32, 0.0f32);
+    for &[layer, sector, p] in e.triples {
+        let w = e.weights[sector as usize] * o.layers[layer as u32 as usize];
+        let mut x = t[p as usize];
+        if o.active {
+            x = o.blend * o.surface[p as usize] + (1.0 - o.blend) * x;
+        }
+        total += w;
+        sum += x * w;
+    }
+    if o.active {
+        total *= o.depth[0];
+        sum *= o.depth[0];
+        for r in 1..o.rows.max(1) as usize {
+            for &[layer, sector, p] in e.triples {
+                let w = e.weights[sector as usize] * o.layers[layer as u32 as usize] * o.depth[r];
+                total += w;
+                sum += w * o.grids[r - 1][p as usize];
+            }
+        }
+    }
+    Some(sum / total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +224,20 @@ mod tests {
         let mut g = vec![vec![0.0; 6], vec![0.0; 6]];
         fill_layers(true, 2, 3, 2, &[1.0, 2.0, 3.0], &mut g);
         assert_eq!((g[0].clone(), g[1][0]), (vec![1.0, 1.0, 2.0, 2.0, 3.0, 3.0], 0.0));
+    }
+
+    #[test]
+    fn practical_branches() {
+        assert_eq!(practical(None, 0, 20.0, 4, 3, 0.0, &[], || 40.0), Some(25.0));
+        let g: Vec<Vec<f32>> = Vec::new();
+        let obj = ThermalObj { core: 10.0, c: [0.0; 3], w: [1.0, 0.0, 0.0], enabled: true, active: false, layers: &[1.0], blend: 0.0, surface: &[], depth: &[], rows: 0, grids: &g };
+        let mut e = ThermalExt { scale: 0.5, count: 1, triples: &[[0, 0, 1]], weights: &[2.0], obj };
+        assert_eq!(practical(Some(&e), 0, 0.0, 4, 3, 0.0, &[], || 30.0), Some(20.0));
+        e.count = 2; // sector 0 of row 0 is patch 0
+        assert_eq!(practical(Some(&e), 0, 0.0, 4, 3, 0.0, &[8.0; 12], || 0.0), Some(4.0));
+        e.count = 0;
+        assert_eq!(practical(Some(&e), 0, 0.0, 4, 3, 0.0, &[], || 0.0), None);
+        e.count = 4;
+        assert_eq!(practical(Some(&e), 0, 0.0, 4, 3, 0.0, &[0.0, 7.0], || 0.0), Some(7.0));
     }
 }
