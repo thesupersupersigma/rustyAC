@@ -97,6 +97,15 @@ impl Extended {
         }
     }
 
+    /// The ranges of [`Extended::csp_bytes`] CSP's object does not hold as the port builds them, as
+    /// (start, length): heap pointers and vectors, +0x24c, +0x75c, +0x7ab, +0x203c.
+    pub fn unbuilt() -> impl Iterator<Item = (usize, usize)> {
+        [(0x0, 0x28), (0x7ab, 1), (0x24c, 4), (0x75c, 4), (0x203c, 4), (0x2050, 0x30)]
+            .into_iter()
+            .chain([0x38, 0x98, 0xf8, 0x168, 0x1c8, 0x330, 0x400, 0x2080].map(|a| (a, 0x60)))
+            .chain([0x760, 0x7d8, 0x7f0].map(|a| (a, 0x18)))
+    }
+
     /// The object as CSP lays it out: +0x8bafe0's defaults and +0x8bc070's stores. Heap pointers,
     /// vectors and the compound entries' fields are left zero.
     pub fn csp_bytes(&self) -> Vec<u8> {

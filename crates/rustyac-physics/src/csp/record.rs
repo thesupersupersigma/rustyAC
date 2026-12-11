@@ -10,9 +10,9 @@
 //! Left zero: the car-file cache (+0x28..+0xb0, strings and maps), the drivetrain / engine keys
 //! (+0xb5 CLUTCH_LUT, +0xb7 FIX_STRUT_FFB, +0xb8 FIX_PROGRESSIVE_RATE, +0xb9 DEBUG_MODE, +0xbb
 //! AWD2_INVERTED, +0xf0.., +0x108..+0x130, +0x154..+0x174), the pointers +0x178.. and the state
-//! the step writes (+0xc4, +0x338..+0x514, +0x6d0 / +0x6d8) and +0x6cf (+0x7ef3a0: the car's
-//! +0x548 vector not empty): no piece of the tyre step reads them
-//! ([`SET`] lists what is filled).
+//! the step writes (+0xc4, +0x338..+0x514, +0x6d0 / +0x6d8): no piece of the tyre step reads them
+//! ([`SET`] lists what is filled). +0x6cf is the engine has a turbo (+0x7ef3a0, from the car's
+//! drivetrain engine `turbos`, car+0x548): CSP's engine air (+0x67e0d0) reads it.
 
 use super::heap::Heap;
 use super::inipp::Sections;
@@ -22,12 +22,12 @@ use super::tyre_ext::{float, text, values, Extended};
 pub const SIZE: usize = 0x6f0;
 
 /// The byte ranges [`image`] fills, as (start, length).
-pub const SET: [(usize, usize); 8] = [(0xb0, 4), (0xb6, 1), (0xbc, 8), (0xc8, 0x20), (0x134, 0x20), (0x674, 4), (0x6c4, 8), (0x6dc, 0x14)];
+pub const SET: [(usize, usize); 9] = [(0xb0, 4), (0xb6, 1), (0xbc, 8), (0xc8, 0x20), (0x134, 0x20), (0x674, 4), (0x6c4, 8), (0x6cf, 1), (0x6dc, 0x14)];
 
 /// Record e as +0x7eb2a0 makes it: `flag` its third argument (+0xb0), `rain` +0x7edca0's +0xb6
 /// (false only offline with assists.ini [?] _EXT_RAIN_PHYSICS off), `susp` for [FRONT] / [REAR]
-/// EXT_DAMAGE_THRESHOLD / EXT_DAMAGE_GAIN (+0x134..+0x140).
-pub fn image(tyres: &Sections, susp: &Sections, flag: u32, rain: bool) -> Vec<u8> {
+/// EXT_DAMAGE_THRESHOLD / EXT_DAMAGE_GAIN (+0x134..+0x140), `turbo` engine.ini has a [TURBO_0] (+0x6cf).
+pub fn image(tyres: &Sections, susp: &Sections, flag: u32, rain: bool, turbo: bool) -> Vec<u8> {
     let mut b = vec![0u8; SIZE];
     let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
     let max = f32::MAX.to_bits();
@@ -58,6 +58,7 @@ pub fn image(tyres: &Sections, susp: &Sections, flag: u32, rain: bool) -> Vec<u8
         put(at, 1f32.to_bits());
     }
     put(0x6ec, 0.003f32.to_bits());
+    b[0x6cf] = u8::from(turbo);
     b
 }
 
@@ -76,18 +77,28 @@ pub struct Images {
 /// compound count at +0x240) and the entries (`Compound::bytes`, vectors and their elements, each
 /// wheel's THERMAL_MODEL object at +0xe8), the object's +0x20 at the first entry. The axle tables
 /// (o+0x760) are the driver's: CSP builds them on the car's first step (`tyre_grid::table`).
+/// Only proven bytes count as written ([`SET`], the object less [`Extended::unbuilt`], the
+/// entries less their padding), so a reader of any other field fails on the heap's guard.
 pub fn build(heap: &mut Heap, record: &[u8], extended: &Extended, compounds: &[Compound]) -> Images {
     let e = heap.alloc(SIZE);
-    heap.write(e, record);
+    for (at, n) in SET {
+        heap.write(e + at, &record[at..at + n]);
+    }
     let mut obj_bytes = extended.csp_bytes();
     obj_bytes[0x240..0x244].copy_from_slice(&(compounds.len() as u32).to_le_bytes());
     let obj = heap.alloc(obj_bytes.len());
     heap.write(obj, &obj_bytes);
+    for (at, n) in Extended::unbuilt() {
+        heap.forget(obj + at, n);
+    }
+    // o+0 is the record (+0x8bc070 is called with e)
+    heap.set_ptr(obj, e);
     heap.set_ptr(e + 0x210, obj);
     let entries = heap.alloc((0x5f8 * compounds.len()).max(1));
     for (k, c) in compounds.iter().enumerate() {
         let at = entries + 0x5f8 * k;
         heap.write(at, &c.bytes);
+        heap.forget(at + 0x5f4, 4);
         for (slot, data) in &c.vectors {
             vector(heap, at + slot, data);
         }
@@ -125,13 +136,16 @@ mod tests {
     #[test]
     fn record_defaults_and_links() {
         let none = Sections::default();
-        let r = image(&none, &none, 1, true);
+        let r = image(&none, &none, 1, true, true);
         let u = |at: usize| u32::from_le_bytes(r[at..at + 4].try_into().unwrap());
         assert_eq!((u(0xb0), u(0xb4), u(0xbc), u(0xd8), u(0xe4), u(0x6ec)), (1, 0xff01_0000, 0x7f7f_ffff, 200f32.to_bits(), 80000f32.to_bits(), 0x3b44_9ba6));
+        assert_eq!(r[0x6cf], 1);
         let mut heap = Heap::default();
         let ext = Extended::load(&none, &none, false, false);
         let i = build(&mut heap, &r, &ext, &[]);
-        assert_eq!(heap.ptr(i.e + 0x210), i.obj);
+        // tyre_frame's [o]+0xb6 is the record's rain byte; the car pointer e+0x318 is not built
+        assert_eq!((heap.ptr(i.e + 0x210), heap.u8(heap.ptr(i.obj) + 0xb6)), (i.obj, 1));
+        assert!(std::panic::catch_unwind(|| heap.ptr(i.e + 0x318)).is_err());
         assert_eq!((heap.ptr(i.obj + 8), heap.ptr(i.obj + 0x10), heap.u32(i.obj + 0x240)), (i.entries, i.entries, 0));
     }
 }

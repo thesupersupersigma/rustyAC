@@ -512,8 +512,9 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     # the tape for rustyac: this car (and the parked one), CSP mode on CSP's core unless vanilla, cut after its first $steps steps (40 bytes a step)
     perl -0777 -pe "s/^car=.*\$/car=$car/m; s/\nend\n/$more$mode\nend\n/" "$tape" > "$r.ryin.full"
     head -c $((steps * 40 + $(perl -0777 -ne 'print index($_, "\nend\n") + 5' "$r.ryin.full"))) "$r.ryin.full" > "$r.ryin"
+    # RUSTYAC_CSP_STRICT: the driver's heap panics on a byte its builder never wrote (C5l Resume 34)
     ( [ -n "$tc" ] && export AC_ROOT=$(cygpath -w "$tc")
-      rustyac target/release/rustyac.exe --replay "$r.ryin" --headless --no-shm --physics-threads 0 --state-hash --physics-states "$r.port.bin" > "$r.port.txt" 2>&1 )
+      RUSTYAC_CSP_STRICT=1 rustyac target/release/rustyac.exe --replay "$r.ryin" --headless --no-shm --physics-threads 0 --state-hash --physics-states "$r.port.bin" > "$r.port.txt" 2>&1 )
     if [ -s "$r/car_root/states.bin" ] && [ -s "$r.port.bin" ]; then
         "$CSP" --compare-states "$r/car_root/states.bin" "$r.port.bin" $cars > "$r.cmp.txt" 2>&1
     else

@@ -38,9 +38,17 @@ pub trait Mem {
 }
 
 /// Byte images at made-up addresses (each block 16-aligned, a gap after it so a stray read panics).
+/// Each byte remembers whether the builder wrote it: a read of one nobody wrote (a field the images
+/// do not hold yet) panics in tests and with `RUSTYAC_CSP_STRICT` set (the proofs' runs), and in a
+/// player's run logs one line and reads zero.
 #[derive(Debug, Clone, Default)]
 pub struct Heap {
-    blocks: Vec<(usize, Vec<u8>)>,
+    blocks: Vec<(usize, Vec<u8>, Vec<bool>)>,
+}
+
+fn strict() -> bool {
+    static STRICT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(test) || *STRICT.get_or_init(|| std::env::var_os("RUSTYAC_CSP_STRICT").is_some())
 }
 
 impl Heap {
@@ -48,13 +56,13 @@ impl Heap {
 
     /// A zeroed block of `size` bytes; returns its address.
     pub fn alloc(&mut self, size: usize) -> usize {
-        let at = self.blocks.last().map_or(Self::BASE, |(a, b)| (a + b.len() + 0x1000) & !0xf);
-        self.blocks.push((at, vec![0; size]));
+        let at = self.blocks.last().map_or(Self::BASE, |(a, b, _)| (a + b.len() + 0x1000) & !0xf);
+        self.blocks.push((at, vec![0; size], vec![false; size]));
         at
     }
 
     fn block(&self, at: usize, n: usize) -> (usize, usize) {
-        let i = self.blocks.partition_point(|(a, _)| *a <= at).checked_sub(1);
+        let i = self.blocks.partition_point(|(a, _, _)| *a <= at).checked_sub(1);
         match i {
             Some(i) if at + n <= self.blocks[i].0 + self.blocks[i].1.len() => (i, at - self.blocks[i].0),
             _ => panic!("csp::heap: {n} bytes at {at:#x} are outside every image"),
@@ -64,6 +72,12 @@ impl Heap {
     pub fn write(&mut self, at: usize, data: &[u8]) {
         let (i, o) = self.block(at, data.len());
         self.blocks[i].1[o..o + data.len()].copy_from_slice(data);
+        self.blocks[i].2[o..o + data.len()].fill(true);
+    }
+    /// Marks `n` bytes at `at` as not written (a range the builder's bytes do not hold as CSP does).
+    pub fn forget(&mut self, at: usize, n: usize) {
+        let (i, o) = self.block(at, n);
+        self.blocks[i].2[o..o + n].fill(false);
     }
     pub fn set_f32(&mut self, at: usize, v: f32) {
         self.write(at, &v.to_le_bytes())
@@ -79,16 +93,20 @@ impl Heap {
         let (i, o) = self.block(at, 0);
         &self.blocks[i].1[o..]
     }
-    pub fn image_mut(&mut self, at: usize) -> &mut [u8] {
-        let (i, o) = self.block(at, 0);
-        &mut self.blocks[i].1[o..]
-    }
 }
 
 impl Mem for Heap {
     fn bytes(&self, at: usize, out: &mut [u8]) {
         let (i, o) = self.block(at, out.len());
         out.copy_from_slice(&self.blocks[i].1[o..o + out.len()]);
+        if let Some(k) = self.blocks[i].2[o..o + out.len()].iter().position(|w| !w) {
+            let line = format!("csp::heap: byte {:#x} (+{:#x} in the image at {:#x}) read but never written", at + k, o + k, self.blocks[i].0);
+            if strict() {
+                panic!("{line}");
+            }
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| eprintln!("{line}: read as 0 (unproven: CSP's tyre step on a field the port does not build yet)"));
+        }
     }
 }
 
@@ -105,5 +123,10 @@ mod tests {
         assert_eq!(h.f32(h.ptr(e + 0x210) + 0x5a4), 1.5);
         assert!(o >= e + 0x6f0 + 0x1000);
         assert!(std::panic::catch_unwind(|| h.u32(e + 0x6f0)).is_err());
+        // only the pointer and the float are written: o+0 is not
+        assert!(std::panic::catch_unwind(|| h.u32(o)).is_err());
+        h.forget(o + 0x5a4, 2);
+        assert!(std::panic::catch_unwind(|| h.u8(o + 0x5a5)).is_err());
+        assert_eq!(h.u8(o + 0x5a6), (1.5f32.to_bits() >> 16) as u8);
     }
 }

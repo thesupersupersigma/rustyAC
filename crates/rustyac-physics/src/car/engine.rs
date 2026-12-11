@@ -842,7 +842,11 @@ impl EngineModel for VanillaEngine {
         }
 
         // hot air makes the engine weaker; 1.0 at 20 deg C
-        let mut air = car.chassis.env.air_density() * 0.826_309_74;
+        // CSP's Engine::step detour (dwrite+0x5bdfa0 through +0x67e0d0) gives a car with a turbo
+        // (ext+0x6cf, set by +0x7ef3a0 from the engine's turbos) a fixed 1.1839, not its air law
+        let env = &car.chassis.env;
+        let density = if env.air_density_override.is_none() && env.csp_air.is_some() && !self.turbos.is_empty() { 1.1839 } else { env.air_density() };
+        let mut air = density * 0.826_309_74;
         if self.base.restrictor > 0.0 {
             air -= ((self.base.restrictor * rpm) * 0.0001) * gas;
             if !(air >= 0.0) {

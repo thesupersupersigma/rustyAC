@@ -2042,7 +2042,7 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
     let mut port = extended.csp_bytes();
     port[0x240..0x244].copy_from_slice(&(compounds.len() as u32).to_le_bytes());
     let mut masked = vec![false; 0x22a8];
-    for (at, n) in [(0x0, 0x28), (0x7ab, 1), (0x24c, 4), (0x75c, 4), (0x203c, 4), (0x2050, 0x30)].into_iter().chain([0x38, 0x98, 0xf8, 0x168, 0x1c8, 0x330, 0x400, 0x2080].map(|a| (a, 0x60))).chain([0x760, 0x7d8, 0x7f0].map(|a| (a, 0x18))) {
+    for (at, n) in Extended::unbuilt() {
         masked[at..at + n].fill(true);
     }
     let len = |at: usize| read::<usize>(&game[at + 8] as *const u8 as usize) - read::<usize>(&game[at] as *const u8 as usize);
@@ -2061,7 +2061,9 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
     compound_compare(game, &compounds);
     // +0x7edca0's rain byte (+0xb6): assists.ini _EXT_RAIN_PHYSICS, on unless switched off; the
     // oracle's Documents has no assists.ini
-    let record = rustyac_physics::csp::record::image(&tyres, &ini("suspensions.ini"), read::<u32>(ext + 0xb0), true);
+    // +0x6cf: the engine has a turbo (acs loads [TURBO_0], [TURBO_1], ... while they exist)
+    let turbo = ini("engine.ini").iter().any(|(name, _)| name.as_slice() == b"TURBO_0");
+    let record = rustyac_physics::csp::record::image(&tyres, &ini("suspensions.ini"), read::<u32>(ext + 0xb0), true, turbo);
     rate::set(extended, compounds, record);
 }
 
