@@ -3147,7 +3147,7 @@ unsafe fn maths(dll: usize) {
     // Task C5l Resume 13: CSP_ORACLE_MATHS=csp holds rustyac_math::csp against CSP's own, with the UCRT (Rust std) as
     // the second column
     let csp_mode = std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("csp");
-    let other = if csp_mode { "the UCRT (Rust std)" } else { "MSVCR120" };
+    let other = if csp_mode || std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("tanf") { "the UCRT (Rust std)" } else { "MSVCR120" };
     let one = |name: &str, csp: Box<dyn Fn(f32) -> f32 + Sync>, pure: fn(f32) -> f32, dll_fn: fn(f32) -> f32| {
         let (mut bad_pure, mut bad_dll, mut first) = (0u64, 0u64, Vec::new());
         let parts: Vec<(u64, u64, Vec<String>)> = std::thread::scope(|scope| {
@@ -3300,6 +3300,14 @@ unsafe fn maths(dll: usize) {
         }
         list.truncate(6);
         println!("maths powf: 2^32 random pairs, {a} differ from the port, {b} from the UCRT (Rust std) {list:?}");
+        return;
+    }
+    // Task C5l Resume 29: CSP_ORACLE_MATHS=tanf: both of CSP's tanf bodies, the FMA3 one (+0x1dc8300) and the one
+    // a CPU without FMA3 takes (+0x1dc7fe0, the flag +0x27f8710 at 0), against rustyac_math::pure::tanf
+    if std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("tanf") {
+        let (fma3, sse2) = (f(0x1dc_8300), f(0x1dc_7fe0));
+        one("tanf", Box::new(move |x| fma3(x)), rustyac_math::pure::tanf, f32::tan);
+        one("tanf (no FMA3)", Box::new(move |x| sse2(x)), rustyac_math::pure::tanf, f32::tan);
         return;
     }
     if csp_mode {
