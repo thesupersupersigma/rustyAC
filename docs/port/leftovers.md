@@ -30,6 +30,21 @@
   again (three tries a side), as `audio_oracle compare` already did; the e2e cases run 20 times
   in a row: 60 of 60 IDENTICAL. Scripts:
   `re/scratch/taskL1/fmod/` (rep.sh port side, game_rep.sh game side, fmoddis.py; taskL1 is archived on the server: `taskL1.tar`, see docs/disk.md).
+  **Task B5 (2026-12-11): the same bug ends `--video` runs.** A crash filter in a local build gave
+  the stack: the main thread in `GameAudio::finish`, the game's event-by-event teardown
+  (`CarAudio::destroy` -> `destroy_event` -> the layer's NRT `unloadSampleData`, whose
+  `flushCommands` is a synchronous update that also mixes a block), fmod64.dll +0x8fc37. A 4 s Spa
+  race of ten cars at 640x360 crashed so in 4 of 25 `--video` runs with sound, 0 of 25 with
+  `--no-audio` (and the first run of all); every crash had that stack. The game's real-time output
+  never runs this path, so players are not affected. Neither `mixerSuspend` (FMOD 1.08 still mixes
+  in an NRT update) nor `flushSampleLoading` (also a mixing update) helped. Now a clock-less run
+  without `--audio-log` (`--video`, `--audio-wav`) ends with `Studio::System::release` alone
+  (`GameAudio::teardown`): the WAV loses the ~390 blocks the teardown used to mix after the last
+  frame. The same bug can still hit inside that release (`Sound::release`): 1 of 100 runs after the change (run 60), against 4 of 25 before. So
+  `tools/media/video.sh` now joins the file when rustyac.exe fails after its `video:` and
+  `video sound:` lines (every frame and WAV byte is on disk then; ffmpeg reads a WAV whose header
+  FMOD never finished), with a WARNING. Runs with `--audio-log` (the sound proof) keep the game's
+  order and the proof's retries. Scripts: `re/scratch/taskB5/` (loop.sh, crashed logs in kept/).
 - Done: the scratch archive: 16 old folders (25,843 files) went to the server with
   `re/scratch/taskL1/archive_scratch.sh` (archive_kept.sh's method), every SHA-256 matched there.
 - Done: render_oracle's clippy errors: `cargo clippy --release --locked --all-targets` on it is
