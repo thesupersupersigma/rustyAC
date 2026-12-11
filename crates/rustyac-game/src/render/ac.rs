@@ -1812,6 +1812,8 @@ FILTER=default
                             l.auto_exposure_target = this.camera.auto_exposure_target.unwrap_or(target);
                         }
                     }
+                    // the driver banner's camera name: ACCameraManager's currentGlobalCameraIndex and randomMode
+                    gui.input.camera = Some((this.global_camera_index, driving.random));
                     gui.update(world, focus, info, (&matrix, &view_matrix, &perspective), mode, this.time_ms, dt);
                     // GPUProfilerApp: GPUProfiler::getResults, and its setActive(true)
                     let rows = this.graphics.gpu_profiler.queries.iter().map(|q| rustyac_gui::app_gpu_profiler::GpuQueryRow { name: q.name.to_string(), last_result: q.last_result, last_ts: q.last_ts });
