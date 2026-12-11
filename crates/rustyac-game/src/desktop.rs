@@ -1816,6 +1816,8 @@ fn run_window(options: &Options) -> Result<(), String> {
     let started = Instant::now();
     // --video: the clock is the frames drawn, 1/60 s each
     let video_frames = std::cell::Cell::new(0u64);
+    // --video --at: the frames before it are drawn (the picture and the apps settle) but not written
+    let video_skip = options.at.filter(|_| options.video.is_some()).map_or(0, |seconds| (seconds * 60.0).round() as u64);
     let mut wav_start: Option<u64> = None;
     let elapsed = || if options.video.is_some() { video_frames.get() as f64 / 60.0 } else { started.elapsed().as_secs_f64() };
     let mut last = if options.video.is_some() { shared.video_epoch } else { Instant::now() };
@@ -2904,7 +2906,7 @@ fn run_window(options: &Options) -> Result<(), String> {
             if options.audio.clockless() {
                 // --video: where the frames' sound starts in the WAV (FMOD also mixes blocks while
                 // it loads and when it stops)
-                if let (Some(_), None, Some(wav)) = (&options.video, wav_start, &options.audio.wav) {
+                if let (Some(_), None, Some(wav), true) = (&options.video, wav_start, &options.audio.wav, video_frames.get() >= video_skip) {
                     wav_start = std::fs::metadata(wav).ok().map(|m| m.len());
                 }
                 sound.grid_frames(|_| (camera, frame.matrix));
@@ -2935,6 +2937,10 @@ fn run_window(options: &Options) -> Result<(), String> {
         }
         // --video: the frame goes to ffmpeg instead of the screen
         let shown = match video.as_mut().and_then(|ffmpeg| ffmpeg.stdin.as_mut()) {
+            Some(_) if video_frames.get() < video_skip => {
+                video_frames.set(video_frames.get() + 1);
+                Ok(true)
+            }
             Some(pipe) => renderer.read_pixels().and_then(|pixels| std::io::Write::write_all(pipe, &pixels).map_err(|e| format!("--video: ffmpeg stopped taking frames ({e})"))).map(|()| {
                 video_frames.set(video_frames.get() + 1);
                 true
@@ -2969,7 +2975,8 @@ fn run_window(options: &Options) -> Result<(), String> {
     if let Some(mut ffmpeg) = video.take() {
         drop(ffmpeg.stdin.take());
         let status = ffmpeg.wait().map_err(|e| format!("--video: {e}"))?;
-        println!("video: {} frames ({:.2} s) to {} in {seconds:.1} s, ffmpeg {status}", video_frames.get(), video_frames.get() as f64 / 60.0, options.video.as_ref().unwrap().display());
+        let written = video_frames.get().saturating_sub(video_skip);
+        println!("video: {written} frames ({:.2} s) to {} in {seconds:.1} s, ffmpeg {status}", written as f64 / 60.0, options.video.as_ref().unwrap().display());
         if let (Some(start), Some(wav)) = (wav_start, &options.audio.wav) {
             let end = std::fs::metadata(wav).map_or(0, |m| m.len());
             println!("video sound: WAV bytes {start} to {end} are the frames' ({} blocks of 1/60 s)", (end.saturating_sub(start)) / 3200);

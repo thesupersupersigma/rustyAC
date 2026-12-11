@@ -157,7 +157,7 @@ are read from Assetto Corsa's own settings (see "VR, screens and input").
 | `--debug-hud` | | rustyAC's own panels and numbers too (F10 switches them in the window). **not AC** |
 | `--no-gui` | | Without Assetto Corsa's apps, messages, flags and name tags. |
 | `--screenshot <png>` | | Draws one frame off screen into a PNG and stops. |
-| `--at <s>` | the end of the replay, or 3 | With `--screenshot`: how many seconds into the drive. |
+| `--at <s>` | the end of the replay, or 3 | With `--screenshot`: how many seconds into the drive. With `--video`: the file starts this many seconds into the session; the frames before are drawn as usual (eye adaptation, apps) but not written, and `--duration` and `--focus-script` still count from the session's start. |
 | `--no-hud` | | With `--screenshot` or `--video`: the picture alone, without apps, panels and the virtual mirror. **not AC** |
 | `--supersample <n>` | 1 | With `--screenshot`: draws the picture 2, 3 or 4 times wider and higher and averages it down, for smoother edges. The drawn picture may be 7680 x 4320 at most. |
 | `--free-camera <r,u,a>[/<r,u,a>[/<fov>]]` | | With `--screenshot`: a camera beside the car. Its place in metres to the right of, above and ahead of the car, then the point it looks at (default `0,0.4,0`) and its field of view in degrees (default 60). Example: `--free-camera -4,0.6,-5/0,0.4,0/45` is low, behind and to the left. |
@@ -315,8 +315,8 @@ All **checks**: for the project's tests and for developers.
 
 ### Options that only work together
 
-- `--no-hud` needs `--screenshot` or `--video`.
-- `--supersample`, `--free-camera`, `--at`, `--lead-in`, `--flat-out`, `--show-lights`,
+- `--no-hud` and `--at` need `--screenshot` or `--video`.
+- `--supersample`, `--free-camera`, `--lead-in`, `--flat-out`, `--show-lights`,
   `--show-damage` and `--pose-out` need `--screenshot`. `--flat-out-brake` needs `--flat-out`.
 - `--layout` and `--autodrive` need `--track <name>`.
 - `--state-hash`, `--dump-states`, `--physics-states` and `--realtime` need `--replay` and `--headless` (`--state-hash` also works with `--video`).

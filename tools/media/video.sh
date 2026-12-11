@@ -12,7 +12,8 @@
 # --no-steam (--graphics max left out when they give --video-ini); anything given after -- comes
 # later and wins. A session is what rustyac.exe drives
 # anyway: an AI race (--ai-cars 9 --ai-drive), an AC replay (--replay x.acreplay), an input tape
-# (--replay x.ryin). --duration <s> is seconds of the video. The view: --camera <name>, and a timed
+# (--replay x.ryin). --duration <s> ends the video (seconds of the session); --at <s> starts the file
+# later, the frames before drawn but not written (the picture and the apps settle). The view: --camera <name>, and a timed
 # list with --focus-script (chase@0,cockpit@6,track@12,next@15).
 #   --fps <n>      another frame rate for the file (frames are dropped from the 60 drawn)
 #   --crf <n>      re-encode the picture with x264 slow at this quality (lower is better: 18 is about
