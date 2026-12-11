@@ -93,7 +93,7 @@ pub fn static_d(i: &StaticIn) -> f32 {
 
 /// +0x1805ad680: acs `Curve::getValue` (slot +0x27f8cb0), 0 without references, times the
 /// thread-local scale when tagged
-fn linear(references: &[f32], values: &[f32], tagged: Option<f32>, x: f32) -> f32 {
+pub(crate) fn linear(references: &[f32], values: &[f32], tagged: Option<f32>, x: f32) -> f32 {
     if references.is_empty() {
         return 0.0;
     }

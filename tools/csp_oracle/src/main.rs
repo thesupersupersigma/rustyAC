@@ -1324,6 +1324,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x6a_d300 => heat::enter_cp(context),
             0x6a_dcc0 => heat::enter_set(context),
             0x6a_d790 => heat::enter_prac(context),
+            0x6a_db60 => heat::enter_step(context),
             _ => heat::leave(context, step, at),
         }
     } else if step != usize::MAX && dump == '~' {

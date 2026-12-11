@@ -5,7 +5,7 @@
 //! the return CSP's inputs are compared bit for bit.
 
 use crate::read;
-use rustyac_physics::csp::tyre_heat::{add_thermal_input, cp_temp, fill_layers, practical, set_patches, HeatIn, ThermalExt, ThermalObj};
+use rustyac_physics::csp::tyre_heat::{add_thermal_input, cp_temp, fill_layers, practical, set_patches, step_grip, step_plan, HeatIn, ThermalExt, ThermalObj};
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
@@ -48,6 +48,9 @@ struct Prac {
     rows: i32,
     grids: Vec<Vec<f32>>,
 }
+/// +0x6adb60: return address, the model, the offset, the curve (references, values)
+type OpenStep = (usize, usize, f32, Vec<f32>, Vec<f32>);
+thread_local!(static OPEN_STEP: RefCell<Vec<OpenStep>> = const { RefCell::new(Vec::new()) });
 thread_local!(static OPEN_SET: RefCell<Vec<OpenSet>> = const { RefCell::new(Vec::new()) });
 thread_local!(static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) });
 
@@ -64,6 +67,8 @@ struct Tally {
     set: [usize; 4],
     /// +0x6ad790: calls, differ, acs's original, no block / count 1 / 2-3 / 4+ (blended)
     prac: [usize; 8],
+    /// +0x6adb60: calls with the extension, differ, acs's step kept
+    step: [usize; 3],
     lines: Vec<String>,
 }
 static TALLY: Mutex<Option<Tally>> = Mutex::new(None);
@@ -230,7 +235,54 @@ pub unsafe fn enter_prac(context: usize) {
     crate::arm_return(ret, '+');
 }
 
+/// +0x6adb60 (the step hook) at its entry; without the extension it only hands over to acs.
+pub unsafe fn enter_step(context: usize) {
+    let (model, rsp) = (read::<usize>(context + 0x80), read::<usize>(context + 0x98));
+    let dll = crate::DLL_BASE.load(Ordering::Relaxed);
+    let e = ext(dll, model);
+    if e == 0 {
+        return;
+    }
+    let o = read::<usize>(e + 0x210);
+    let (count, offset) = if o == 0 {
+        (0, 0.0)
+    } else {
+        let count = read::<i32>(o + 0x238);
+        let obj = if count != 0 { read::<usize>(read::<usize>(o + 0x20) + 8 * read::<u8>(model + 0xc1) as usize + 0xe8) } else { 0 };
+        (count, if obj != 0 { read::<f32>(obj + 0x358) } else { 0.0 })
+    };
+    let (acs, offset) = step_plan(o != 0, count, offset);
+    if acs {
+        TALLY.lock().unwrap().get_or_insert_with(Tally::default).step[2] += 1;
+    }
+    let ret = read::<usize>(rsp);
+    let c = model + 0x40;
+    OPEN_STEP.with(|o| o.borrow_mut().push((ret, model, offset, crate::dload::vec_f32(c + 8), crate::dload::vec_f32(c + 0x20))));
+    crate::arm_return(ret, '+');
+}
+
 pub unsafe fn leave(context: usize, step: usize, at: usize) {
+    if let Some((_, model, offset, r, v)) = OPEN_STEP.with(|o| {
+        let mut o = o.borrow_mut();
+        let k = o.iter().rposition(|e| e.0 == at)?;
+        Some(o.remove(k))
+    }) {
+        // the tag is the thread's word while the curve runs: read again at the return as +0x5ad680 did
+        let tg = crate::dload::tagged(crate::DLL_BASE.load(Ordering::Relaxed), model + 0x40);
+        let port = step_grip(read(model + 0xc8), offset, &r, &v, tg);
+        let csp = read::<f32>(model + 0xc4);
+        let mut g = TALLY.lock().unwrap();
+        let g = g.get_or_insert_with(Tally::default);
+        g.steps = g.steps.max(step + 1);
+        g.step[0] += 1;
+        if port.to_bits() != csp.to_bits() {
+            g.step[1] += 1;
+            if g.lines.len() < 8 {
+                g.lines.push(format!("  step {step} step grip: CSP {csp}, port {port} (offset {offset})"));
+            }
+        }
+        return;
+    }
     if let Some((_, p)) = OPEN_PRAC.with(|o| {
         let mut o = o.borrow_mut();
         let k = o.iter().rposition(|e| e.0 == at)?;
@@ -333,6 +385,7 @@ pub fn finish() -> String {
     };
     let mut out = format!("heat (+0x6ae3f0) over {} steps: {} calls {} differ; road code set {}\n", t.steps, t.checks, t.wrong, t.coded);
     out.push_str(&format!("set temperature (+0x6adcc0): {} calls {} differ; {} floats compared, CSP thermal objects {}\n", t.set[0], t.set[1], t.set[2], t.set[3]));
+    out.push_str(&format!("step hook (+0x6adb60): {} calls {} differ; acs's step kept {}\n", t.step[0], t.step[1], t.step[2]));
     let p = t.prac;
     out.push_str(&format!("practical (+0x6ad790): {} calls {} differ; acs's {}, no block {} / count 1 {} / 2-3 {} / 4+ {} (blended {})\n", p[0], p[1], p[2], p[3], p[4], p[5], p[6] + p[7], p[7]));
     out.push_str(&format!("cp temp (+0x6ad300): {} calls {} differ; CSP's branch {}, acs's {}\n", t.cp[0], t.cp[1], t.cp[2], t.cp[0] - t.cp[2]));

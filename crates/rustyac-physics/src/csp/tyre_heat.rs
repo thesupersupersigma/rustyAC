@@ -186,6 +186,20 @@ pub fn practical(ext: Option<&ThermalExt>, wheel: u8, core: f32, elements: i32, 
     Some(sum / total)
 }
 
+/// +0x6adb60, the TyreThermalModel::step hook, for a car with the extension (without one: acs's
+/// step only): whether acs's step still runs (no thermal block or a count of 0) and the offset the
+/// grip curve reads at (the wheel's thermal object +0x358, else 0). The hook then puts
+/// `practical` at +0xc8 and `step_grip` at +0xc4.
+pub fn step_plan(block: bool, count: i32, offset: f32) -> (bool, f32) {
+    if block && count != 0 { (false, offset) } else { (true, 0.0) }
+}
+
+/// +0xc4: the curve at +0x40 (acs Curve::getValue through +0x5ad680) at the practical temperature
+/// less the offset.
+pub fn step_grip(practical: f32, offset: f32, references: &[f32], values: &[f32], tagged: Option<f32>) -> f32 {
+    super::tyre_d::linear(references, values, tagged, practical - offset)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
