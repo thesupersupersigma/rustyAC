@@ -997,6 +997,13 @@ impl DrivingCamera {
     /// 0x1400c6a30 its `outBoardExposure` (the dash view: `dashBoardExposure`, or `onBoardExposure`
     /// when that is 0), `CameraCarManager::update` 0x1400c47d0 the car camera's own; `CameraTrack::update`
     /// 0x1400cbe30 and `CameraModeStart::updateCar` 0x140060470 write 30.
+    /// The depth of field factor this camera puts on the scene camera every frame (+0x1b0):
+    /// 0 for the cockpit, the drivable views and the car's cameras (the same three update
+    /// functions); a track camera writes its own (`set_track_look`).
+    pub fn dof_factor(&self) -> Option<f32> {
+        (self.mode != CameraMode::Track).then_some(0.0)
+    }
+
     pub fn exposure(&self, shape: &CarShape) -> f32 {
         let [on_board, out_board, dash] = shape.exposures;
         match self.mode {

@@ -11,7 +11,8 @@
 //!
 //! With a third (`driving_camera.tape`, Task 46), the cockpit, drivable and car cameras: the
 //! game's `CameraOnBoard`, `CameraDrivableManager` and `CameraCarManager` against the port's
-//! `DrivingCamera` (matrix, field of view, near plane).
+//! `DrivingCamera` (matrix, field of view, near plane, and since D2 the exposure and depth of field
+//! factor each writes on the scene camera: `DrivingCamera::exposure`, `dof_factor`).
 //!
 //! With a fourth (`track_camera.tape`) and the AC folder, F3's track cameras: every track's
 //! camera sets as the game's `CameraManager` reads them against the port's `TrackCameras::load`
@@ -328,6 +329,7 @@ fn driving(tape: &str) -> bool {
                 bonnet_pitch: c[14],
                 dash_pos: three(15),
                 drivable_yaw: c[18],
+                exposures: [c[56], c[57], c[58]],
                 onboard_fov: c[19],
                 eye_pitch: c[36],
                 look_back: three(38),
@@ -383,7 +385,10 @@ fn driving(tape: &str) -> bool {
         let frame = camera.update(&car, &shape, [v[23], v[24], v[25]], v[29]);
         let mut port: Vec<u32> = frame.matrix.iter().flatten().map(|x| x.to_bits()).collect();
         port.extend([frame.fov.to_bits(), frame.near.to_bits()]);
-        let game: Vec<u32> = output.split(' ').take(18).map(|x| float(x).to_bits()).collect();
+        // (the far plane is the port renderer's own; then the exposure and the depth of field
+        // factor, which the scene camera had at 10 before the frame)
+        port.extend([camera.exposure(&shape).to_bits(), camera.dof_factor().unwrap_or(10.0).to_bits()]);
+        let game: Vec<u32> = output.split(' ').enumerate().filter(|(i, _)| *i != 18).map(|(_, x)| float(x).to_bits()).collect();
         let key = format!("{what} now {}", camera.name());
         let entry = wrong_by.entry(key).or_default();
         entry.1 += 1;

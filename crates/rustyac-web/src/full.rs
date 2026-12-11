@@ -469,8 +469,10 @@ pub fn draw(renderer: &mut AcRenderer, session: &mut Session, view: &CarView, se
         (None, None) => {
             // the cockpit, the drivable views and the car's cameras set dofFactor to 0 every frame
             // (CameraOnBoard::update 0x1400c9ea0, CameraCarManager::update 0x1400c47d0)
-            renderer.dof_and_exposure().0[0] = 0.0;
             let frame = session.camera_frame(view, seconds as f64);
+            if let Some(factor) = session.camera.dof_factor() {
+                renderer.dof_and_exposure().0[0] = factor;
+            }
             // and their exposure (the car's onboard / outboard / dash one, or the car camera's)
             *renderer.camera_exposure() = session.camera.exposure(&session.shape);
             frame

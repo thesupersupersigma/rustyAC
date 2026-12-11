@@ -2693,13 +2693,13 @@ fn run_window(options: &Options) -> Result<(), String> {
             // CameraOnBoard::update 0x1400c9ea0, CameraDrivableManager's five views and
             // CameraCarManager::update 0x1400c47d0 set the scene camera's dofFactor to 0 every frame
             // (a track camera's depth of field does not stay on in the cockpit)
-            if let Some((dof, _)) = renderer.dof_and_exposure() {
-                dof[0] = 0.0;
-            }
             let frame = camera.update(&view, &shapes[focus.index], view.acc_g, dt.as_secs_f32());
             // and their exposure (the car's onboard / outboard / dash one, or the car camera's)
             if let Some(exposure) = renderer.camera_exposure() {
                 *exposure = camera.exposure(&shapes[focus.index]);
+            }
+            if let (Some(factor), Some((dof, _))) = (camera.dof_factor(), renderer.dof_and_exposure()) {
+                dof[0] = factor;
             }
             frame
         };
