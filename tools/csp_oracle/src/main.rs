@@ -1321,7 +1321,8 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         // Task C5l Resume 30: addThermalInput's body against csp::tyre_heat
         match at - DLL_BASE.load(Ordering::Relaxed) {
             0x6a_e3f0 => heat::enter(context),
-            _ => heat::leave(step, at),
+            0x6a_d300 => heat::enter_cp(context),
+            _ => heat::leave(context, step, at),
         }
     } else if step != usize::MAX && dump == '~' {
         // Task C5l Resume 30: row 10's +0x8c97a0 against csp::tyre_sectors

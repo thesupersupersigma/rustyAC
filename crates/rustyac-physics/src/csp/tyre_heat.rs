@@ -48,6 +48,23 @@ pub fn add_thermal_input(i: &HeatIn, inputs: &mut [f32]) {
     inputs[patch(2)] += ((1.0 - spread) - half) * gain;
 }
 
+/// +0x6ad300, the TyreThermalModel::getCurrentCPTemp hook: with more than three CSP thermal
+/// layers (extension +0x210, its +0x238) and the wheel's sector triples (csp::tyre_sectors, its
+/// +0x98 + 24·wheel) the patch temperatures (+0x18) weighted by sector share (+0xf8 + 24·wheel)
+/// times layer (the wheel's csp::tyre_thermal object, +0xe8); None: acs's original.
+pub fn cp_temp(layer_count: i32, triples: &[[i32; 3]], weights: &[f32], layers: &[f32], t: &[f32]) -> Option<f32> {
+    if layer_count <= 3 || triples.is_empty() {
+        return None;
+    }
+    let (mut sum, mut total) = (0.0f32, 0.0f32);
+    for &[layer, sector, patch] in triples {
+        let w = weights[sector as usize] * layers[layer as u32 as usize];
+        total += w;
+        sum += w * t[patch as usize];
+    }
+    Some(sum / total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,5 +84,12 @@ mod tests {
         let mut w = vec![0.0; 4];
         add_thermal_input(&i, &mut w);
         assert!(w[0] < v[0]); // 26 °C without a car, not 30
+    }
+
+    #[test]
+    fn cp_temp_weights() {
+        let tr = [[0, 1, 1], [1, 1, 3]];
+        assert_eq!(cp_temp(3, &tr, &[0.0, 1.0], &[1.0, 1.0], &[0.0; 4]), None);
+        assert_eq!(cp_temp(4, &tr, &[0.0, 1.0], &[1.0, 3.0], &[0.0, 10.0, 0.0, 30.0]), Some(25.0));
     }
 }
