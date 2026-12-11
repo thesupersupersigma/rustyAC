@@ -36,6 +36,7 @@
 #                  (csp::config, inipp_flat --configs) against the ConfigsCache the game wrote (cache/csp_configs,
 #                  Task C6a-2c, csp_configs.py); entries from an older CSP install are skipped, counted
 #   kinds bdc_streetspec_s14_v4  every in-process break kind (C5l) on BDC S14's lap, 300 steps, 0 differ at every call
+#   noblanket tc_thermal  the compound reset (C5l Resume 32): a change forced every 200 steps with tyre blankets off, kinds ~ and +
 #   smoke          rustyAC's own CSP mode (Task C5i-a), on CSP's core (--csp-core): both proof cars driven at Spa, the drive replayed twice
 # Quick keys (tools/proofs/quick/csp.txt): the case names above.
 area=csp
@@ -561,6 +562,27 @@ if keep "kinds bdc_streetspec_s14_v4"; then
     lines=$(cat "$out/runs/"kinds_*.txt | tr -d '\r' | grep -cE ' 0 differ|\(0 wrong')
     if [ -z "$bad" ]; then verdict "kinds bdc_streetspec_s14_v4" IDENTICAL "300 steps, two runs, $lines lines of 0 differ"
     else verdict "kinds bdc_streetspec_s14_v4" DIFFERENT "${bad#; }"; fi
+fi
+
+# noblanket: the compound reset (+0x8c9260, C5l Resume 32) no installed car reaches in a lap: tc_thermal (thermal version > 0)
+# with a compound change forced every 200 steps and allowTyreBlankets off, kinds ~ (select, reset) and + (set temperature)
+if keep "noblanket tc_thermal"; then
+    tc=$(cygpath -m "$PWD/ignored/testcars/root"); n=noblanket
+    if [ ! -d "$tc/content/cars/tc_thermal/data" ]; then skip "noblanket tc_thermal" "no test car (python tools/csp_oracle/testcars.py)"
+    else
+        CSP_ROOT=$tc CSP_ORACLE_PROLOGUE=compound,noblanket CSP_ORACLE_EXT="$(cygpath -wa "$out/runs")\\$n.ext.bin" CSP_ORACLE_LOADER=use \
+            CSP_ORACLE_BREAK=6a0711~,6a089b~,6adcc0+ oracle $n --car tc_thermal --car-data "$tc/content/cars/tc_thermal/data" \
+            --track "$tc/content/tracks/spa" --drive "$(cygpath -w "$(drive "$lap")")" --workers 0 --cars 1 --steps 300
+        t=$(tr -d '\r' < "$out/runs/$n.txt")
+        pro=$(echo "$t" | grep -m1 '^tyre step prologue' | sed 's/^tyre step prologue ([^)]*): //')
+        set_t=$(echo "$t" | grep -m1 '^set temperature' | sed 's/^set temperature ([^)]*): //; s/;.*//')
+        bad=$(echo "$t" | grep -E '[1-9][0-9]* (differ|wrong)|differ (0x|[1-9]|\+)|FAILED|never ran|panicked' | head -n 3 | paste -sd ';')
+        echo "$t" | grep -q '^drove 300 steps' || bad="${bad:+$bad; }$(why "$out/runs/$n.txt" 'error|panic|exit')"
+        # it must really reset, with CSP's thermal branch: "reset N (thermal version > 0: M)", N and M past 0
+        echo "$pro" | grep -qE 'reset [1-9][0-9]* \(thermal version > 0: [1-9]' || bad="${bad:+$bad; }no reset with thermal version > 0: $pro"
+        if [ -z "$bad" ]; then verdict "noblanket tc_thermal" IDENTICAL "300 steps: $pro; set temperature $set_t"
+        else verdict "noblanket tc_thermal" DIFFERENT "$bad"; fi
+    fi
 fi
 
 # strut: a car CSP's core cannot build yet (Task C5i-c: abarth500, a strut suspension) drives the lap's

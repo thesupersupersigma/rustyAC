@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Task C5l Resume 32: memory as CSP's tyre step sees it. The pieces' inputs are read by address
+//! (the Tyre, CSP's record e, its extension object e+0x210, the compound entry, ...), the same reads
+//! in csp_oracle (where [`Mem`] is the game's memory) and in the port's driver (where it is a
+//! [`Heap`] of per-car byte images at made-up addresses, the pointers between them in the images).
+
+/// Reads at an address. The oracle's implementation reads its own process.
+pub trait Mem {
+    fn bytes(&self, at: usize, out: &mut [u8]);
+    fn f32(&self, at: usize) -> f32 {
+        f32::from_bits(self.u32(at))
+    }
+    fn u32(&self, at: usize) -> u32 {
+        let mut b = [0; 4];
+        self.bytes(at, &mut b);
+        u32::from_le_bytes(b)
+    }
+    fn i32(&self, at: usize) -> i32 {
+        self.u32(at) as i32
+    }
+    fn u8(&self, at: usize) -> u8 {
+        let mut b = [0; 1];
+        self.bytes(at, &mut b);
+        b[0]
+    }
+    fn u64(&self, at: usize) -> u64 {
+        let mut b = [0; 8];
+        self.bytes(at, &mut b);
+        u64::from_le_bytes(b)
+    }
+    fn f64(&self, at: usize) -> f64 {
+        f64::from_bits(self.u64(at))
+    }
+    fn ptr(&self, at: usize) -> usize {
+        self.u64(at) as usize
+    }
+}
+
+/// Byte images at made-up addresses (each block 16-aligned, a gap after it so a stray read panics).
+#[derive(Debug, Clone, Default)]
+pub struct Heap {
+    blocks: Vec<(usize, Vec<u8>)>,
+}
+
+impl Heap {
+    const BASE: usize = 0x1000_0000;
+
+    /// A zeroed block of `size` bytes; returns its address.
+    pub fn alloc(&mut self, size: usize) -> usize {
+        let at = self.blocks.last().map_or(Self::BASE, |(a, b)| (a + b.len() + 0x1000) & !0xf);
+        self.blocks.push((at, vec![0; size]));
+        at
+    }
+
+    fn block(&self, at: usize, n: usize) -> (usize, usize) {
+        let i = self.blocks.partition_point(|(a, _)| *a <= at).checked_sub(1);
+        match i {
+            Some(i) if at + n <= self.blocks[i].0 + self.blocks[i].1.len() => (i, at - self.blocks[i].0),
+            _ => panic!("csp::heap: {n} bytes at {at:#x} are outside every image"),
+        }
+    }
+
+    pub fn write(&mut self, at: usize, data: &[u8]) {
+        let (i, o) = self.block(at, data.len());
+        self.blocks[i].1[o..o + data.len()].copy_from_slice(data);
+    }
+    pub fn set_f32(&mut self, at: usize, v: f32) {
+        self.write(at, &v.to_le_bytes())
+    }
+    pub fn set_u32(&mut self, at: usize, v: u32) {
+        self.write(at, &v.to_le_bytes())
+    }
+    pub fn set_ptr(&mut self, at: usize, v: usize) {
+        self.write(at, &(v as u64).to_le_bytes())
+    }
+    /// The block that starts at `at`.
+    pub fn image(&self, at: usize) -> &[u8] {
+        let (i, o) = self.block(at, 0);
+        &self.blocks[i].1[o..]
+    }
+    pub fn image_mut(&mut self, at: usize) -> &mut [u8] {
+        let (i, o) = self.block(at, 0);
+        &mut self.blocks[i].1[o..]
+    }
+}
+
+impl Mem for Heap {
+    fn bytes(&self, at: usize, out: &mut [u8]) {
+        let (i, o) = self.block(at, out.len());
+        out.copy_from_slice(&self.blocks[i].1[o..o + out.len()]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heap_pointers() {
+        let mut h = Heap::default();
+        let (e, o) = (h.alloc(0x6f0), h.alloc(0x22a8));
+        h.set_ptr(e + 0x210, o);
+        h.set_f32(o + 0x5a0 + 4, 1.5);
+        assert_eq!(h.f32(h.ptr(e + 0x210) + 0x5a4), 1.5);
+        assert!(o >= e + 0x6f0 + 0x1000);
+        assert!(std::panic::catch_unwind(|| h.u32(e + 0x6f0)).is_err());
+    }
+}

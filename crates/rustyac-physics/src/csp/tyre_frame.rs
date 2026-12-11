@@ -8,6 +8,7 @@
 //! Offsets: `t*` the acs Tyre's, `e*` CSP's car extension's, `o*` the extended object's (e+0x210).
 //! The block's mode-1 call (+0x69f060) is dead code: the mode is 0 or 2, never 1.
 
+use super::heap::Mem;
 use super::lut::minss;
 
 /// The block's inputs as the tyre, the extension and the object hold them when it starts.
@@ -178,6 +179,84 @@ pub fn frame(i: &FrameIn) -> FrameOut {
         held: i.held,
         sum: i.held + load,
     }
+}
+
+/// The block's inputs read at the Tyre `tyre` and the record `e` (its object at e+0x210); `swapped`
+/// (a hub swapped by the prologue), CSP's globals +0x2746f90 and TYRE_SHIFT_SURFACE_PROPERLY come
+/// from the caller, the hub's matrix (`hub`) is left zero: acs writes it later in the block.
+pub fn read_in(m: &impl Mem, tyre: usize, e: usize, dt: f32, swapped: bool, global: bool, shift: bool) -> FrameIn {
+    let obj = m.ptr(e + 0x210);
+    let w = m.i32(tyre + 0x628) as usize;
+    let t = |at: usize| m.f32(tyre + at);
+    let (timer, limits, eb0) = (m.f32(e + 0xc4), m.ptr(e + 0x320), m.i32(e + 0xb0));
+    let car = m.ptr(tyre + 0x640);
+    let (off, extra) = (m.ptr(e + 0x308), m.ptr(e + 0x310));
+    FrameIn {
+        wheel: w,
+        dt,
+        timer,
+        ebc: m.f32(e + 0xbc),
+        ec0: m.f32(e + 0xc0),
+        ec8: m.f32(e + 0xc8),
+        // read only on the path that reads them
+        limit: if timer > 0.0 { 0.0 } else { m.f32(limits + 0xd94 + 4 * w) },
+        level: if timer > 0.0 { 0.0 } else { m.f32(limits + 0xa60 + 4 * w) },
+        t350: m.f64(tyre + 0x350),
+        t678: m.u32(tyre + 0x678),
+        t54: t(0x54),
+        t67c: t(0x67c),
+        t680: t(0x680),
+        t20: t(0x20),
+        t448: t(0x448),
+        t2fc: t(0x2fc),
+        t0: [t(0), t(4), t(8)],
+        hub: [0.0; 16],
+        t30c: m.u8(tyre + 0x30c),
+        swapped,
+        car3d10: (car != 0).then(|| m.i32(car + 0x3d10)),
+        scale_on: m.u8(m.ptr(obj) + 0xb6) != 0,
+        o238: m.i32(obj + 0x238),
+        eb0,
+        global,
+        n: m.i32(obj + 0x74c),
+        m: m.i32(obj + 0x750),
+        angle: m.f32(obj + 0x754),
+        o7a8: m.u8(obj + 0x7a8),
+        speed: if eb0 == 0 && !global { m.f32(m.ptr(e + 0x318) + 0x3e90) } else { 0.0 },
+        wheel_off: off != 0 && m.u8(off + 8) != 0,
+        load: m.f32(obj + 0x2220 + 4 * w),
+        held: m.f32(obj + 0x2230 + 4 * w),
+        extra: (extra != 0 && m.u8(extra + 8) != 0).then(|| (m.f32(extra + 0x4a8 + 4 * w), [0, 4, 8].map(|k| m.f32(extra + 0x518 + 12 * w + k)))),
+        shift,
+    }
+}
+
+/// Where the block's memory outputs go, as (name, address, bits); `t378` is t+0x378 before the
+/// block (kept unless the reset ran). The step's locals (n, m, mode, load, held, dir) are not here.
+pub fn writes(tyre: usize, e: usize, obj: usize, w: usize, out: &FrameOut, t378: u32) -> Vec<(String, usize, u32)> {
+    let mut v: Vec<(String, usize, u32)> = vec![
+        ("e+0xc4".into(), e + 0xc4, out.timer.to_bits()),
+        ("t+0x378".into(), tyre + 0x378, if out.reset { 0 } else { t378 }),
+        ("t+0x6c".into(), tyre + 0x6c, out.t6c),
+        ("t+0x67c".into(), tyre + 0x67c, out.t67c.to_bits()),
+        ("t+0x680".into(), tyre + 0x680, out.t680.to_bits()),
+        ("t+0x20".into(), tyre + 0x20, out.t20.to_bits()),
+        ("t+0x448".into(), tyre + 0x448, out.t448.to_bits()),
+        ("t+0x2fc".into(), tyre + 0x2fc, out.t2fc.to_bits()),
+        ("o+0x2240".into(), obj + 0x2240 + 4 * w, out.sum.to_bits()),
+    ];
+    for (k, at) in [0x2e8, 0x300, 0x304, 0x308, 0x310, 0x32c, 0x334, 0x410, 0x414].into_iter().enumerate() {
+        v.push((format!("t+{at:#x}#{k}"), tyre + at, 0));
+    }
+    v.push(("o+0x2220".into(), obj + 0x2220 + 4 * w, 0));
+    v.push(("o+0x2230".into(), obj + 0x2230 + 4 * w, 0));
+    for k in 0..16 {
+        v.push((format!("t+{:#x}", 0x3a8 + 4 * k), tyre + 0x3a8 + 4 * k, out.t3a8[k].to_bits()));
+    }
+    for k in 0..3 {
+        v.push((format!("t+{:#x}", 0x5f8 + 4 * k), tyre + 0x5f8 + 4 * k, out.t5f8[k].to_bits()));
+    }
+    v
 }
 
 #[cfg(test)]

@@ -853,6 +853,15 @@ unsafe fn read<T: Copy>(address: usize) -> T {
     std::ptr::read_unaligned(address as *const T)
 }
 
+/// This process's memory, for the port's readers (`csp::heap::Mem`); only used at addresses CSP's own
+/// code reads at the same break.
+pub(crate) struct Process;
+impl rustyac_physics::csp::heap::Mem for Process {
+    fn bytes(&self, at: usize, out: &mut [u8]) {
+        unsafe { std::ptr::copy_nonoverlapping(at as *const u8, out.as_mut_ptr(), out.len()) }
+    }
+}
+
 unsafe fn poke(address: usize, bytes: &[u8]) {
     let mut old = 0;
     VirtualProtect(address as *mut c_void, bytes.len(), 0x40, &mut old);
@@ -1345,7 +1354,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         let dll = DLL_BASE.load(Ordering::Relaxed);
         match at - dll {
             0x8c_97a0 => sectors::enter(context),
-            0x6a_0711 => sectors::enter_prologue(context),
+            0x6a_0711 => sectors::enter_prologue(context, step),
             0x6a_089b => sectors::leave_prologue(context, step),
             _ => sectors::leave(context, step, at),
         }
@@ -2050,7 +2059,10 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
     let shown: Vec<String> = ranges.iter().map(|(a, b)| format!("{a:#x}..{b:#x}")).collect();
     println!("tyre_ext: {} of {} bytes equal, vector lengths {}, differ {}", masked.iter().filter(|m| !**m).count() - differ.len(), masked.iter().filter(|m| !**m).count(), if lengths { "equal" } else { "DIFFER" }, shown.join(" "));
     compound_compare(game, &compounds);
-    rate::set(extended, compounds);
+    // +0x7edca0's rain byte (+0xb6): assists.ini _EXT_RAIN_PHYSICS, on unless switched off; the
+    // oracle's Documents has no assists.ini
+    let record = rustyac_physics::csp::record::image(&tyres, &ini("suspensions.ini"), read::<u32>(ext + 0xb0), true);
+    rate::set(extended, compounds, record);
 }
 
 /// The compound entries (+0x8c0e40) against CSP's: per entry, the bytes outside its vectors (the
