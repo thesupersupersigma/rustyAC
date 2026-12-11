@@ -27,6 +27,7 @@ check "physics fresh csp" tools/chassis_compare/src/main.rs
 check "csp" crates/rustyac-physics/src/csp/tyre_proc.rs crates/rustyac-ode/src/csp_core.rs crates/rustyac-physics/src/bin/inipp_flat.rs
 check "physics fresh csp sound replays net browser ai_page dumps" crates/rustyac-physics/src/csp.rs crates/rustyac-ode/src/collide_ttl.rs
 check "" THIRD_PARTY_NOTICES.txt
+check "" tools/media/video.sh tools/media/launcher_shot.txt
 check "render" tools/proofs/black_check.py
 # expected_skips.txt / retired.txt: the areas their changed lines name; with no tag, every area
 check "$all" tools/proofs/expected_skips.txt
