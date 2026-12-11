@@ -13,6 +13,8 @@ It runs on Windows and Linux with your own Assetto Corsa install, and in the bro
 
 <!-- VIDEO: the uploaded video's address goes on the next line, alone -->
 
+https://github.com/user-attachments/assets/544bde11-a053-4897-ab25-d79ceba0ad55
+
 <p align="center"><img src="docs/media/proof_spa.webp" alt="The Ferrari F2004 at Spa twice: on the left drawn by Assetto Corsa's own renderer (acs.exe), on the right by rustyAC. Under them: render proof case ry6_03, 0 of 2,764,800 pixels differ in 3 frames, 18,468 Direct3D 11 calls the same on both sides"></p>
 
 Left: the game's own frame. Right: rustyAC's. A proof runs the original game's code next to rustyAC's and compares what both produce, bit for bit ([how the proofs work](tools/proofs/README.md)). The v1.1.8 release gate: **297 cases, 297 identical, 0 different**; five known CSP gaps are listed in [expected_skips.txt](tools/proofs/expected_skips.txt).
