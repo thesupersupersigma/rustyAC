@@ -103,14 +103,13 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
     let ext = read::<usize>(rbp - 0x60);
     let wheel = read::<i32>(tyre + 0x628) as usize;
     let car = read::<i32>(read::<usize>(tyre + 0x640) + 0x3238) as usize;
-    let input = PostIn {
+    let input = rustyac_physics::csp::tyre_post::with_mem(&crate::Process, tyre, PostIn {
         wheel: v3(rbp + 0x40),
         up: v3(rbp + 0x5f0),
-        t338: read(tyre + 0x338),
-        t10: read(tyre + 0x10),
         mode2: read::<u8>(dll + 0x280_31fc) != 0 && read::<u8>(dll + 0x280_31ff) == 2,
         sink: read(rbp + 0x218),
-    };
+        ..PostIn::default()
+    });
     let r14 = read::<usize>(context + 0xe8);
     let locals = Post {
         found: read::<u8>(context + 0xd8) != 0,

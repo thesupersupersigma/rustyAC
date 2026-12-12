@@ -25,7 +25,7 @@ pub type CastHit<S> = (Option<S>, [f32; 3], f32);
 pub type TyreCast<'a, S> = dyn FnMut([f32; 3], [f32; 3], &mut [f32; 3], &mut f32) -> Option<CastHit<S>> + 'a;
 
 /// The block's inputs.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PostIn {
     /// the wheel's position and its up axis (the step's locals at rbp+0x40, rbp+0x5f0)
     pub wheel: [f32; 3],
@@ -37,6 +37,11 @@ pub struct PostIn {
     pub mode2: bool,
     /// the depth a surface whose table byte 18 is set sinks the point by (rbp+0x218)
     pub sink: f32,
+}
+
+/// `i` (the step's locals) with the Tyre's t338 and t10.
+pub fn with_mem(m: &impl super::heap::Mem, tyre: usize, i: PostIn) -> PostIn {
+    PostIn { t338: m.f32(tyre + 0x338), t10: m.f32(tyre + 0x10), ..i }
 }
 
 /// The step's locals the block reads and writes: whether there is a contact (r12b), its point

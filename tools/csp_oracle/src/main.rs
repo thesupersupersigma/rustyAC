@@ -50,6 +50,7 @@ mod sctm;
 mod sectors;
 mod heat;
 mod hub;
+mod engine_air;
 mod inipp;
 use self::inipp as inipp_csp;
 mod lua;
@@ -1346,6 +1347,9 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x118_a080 => hub::enter(context),
             0x118_a13d => hub::at_call(context, step),
             0x93_4f90 => hub::enter_vec(context),
+            // Resume 35: the engine's air in CSP's Engine::step detour
+            0x5b_e163 => engine_air::branch(context, GetCurrentThreadId()),
+            0x5b_e1d6 => engine_air::store(context, step, GetCurrentThreadId()),
             _ if hub::leave_vec(step, at) => {}
             _ => heat::leave(context, step, at),
         }
@@ -2064,6 +2068,7 @@ unsafe fn ext_compare(dll: usize, ext: usize, car_name: &str, game: &[u8]) {
     // +0x6cf: the engine has a turbo (acs loads [TURBO_0], [TURBO_1], ... while they exist)
     let turbo = ini("engine.ini").iter().any(|(name, _)| name.as_slice() == b"TURBO_0");
     let record = rustyac_physics::csp::record::image(&tyres, &ini("suspensions.ini"), read::<u32>(ext + 0xb0), true, turbo);
+    engine_air::set_port(turbo);
     rate::set(extended, compounds, record);
 }
 
@@ -2890,7 +2895,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &hub::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &hub::finish() + &engine_air::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {

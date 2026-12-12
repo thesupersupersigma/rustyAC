@@ -99,7 +99,7 @@ pub enum Ground<S> {
 }
 
 /// G5's inputs: the step's locals and what it reads of the Tyre and the extension.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ContactIn<S> {
     /// the contact (rbp+0x88), the hub's up axis (rbp+0x318) and position (rbp+0x610)
     pub point: [f32; 3],
@@ -131,6 +131,22 @@ pub struct ContactIn<S> {
     pub v10: bool,
     /// rbp+0x258 (Tyre+0x3a0 when the step's flag bit 2 was set): no surface damping force
     pub hub_set: bool,
+}
+
+/// `i` (the step's locals) with what G5 reads of the Tyre `tyre`, the record `e` and its extension
+/// object (e+0x210), wheel `w`: ext_b0, height, smooth, t400, map, last338, v10.
+pub fn with_mem<S>(m: &impl super::heap::Mem, tyre: usize, e: usize, w: usize, i: ContactIn<S>) -> ContactIn<S> {
+    let o = m.ptr(e + 0x210);
+    ContactIn {
+        ext_b0: m.i32(e + 0xb0) != 0,
+        height: m.u8(tyre + 0x5a2),
+        smooth: m.f32(o + 0x2260 + 4 * w),
+        t400: [0, 4, 8].map(|k| m.f32(tyre + 0x400 + k)),
+        map: m.ptr(e + 0x268) != 0,
+        last338: m.f32(o + 0x460 + 4 * w),
+        v10: m.i32(tyre + 0x58) >= 10,
+        ..i
+    }
 }
 
 /// What G5 writes besides the closures' work.

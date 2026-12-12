@@ -160,25 +160,19 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
         let mut hub_body = 0usize;
         std::mem::transmute::<usize, extern "C" fn(usize, *mut usize) -> *mut usize>(dll + 0x5f_4420)(hub_obj, &mut hub_body);
         g5 = G5 {
-            input: Some(ContactIn {
+            input: Some(rustyac_physics::csp::tyre_end::with_mem(&crate::Process, tyre, ext, wheel, ContactIn {
                 point: v3(rbp + 0x88),
                 up: v3(rbp + 0x318),
                 hub: v3(rbp + 0x610),
                 grid: read::<i32>(rbp - 0x10) > 0 || read::<i32>(rbp - 0x6c) > 0,
-                ext_b0: read::<i32>(ext + 0xb0) != 0,
                 p: v3(rbp + 0x98),
-                height: read(tyre + 0x5a2),
-                smooth: read(rec + 0x2260 + 4 * wheel),
-                t400: v3(tyre + 0x400),
-                map: read::<usize>(ext + 0x268) != 0,
                 mixing,
                 surface: (r14 != 0).then_some(r14),
                 noise_done: read::<u8>(rbp - 0x6e) != 0,
-                last338: read(rec + 0x460 + 4 * wheel),
                 dt: read(read::<usize>(context + 0x98) + 0x60),
-                v10: read::<i32>(tyre + 0x58) >= 10,
                 hub_set: read::<usize>(rbp + 0x258) != 0,
-            }),
+                ..ContactIn::default()
+            })),
             n: [read(rbp - 8), read(rbp - 4), read(rbp)],
             slot_at,
             slot: (s != 0).then(|| mix(s)),

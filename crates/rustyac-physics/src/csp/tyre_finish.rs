@@ -84,15 +84,16 @@ pub struct Override {
 /// The pressure's volume curve holder (the record's +0x20 object's +0x190 + 8·axle: the current compound's
 /// PRESSURE_GAIN_MAP, csp::tyre_compound): none, a constant
 /// (+8, when its curve is null), or a curve.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Holder {
+    #[default]
     None,
     Const(f32),
     Curve,
 }
 
 /// G7's inputs besides the Tyre.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct FinishIn {
     /// the record's +0x2270 + 4·wheel (set to 0 here)
     pub torque: f32,
@@ -122,6 +123,36 @@ pub struct FinishIn {
     /// the step's locals rbp+0x298, +0x29c, +0x2b0, +0x2c8, +0x280, +0x284, +0x100, copied to t+0x7c,
     /// +0x564, +0x684, +0x67c, +0x680, +0x20 (when r238 < 1) and +0x448
     pub locals: [f32; 7],
+}
+
+/// `i` (the step's locals, dt, cosmic, brakes_limit) with what G7 reads of the Tyre `tyre`, its car
+/// (t+0x640), the record `e` and its extension object (e+0x210).
+pub fn with_mem(m: &impl super::heap::Mem, tyre: usize, e: usize, i: FinishIn) -> FinishIn {
+    let o = m.ptr(e + 0x210);
+    let w = m.i32(tyre + 0x628) as usize;
+    let car = m.ptr(tyre + 0x640);
+    let obj = m.ptr(o + 0x20);
+    let holder = m.ptr(obj + 0x190 + 8 * (w / 2));
+    let e308 = m.ptr(e + 0x308);
+    FinishIn {
+        torque: m.f32(o + 0x2270 + 4 * w),
+        car_3d94: m.i32(car + 0x3d94),
+        car_3e28: m.i32(car + 0x3e28),
+        over: (e308 != 0 && m.u8(e308 + 8) != 0).then(|| Override { x: m.f64(e308 + 0x10), b398: m.u8(e308 + 0x398) != 0, b39a: m.u8(e308 + 0x39a) != 0, b39c: m.u8(e308 + 0x39c) != 0 }),
+        air_temp: m.f32(m.ptr(car + 0x138) + 0x100),
+        curve_at: [m.f32(o + 0x6b0 + 4 * w), m.f32(o + 0x2b0 + 4 * w)],
+        r238: m.i32(o + 0x238),
+        k: m.f32(obj + 0x188 + 4 * (w / 2)),
+        holder: if holder == 0 {
+            Holder::None
+        } else if m.ptr(holder) == 0 {
+            Holder::Const(m.f32(holder + 8))
+        } else {
+            Holder::Curve
+        },
+        debug: m.i32(e + 0xb0) == 0,
+        ..i
+    }
 }
 
 /// What G7 part 1 writes besides the Tyre.

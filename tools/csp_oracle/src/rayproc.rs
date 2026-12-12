@@ -218,9 +218,7 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
     assert_eq!(read::<usize>(context + 0xe0), 0, "r13 (the mix slot local) at the entry");
     let slot_at = ext + 0x338 + 8 * w;
     let slot = (read::<usize>(slot_at) != 0).then(|| bytes200(read(slot_at)));
-    let input = ProcIn {
-        rays: &[],
-        hits: &[],
+    let input = rustyac_physics::csp::tyre_proc::with_mem(&crate::Process, t, o, w, ProcIn {
         n,
         m: read(rbp - 0x6c),
         table: &[],
@@ -231,18 +229,13 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
         held_scale: read(rbp + 0x228),
         slip: read::<u8>(rbp - 0x6f) != 0,
         extra: frame(t) != 0 && read::<u8>(dll + 0x280_3226) != 0 && read::<u8>(dll + 0x281_7480 + car) != 0,
-        width: read(t + 0xc),
-        blend: read(t + 0x4ec),
-        fallback_len: read(t + 0x424),
-        layered: read::<i32>(o + 0x238) >= 4,
         reach: read(rbp + 0x190),
         angle: read(rbp + 0x1a0),
         grid_rays: read(rbp + 0x294),
-        patch_mix: read(o + 0x2250 + 4 * w),
-        promoted: read::<u8>(o + 0x7aa) != 0,
         wheel: v3(rbp + 0x40),
         axis: v3(rbp + 0x5e0),
-    };
+        ..ProcIn::default()
+    });
     let locals = ProcLocals { count: read(rbp + 0xa8), normal_sum: v3(rbp + 0x270), point_sum: v3(rbp - 0x20) };
     let slip_at = o + 0x20f0 + 4 * w;
     let entries_at = o + 0x2080 + 24 * w;

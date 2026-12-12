@@ -170,7 +170,7 @@ pub fn relax(pen: f32, hit: bool, e: &mut RelaxEntry, rates: &[f32], scale: f32,
 }
 
 /// The piece's inputs (the step's locals and what it reads of the Tyre and the extension).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProcIn<'a> {
     pub rays: &'a [Ray],
     pub hits: &'a [Hit],
@@ -205,6 +205,20 @@ pub struct ProcIn<'a> {
     pub promoted: bool,
     pub wheel: [f32; 3],
     pub axis: [f32; 3],
+}
+
+/// `i` (the step's locals) with what the piece reads of the Tyre `tyre` and the extension object `o`
+/// (wheel `w`): width, blend, fallback_len, layered, patch_mix, promoted.
+pub fn with_mem<'a>(m: &impl super::heap::Mem, tyre: usize, o: usize, w: usize, i: ProcIn<'a>) -> ProcIn<'a> {
+    ProcIn {
+        width: m.f32(tyre + 0xc),
+        blend: m.f32(tyre + 0x4ec),
+        fallback_len: m.i32(tyre + 0x424),
+        layered: m.i32(o + 0x238) >= 4,
+        patch_mix: m.f32(o + 0x2250 + 4 * w),
+        promoted: m.u8(o + 0x7aa) != 0,
+        ..i
+    }
 }
 
 /// The step's locals the piece reads and writes: the loaded-ray count (rbp+0xa8), the sums of

@@ -10,7 +10,7 @@
 //! `csp::tyre_finish::torque`) the same way: `torque_start`, `torque_call`, `torque_end`.
 
 use crate::read;
-use rustyac_physics::csp::tyre_finish::{finish, torque, Calls, FinishIn, Holder, Override, TorqueCalls, TorqueIn, Wheel};
+use rustyac_physics::csp::tyre_finish::{finish, torque, Calls, FinishIn, Holder, TorqueCalls, TorqueIn, Wheel};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
@@ -66,11 +66,8 @@ struct Open {
     dll: usize,
     forced: usize,
     w0: Wheel,
-    torque: f32,
-    cosmic: bool,
-    brakes_limit: bool,
-    dt: f32,
-    car: [i32; 2],
+    /// csp::tyre_finish::with_mem at the start (the torque and the car's fields are read there)
+    input: FinishIn,
     regs_ok: bool,
     events: Vec<Event>,
     saved: Vec<(usize, Vec<u8>)>,
@@ -165,11 +162,7 @@ pub unsafe fn start(context: usize, dll: usize, step: usize, thread: u32) {
         dll,
         forced,
         w0: wheel(tyre),
-        torque: read(rec + 0x2270 + 4 * w),
-        cosmic,
-        brakes_limit: read::<u8>(dll + 0x280_3206) != 0,
-        dt: read(rsp + 0x60),
-        car: [read(car + 0x3d94), read(car + 0x3e28)],
+        input: rustyac_physics::csp::tyre_finish::with_mem(&crate::Process, tyre, ext, FinishIn { cosmic, brakes_limit: read::<u8>(dll + 0x280_3206) != 0, dt: read(rsp + 0x60), ..FinishIn::default() }),
         regs_ok,
         events: Vec::new(),
         saved,
@@ -200,7 +193,7 @@ pub unsafe fn call(context: usize, at: usize, thread: u32) {
             _ => ('F', true),
         };
         // +0x69e640 is the port's own unless the wheel is cosmic
-        if id == 'C' && !o.cosmic {
+        if id == 'C' && !o.input.cosmic {
             return;
         }
         // force 8 waits for the cmp at +0x6a5644: the thermal model before it reads the debug object ext+0xb0 gates
@@ -249,31 +242,13 @@ pub unsafe fn end(context: usize, step: usize, thread: u32) {
     let (tyre, rbp, ext, rec, dll) = (o.tyre, o.rbp, o.ext, o.rec, o.dll);
     let w = o.w0.t628 as usize;
     let axle = (o.w0.t628 / 2) as usize;
-    let car = read::<usize>(tyre + 0x640);
-    let obj = read::<usize>(rec + 0x20);
-    let holder = read::<usize>(obj + 0x190 + 8 * axle);
-    let e308 = read::<usize>(ext + 0x308);
+    // the rest read at the end: forced 10 / 11 change the holder after the start
     let i = FinishIn {
-        torque: o.torque,
-        cosmic: o.cosmic,
-        brakes_limit: o.brakes_limit,
-        dt: o.dt,
-        car_3d94: o.car[0],
-        car_3e28: o.car[1],
-        over: (e308 != 0 && read::<u8>(e308 + 8) != 0).then(|| Override { x: read(e308 + 0x10), b398: read::<u8>(e308 + 0x398) != 0, b39a: read::<u8>(e308 + 0x39a) != 0, b39c: read::<u8>(e308 + 0x39c) != 0 }),
-        air_temp: read(read::<usize>(car + 0x138) + 0x100),
-        curve_at: [read(rec + 0x6b0 + 4 * w), read(rec + 0x2b0 + 4 * w)],
-        r238: read(rec + 0x238),
-        k: read(obj + 0x188 + 4 * axle),
-        holder: if holder == 0 {
-            Holder::None
-        } else if read::<usize>(holder) == 0 {
-            Holder::Const(read(holder + 8))
-        } else {
-            Holder::Curve
-        },
-        debug: read::<i32>(ext + 0xb0) == 0,
+        torque: o.input.torque,
+        car_3d94: o.input.car_3d94,
+        car_3e28: o.input.car_3e28,
         locals: [0x298, 0x29c, 0x2b0, 0x2c8, 0x280, 0x284, 0x100].map(|k| read(rbp + k)),
+        ..rustyac_physics::csp::tyre_finish::with_mem(&crate::Process, tyre, ext, o.input)
     };
     // the port, each call answered from CSP's events in order
     let events = std::cell::RefCell::new(o.events.into_iter().collect::<VecDeque<_>>());
