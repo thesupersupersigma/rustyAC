@@ -156,14 +156,20 @@ impl CarImages {
 pub fn car_images(heap: &mut Heap, e: usize) -> CarImages {
     let (car, physics, avatar) = (heap.alloc(0x3ea0), heap.alloc(0x108), heap.alloc(0x12a8));
     let c = CarImages { car, physics, avatar };
-    heap.set_ptr(car + 0x138, physics);
+    link_car(heap, e, &c);
+    c
+}
+
+/// [`car_images`]'s links, for blocks placed elsewhere (csp_oracle's at the game's own addresses).
+pub fn link_car(heap: &mut Heap, e: usize, c: &CarImages) {
+    let (car, avatar) = (c.car, c.avatar);
+    heap.set_ptr(car + 0x138, c.physics);
     for w in 0..4 {
         heap.set_ptr(c.tyre(w) + 0x640, car);
     }
     for (at, p) in [(0x308, 0), (0x310, 0), (0x318, car), (0x320, avatar)] {
         heap.set_ptr(e + at, p);
     }
-    c
 }
 
 /// The car's fields for this step; `state` the car's `CarPhysicsState::to_game_bytes` (the avatar

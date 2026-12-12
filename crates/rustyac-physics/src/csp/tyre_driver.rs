@@ -113,13 +113,17 @@ fn unproven(once: &std::sync::Once, what: &str) {
     once.call_once(|| eprintln!("CSP tyre step: {what} (unproven: tyre_driver.rs)"));
 }
 
-/// Pieces 1..=`upto` of the step for the Tyre at `t` with record `e` (CSP's +0xf2f660 by the car's
+/// Pieces 1..=`upto` (0: none) of the step for the Tyre at `t` with record `e` (CSP's +0xf2f660 by the car's
 /// index; a car without one runs acs's own `Tyre::step`, not this).
 pub fn step(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, upto: usize) -> Locals {
     let w = h.i32(t + 0x628) as usize;
     let obj = h.ptr(e + 0x210);
     let car = h.ptr(t + 0x640);
     let mut l = Locals { e, ..Locals::default() };
+    // 0: none (csp_oracle's negative check of piece 1)
+    if upto == 0 {
+        return l;
+    }
     // 1: the prologue
     if w == 0 && (h.ptr(e + 0x250) != 0 || h.ptr(e + 0x258) != 0) {
         static ONCE: std::sync::Once = std::sync::Once::new();

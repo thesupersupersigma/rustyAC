@@ -102,6 +102,11 @@ impl Heap {
         let (i, o) = self.block(at, 0);
         &self.blocks[i].1[o..]
     }
+    /// Which bytes of the block that starts at `at` were written.
+    pub fn written(&self, at: usize) -> &[bool] {
+        let (i, o) = self.block(at, 0);
+        &self.blocks[i].2[o..]
+    }
 }
 
 impl Mem for Heap {
