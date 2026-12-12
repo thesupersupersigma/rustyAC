@@ -103,6 +103,10 @@
    `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--sysroot $(cygpath -m $PWD)/target/wasm-sysroot"`, and
    `CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS` the same.
 
+   The tests that need the game's folder run only here (CI prints NOT TESTED for them), so a failure among
+   them is never "CI will catch it" (v1.1.9: `rustyac-web`'s `drive.rs` failed here on two tests sharing
+   vfs's read log).
+
 4. Commit and tag:
 
    ```

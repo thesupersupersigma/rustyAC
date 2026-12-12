@@ -5,8 +5,8 @@
 - D2 Resume 4 (2026-12-11) done: the Spa videos again as `*_v3` with `--no-hud` (Super's choice: the
   picture alone) and `--ai-seed 0`; why two runs of the same race differed (the AI seed is the clock's,
   no camera option touches the physics); the ten gallery and hero pictures again as `*_v3` with
-  `--lead-in 4`; `web_laguna_full_v3` from the browser build. Open: one of the two full-length README runs
-  crashed at its exit (below). Left for later as in Resume 2: mod content in the clips, a crash with
+  `--lead-in 4`; `web_laguna_full_v3` from the browser build. The exit crash one of the two full-length README runs
+  had (below) is FMOD's, found in Task B5. Left for later as in Resume 2: mod content in the clips, a crash with
   sparks, a pit stop, the setup screen, the launcher in use, the browser build.
 
 ## Resume 3: what the game does in its first second
@@ -204,12 +204,12 @@ outside 10 %. Beside each file: `<name>_frame0.png`, `_tv.png` (2 s), `_chase.pn
     bash tools/media/video.sh ignored/video/readme/rustyac_readme_spa_v3.mp4 --max-mb 37.5 -- $GRID --ai-seed 0 --race-start-in 2 --at 25 --duration 45 --focus-script "track@20,chase@29.5,cockpit@33" $QUALITY --no-hud
     bash tools/media/video.sh ignored/video/readme/rustyac_site_spa_v3.mp4 --max-mb 35 -- $GRID --ai-seed 0 --race-start-in 2 --at 25 --duration 60 --focus-script "track@20,chase@29.5,cockpit@33,track@45" $QUALITY --no-hud
 
-**Open: a crash at the end.** The first README `_v3` run wrote all 1200 frames and the WAV, then `rustyac.exe`
-stopped with an access violation after the referee's last line ("referee: wrote ...") and before the
-end-of-run report, so in the swap chain's, the window's or FMOD's teardown (`desktop.rs`, after the physics
-thread's join). `video.sh` then stops without joining the file. The same command again, the site copy, four
-4 s runs (with and without `--no-hud` and the quality flags) and the six 30 s hash runs all ended cleanly:
-once in thirteen `--video` runs, with no dump and no event log entry. Not traced here.
+**The crash at the end (found in Task B5).** The first README `_v3` run wrote all 1200 frames and the WAV,
+then `rustyac.exe` stopped with an access violation in FMOD 1.08.12 (fmod64.dll +0x8fc37) while the sound
+was torn down; `video.sh` then stopped without joining the file. It is FMOD's own bug in the clock-less
+WAV setup `--video` uses, known from the sound proof (`docs/port/leftovers.md`, the FMOD row); a player's
+sound card output never runs it. Since B5 such a run ends with FMOD's release alone (rarer), and `video.sh`
+joins the file anyway, with a WARNING, when the crash comes after the frames and the WAV are written.
 
 ## The site's new pictures (Part 3, not committed here)
 

@@ -6,12 +6,16 @@
 //! Needs the game's folder (`AC_ROOT`, else Steam's usual place); prints NOT TESTED without.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rustyac_content::vfs::{self, MemFs};
 use rustyac_web::content;
 use rustyac_web::model::{Model, ModelOptions, Sink};
 use rustyac_web::session::Session;
+
+/// vfs's read log is one for the whole process: a test that loads while another logs would add
+/// its files to the other's log, so the tests here take turns.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// The car's whole state as one number.
 fn state_hash(session: &Session) -> u64 {
@@ -61,6 +65,7 @@ fn relative(root: &Path, file: &Path) -> String {
 
 #[test]
 fn a_drive_from_memory_is_the_drive_from_disk() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let Some(root) = rustyac_content::install::ac_root() else {
         println!("NOT TESTED: {}", rustyac_content::install::not_found_hint());
         return;
@@ -142,6 +147,7 @@ fn a_drive_from_memory_is_the_drive_from_disk() {
 /// rustyac.exe's; anyone else the quick menu.
 #[test]
 fn a_keyboard_driver_gets_the_mouse_pit_menu() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let Some(root) = rustyac_content::install::ac_root() else {
         println!("NOT TESTED: {}", rustyac_content::install::not_found_hint());
         return;

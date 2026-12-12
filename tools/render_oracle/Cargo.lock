@@ -603,7 +603,7 @@ checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
 
 [[package]]
 name = "rustyac-content"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.8.9",
@@ -611,11 +611,11 @@ dependencies = [
 
 [[package]]
 name = "rustyac-dxbc"
-version = "1.1.8"
+version = "1.1.9"
 
 [[package]]
 name = "rustyac-gui"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "rustyac-content",
  "rustyac-math",
@@ -624,21 +624,21 @@ dependencies = [
 
 [[package]]
 name = "rustyac-math"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "rustyac-ode"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "rustyac-math",
 ]
 
 [[package]]
 name = "rustyac-physics"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "rustyac-content",
  "rustyac-math",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-python"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "rustyac-content",
  "rustyac-gui",
@@ -656,7 +656,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-render"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "jpeg-decoder",
  "png",

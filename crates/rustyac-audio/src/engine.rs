@@ -861,6 +861,16 @@ impl Drop for AudioEngine {
         }
         self.clear_cache();
         self.remove_bank_ref("content/sfx/common.bank");
+        self.release_system();
+    }
+}
+
+impl AudioEngine {
+    /// `Studio::System::release`, once: FMOD ends every event and closes the output.
+    pub fn release_system(&mut self) {
+        if self.system.is_null() {
+            return;
+        }
         // SAFETY: the system this engine created.
         let r = unsafe { f::studio_release(Handle(self.system)) };
         self.chk("Studio release", r);

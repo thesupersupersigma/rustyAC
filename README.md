@@ -17,7 +17,7 @@ https://github.com/user-attachments/assets/544bde11-a053-4897-ab25-d79ceba0ad55
 
 <p align="center"><img src="docs/media/proof_spa.webp" alt="The Ferrari F2004 at Spa twice: on the left drawn by Assetto Corsa's own renderer (acs.exe), on the right by rustyAC. Under them: render proof case ry6_03, 0 of 2,764,800 pixels differ in 3 frames, 18,468 Direct3D 11 calls the same on both sides"></p>
 
-Left: the game's own frame. Right: rustyAC's. A proof runs the original game's code next to rustyAC's and compares what both produce, bit for bit ([how the proofs work](tools/proofs/README.md)). The v1.1.8 release gate: **297 cases, 297 identical, 0 different**; five known CSP gaps are listed in [expected_skips.txt](tools/proofs/expected_skips.txt).
+Left: the game's own frame. Right: rustyAC's. A proof runs the original game's code next to rustyAC's and compares what both produce, bit for bit ([how the proofs work](tools/proofs/README.md)). The v1.1.9 release gate: every area's quick samples, **275 cases, 275 identical, 0 different**, and the renderer's full list, **257 cases, 257 identical, 0 different**; the known gaps (six CSP cases, five frames the game itself refuses to draw) are listed in [expected_skips.txt](tools/proofs/expected_skips.txt).
 
 ---
 

@@ -50,10 +50,13 @@ started=$(date +%s)
 graphics=(--graphics max)
 case " $* " in *" --video-ini "*) graphics=() ;; esac
 "$exe" --width 1920 --height 1080 "${graphics[@]}" --no-esc-start --no-shm --no-steam "$@" \
-    --video "$parts/picture.mp4" --audio-wav "$parts/sound.wav" > "$parts/game.log" 2>&1 || { tail -20 "$parts/game.log" >&2; exit 1; }
+    --video "$parts/picture.mp4" --audio-wav "$parts/sound.wav" > "$parts/game.log" 2>&1 && code=0 || code=$?
 frames=$(sed -n 's/^video: \([0-9]*\) frames.*/\1/p' "$parts/game.log")
 start=$(sed -n 's/^video sound: WAV bytes \([0-9]*\) to.*/\1/p' "$parts/game.log")
-[ -n "$frames" ] && [ -n "$start" ] || { echo "no video lines in $parts/game.log" >&2; exit 1; }
+[ -n "$frames" ] && [ -n "$start" ] || { tail -20 "$parts/game.log" >&2; echo "no video lines in $parts/game.log (exit $code)" >&2; exit 1; }
+# the two lines come once every frame and the WAV's bytes are on disk; FMOD 1.08.12 can still crash
+# in its release after them (Task B5, docs/port/leftovers.md), and ffmpeg reads a WAV without its header
+[ "$code" = 0 ] || { tail -5 "$parts/game.log" >&2; echo "WARNING: rustyac.exe exited with $code after the video lines; joining the file anyway" >&2; }
 # the WAV's size moves in 4096-byte writes: its first frame's block is known to one block (1/60 s)
 # shortcut: the sound may start up to 1/60 s early, upgrade with FMOD's DSP clock if that is ever seen
 block=$(( (start - 44 + 3199) / 3200 ))

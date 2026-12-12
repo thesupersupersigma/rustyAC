@@ -69,6 +69,8 @@ crates/rustyac-physics/src/csp/*            csp
 crates/rustyac-physics/src/bin/inipp_flat.rs csp
 crates/rustyac-physics/src/bin/acd_check.rs  csp
 crates/rustyac-ode/src/csp_*                csp
+# the track's models.ini and track_skins.ini: the render oracle draws them (quick/render.txt's r22c_13)
+crates/rustyac-physics/src/track/loader.rs  physics fresh csp sound replays net browser ai_page dumps render
 crates/rustyac-physics/*      physics fresh csp sound replays net browser ai_page dumps
 crates/rustyac-ode/*          physics fresh csp sound replays net browser ai_page dumps
 # rustyac-render, -dxbc and -gui are drawn by fresh's render_oracle cases (drift HUD, boundaries) and by

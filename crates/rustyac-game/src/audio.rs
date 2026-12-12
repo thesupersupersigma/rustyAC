@@ -921,7 +921,15 @@ impl GameAudio {
         if self.logging {
             log::mark("teardown");
         }
-        self.world.destroy();
+        if raw::api().is_some_and(raw::Api::non_real_time) && !self.logging {
+            // a clock-less run nobody logs (--video, --audio-wav): FMOD 1.08.12 crashes now and then
+            // in the synchronous updates of the game's event-by-event teardown (fmod64.dll +0x8fc37,
+            // Task B5: 4 of 25 --video runs); the release alone ends the events and writes the WAV
+            let mut world = self.world;
+            world.engine.release_system();
+        } else {
+            self.world.destroy();
+        }
         timing
     }
 

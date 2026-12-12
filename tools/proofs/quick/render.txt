@@ -27,3 +27,6 @@ ry6_03
 ry6_09
 # Task A2: helpers the game hides, in view
 ra2_01
+# Task R5 Resume 1: the skin code (track_skins.ini folders, the importer's overrides, the AC_CREW meshes
+# dressed in the car's skin) brings back Spa's pit view with the pit crew (a --quick --changed run)
+r22c_13 if changed: crates/rustyac-physics/src/track/loader.rs crates/rustyac-render/src/model.rs crates/rustyac-render/src/pit_crew.rs

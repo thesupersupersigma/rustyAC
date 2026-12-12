@@ -96,7 +96,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustyac-audio"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "libloading",
  "rustyac-content",
@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-content"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
@@ -115,11 +115,11 @@ dependencies = [
 
 [[package]]
 name = "rustyac-dxbc"
-version = "1.1.8"
+version = "1.1.9"
 
 [[package]]
 name = "rustyac-gui"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "rustyac-content",
  "rustyac-math",
@@ -128,21 +128,21 @@ dependencies = [
 
 [[package]]
 name = "rustyac-math"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "rustyac-ode"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "rustyac-math",
 ]
 
 [[package]]
 name = "rustyac-physics"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "rustyac-content",
  "rustyac-math",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "rustyac-render"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "rustyac-content",
  "rustyac-dxbc",
