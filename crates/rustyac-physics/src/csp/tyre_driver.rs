@@ -80,7 +80,7 @@ impl Locals {
     /// comparison with the game's stack; with the frame's constant ones (the near point rbp+0xd8 and
     /// +0x194 at FLT_MAX, the mix slot rbp+0xb8 and the held list rbp+0x310 / +0x228 empty).
     pub fn stack(&self, upto: usize) -> Vec<(isize, usize, u32)> {
-        let mut v = vec![(-0x60, 4, self.e as u32), (-0x5c, 4, (self.e >> 32) as u32), (0x258, 4, self.hub_set as u32), (0x25c, 4, (self.hub_set >> 32) as u32)];
+        let mut v = vec![(-0x60, 4, self.e as u32), (-0x5c, 4, ((self.e as u64) >> 32) as u32), (0x258, 4, self.hub_set as u32), (0x25c, 4, ((self.hub_set as u64) >> 32) as u32)];
         if upto >= 2 {
             v.push((0x10, 4, self.rate.to_bits()));
         }
@@ -102,7 +102,7 @@ impl Locals {
                 v.push((0x160 + 4 * k as isize, 4, self.down[k].to_bits()));
             }
             for (k, p) in self.slots.into_iter().enumerate() {
-                v.extend([(0x78 + 8 * k as isize, 4, p as u32), (0x7c + 8 * k as isize, 4, (p >> 32) as u32)]);
+                v.extend([(0x78 + 8 * k as isize, 4, p as u32), (0x7c + 8 * k as isize, 4, ((p as u64) >> 32) as u32)]);
             }
         }
         v
