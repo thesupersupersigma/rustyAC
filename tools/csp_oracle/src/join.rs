@@ -169,8 +169,8 @@ pub unsafe fn end(context: usize, step: usize) {
     let locals = bad.len();
     for (at, n) in blocks {
         let g = std::slice::from_raw_parts(at as *const u8, n);
-        let mut p = vec![0u8; n];
-        h.bytes(at, &mut p);
+        // the raw image: the builder's blocks hold bytes it never wrote (the guard is for the driver's reads)
+        let p = &h.image(at)[..n];
         let diff: Vec<String> = (0..n).step_by(4).filter(|&i| g[i..(i + 4).min(n)] != p[i..(i + 4).min(n)]).take(6).map(|i| format!("+{i:#x}")).collect();
         if !diff.is_empty() {
             bad.push(format!("block {at:#x}: {}", diff.join(" ")));
