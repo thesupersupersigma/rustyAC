@@ -39,6 +39,7 @@ pub mod tyre_sectors;
 pub mod tyre_heat;
 pub mod tyre_image;
 pub mod tyre_step;
+pub mod tyre_driver;
 pub mod hub_camber;
 pub mod tyre_proc;
 pub mod tyre_rate;

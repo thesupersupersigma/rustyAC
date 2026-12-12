@@ -119,6 +119,66 @@ pub fn build(heap: &mut Heap, record: &[u8], extended: &Extended, compounds: &[C
     Images { e, obj, entries }
 }
 
+/// What the step reads of the acs `Car` (e+0x318, every Tyre's +0x640; names from acs's PDB), its
+/// PhysicsEngine (car+0x138) and CSP's CarAvatar (e+0x320), from rustyAC's car each step.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CarFields {
+    /// +0x3d10 `torqueModeEx`, +0x3d94 `sleepingFrames`, +0x3e28 `framesToSleep`
+    pub torque_mode_ex: i32,
+    pub sleeping_frames: i32,
+    pub frames_to_sleep: i32,
+    /// +0x3e34 `lastSteerPosition`, +0x3e90 `valueCache.speed`, +0x3e9c CSP's car index
+    pub last_steer_position: f32,
+    pub speed: f32,
+    pub index: i32,
+    /// PhysicsEngine +0xb8 `allowTyreBlankets`, +0x100 the air's temperature
+    pub allow_tyre_blankets: bool,
+    pub air_temperature: f32,
+}
+
+/// The car's blocks: the Car (its four Tyres at +0xb28 + 0x858·wheel), the PhysicsEngine, the avatar.
+#[derive(Debug, Clone, Copy)]
+pub struct CarImages {
+    pub car: usize,
+    pub physics: usize,
+    pub avatar: usize,
+}
+
+impl CarImages {
+    /// The Tyre of `wheel` inside the car.
+    pub fn tyre(&self, wheel: usize) -> usize {
+        self.car + 0xb28 + 0x858 * wheel
+    }
+}
+
+/// Puts the car's blocks on `heap` and links them to record e (+0x318, +0x320; +0x308 / +0x310 null)
+/// and each Tyre (+0x640). The Tyres' own bytes are the driver's (`tyre_image::put`).
+pub fn car_images(heap: &mut Heap, e: usize) -> CarImages {
+    let (car, physics, avatar) = (heap.alloc(0x3ea0), heap.alloc(0x108), heap.alloc(0x12a8));
+    let c = CarImages { car, physics, avatar };
+    heap.set_ptr(car + 0x138, physics);
+    for w in 0..4 {
+        heap.set_ptr(c.tyre(w) + 0x640, car);
+    }
+    for (at, p) in [(0x308, 0), (0x310, 0), (0x318, car), (0x320, avatar)] {
+        heap.set_ptr(e + at, p);
+    }
+    c
+}
+
+/// The car's fields for this step; `state` the car's `CarPhysicsState::to_game_bytes` (the avatar
+/// holds it at +0x268: +0xd94 its tyre wear, +0xa60 its suspension damage, per wheel).
+pub fn put_car(heap: &mut Heap, c: &CarImages, f: &CarFields, state: &[u8]) {
+    for (at, v) in [(0x3d10, f.torque_mode_ex as u32), (0x3d94, f.sleeping_frames as u32), (0x3e28, f.frames_to_sleep as u32), (0x3e9c, f.index as u32)] {
+        heap.set_u32(c.car + at, v);
+    }
+    heap.set_f32(c.car + 0x3e34, f.last_steer_position);
+    heap.set_f32(c.car + 0x3e90, f.speed);
+    heap.write(c.physics + 0xb8, &[f.allow_tyre_blankets as u8]);
+    heap.set_f32(c.physics + 0x100, f.air_temperature);
+    heap.write(c.avatar + 0x268, state);
+}
+
 /// A `std::vector`'s three pointers at `slot` over a new block holding `data`.
 fn vector(heap: &mut Heap, slot: usize, data: &[u8]) {
     let b = heap.alloc(data.len().max(1));
@@ -147,5 +207,18 @@ mod tests {
         assert_eq!((heap.ptr(i.e + 0x210), heap.u8(heap.ptr(i.obj) + 0xb6)), (i.obj, 1));
         assert!(std::panic::catch_unwind(|| heap.ptr(i.e + 0x318)).is_err());
         assert_eq!((heap.ptr(i.obj + 8), heap.ptr(i.obj + 0x10), heap.u32(i.obj + 0x240)), (i.entries, i.entries, 0));
+        // the car's blocks: the step's reads of the car, the PhysicsEngine and the avatar's state
+        let c = car_images(&mut heap, i.e);
+        let mut state = crate::car_physics_state::CarPhysicsState::default();
+        state.wear[1] = 99.5;
+        state.sus_damage[3] = 0.25;
+        put_car(&mut heap, &c, &CarFields { speed: 12.0, index: 3, air_temperature: 26.0, ..CarFields::default() }, &state.to_game_bytes());
+        let car = heap.ptr(c.tyre(2) + 0x640);
+        assert_eq!((car, heap.ptr(i.e + 0x318), heap.f32(car + 0x3e90), heap.i32(car + 0x3e9c)), (c.car, c.car, 12.0, 3));
+        assert_eq!((heap.f32(heap.ptr(car + 0x138) + 0x100), heap.u8(c.physics + 0xb8), heap.ptr(i.e + 0x308)), (26.0, 0, 0));
+        let avatar = heap.ptr(i.e + 0x320);
+        assert_eq!((heap.f32(avatar + 0xd94 + 4), heap.f32(avatar + 0xa60 + 12)), (99.5, 0.25));
+        // the Tyre's bytes are not the builder's
+        assert!(std::panic::catch_unwind(|| heap.f32(c.tyre(0) + 0x10)).is_err());
     }
 }

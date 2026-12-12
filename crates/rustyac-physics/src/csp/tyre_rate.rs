@@ -43,6 +43,8 @@ pub struct RateOut {
     pub t250: f32,
     pub t560: f32,
     pub state: [f32; 2],
+    /// the step's local rbp+0x10 (process's rate): the rate plus the base before the base comes off
+    pub k10: f32,
 }
 
 /// The block's inputs read at the Tyre `tyre` and the record `e` (its extension object at e+0x210),
@@ -126,13 +128,14 @@ pub fn rate(c: &Compound, e: &Extended, i: &RateIn) -> RateOut {
             get2d(&build2d(&t.keys, &t.values), offset, [i.t2f0.abs() * f32::from_bits(0x4265_2ee0), i.e5a0])
         }
     };
-    let k = ((base + k) * mult) * at(c, 0x438 + rear, temp) - base;
+    let k10 = ((base + k) * mult) * at(c, 0x438 + rear, temp);
+    let k = k10 - base;
     // in series with RIM_RATE, then smoothed over RELAXATION_LENGTH_VERT
     let series = 1.0 / ((1.0 / e.rim_rate[axle]) + (1.0 / k));
     let speed = maxss((i.t610 * i.t610 + i.t60c * i.t60c).sqrt(), 5.0);
     let blend = i.dt / (pair(0x110) / speed + i.dt);
     let t14 = (1.0 - blend) * i.state[0] + ((series + i.state[1]) * blend) * 0.5;
-    RateOut { t14, t7c, t250, t560, state: [t14, series] }
+    RateOut { t14, t7c, t250, t560, state: [t14, series], k10 }
 }
 
 #[cfg(test)]

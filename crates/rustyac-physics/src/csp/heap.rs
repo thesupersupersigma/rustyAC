@@ -61,6 +61,15 @@ impl Heap {
         at
     }
 
+    /// A block at `at` holding `data`, every byte written: csp_oracle's copy of one of the game's
+    /// objects at its own address, so the pointers between the copies hold as they are.
+    pub fn copy(&mut self, at: usize, data: &[u8]) {
+        let i = self.blocks.partition_point(|(a, _, _)| *a < at);
+        assert!(i == self.blocks.len() || at + data.len() <= self.blocks[i].0, "csp::heap: copy at {at:#x} overlaps a block");
+        assert!(i == 0 || self.blocks[i - 1].0 + self.blocks[i - 1].1.len() <= at, "csp::heap: copy at {at:#x} overlaps a block");
+        self.blocks.insert(i, (at, data.to_vec(), vec![true; data.len()]));
+    }
+
     fn block(&self, at: usize, n: usize) -> (usize, usize) {
         let i = self.blocks.partition_point(|(a, _, _)| *a <= at).checked_sub(1);
         match i {
@@ -128,5 +137,9 @@ mod tests {
         h.forget(o + 0x5a4, 2);
         assert!(std::panic::catch_unwind(|| h.u8(o + 0x5a5)).is_err());
         assert_eq!(h.u8(o + 0x5a6), (1.5f32.to_bits() >> 16) as u8);
+        // copies sit at their own addresses, sorted among the blocks
+        h.copy(0x2000, &[7; 8]);
+        assert_eq!((h.u8(0x2007), h.u8(o + 0x5a6)), (7, (1.5f32.to_bits() >> 16) as u8));
+        assert!(std::panic::catch_unwind(move || h.copy(0x2004, &[0])).is_err());
     }
 }
