@@ -148,6 +148,25 @@ turbo does (BDC S14, S13, R32, Miata, most No Hesi cars, the VRC cars). `Vanilla
 1.1839 with `csp_air` set and a turbo (`--air-density` still wins). Proven by BDC S14's row once the
 C5l driver runs; the byte itself by kind `T`'s record compare.
 
+C5l Resume 35's three checks (the detour inlines `0x67e0d0`'s choice: it does not call it for this store):
+- **A car without the extension** does not get 1.1839. The detour finds the car's per-car object through
+  `0xf2f660`'s table (r15) and tests its `+0x228` (the record holder): `test rdx, rdx; jz` at `0x5be16f`
+  sends a car with no record (every car whose `VERSION` is not `extended-…`, and no `FORCE_EXTENDED_PHYSICS`)
+  to `0x5be1a0`, acs's own formula `1.2922 − 0.0041·T` (T = `[0x2814e40]+0x100`, or 20 without it). Only
+  then is `ext+0x6cf` read (`0x5be177`). The port's test is the same one: `csp_air` is set only for an
+  extended car.
+- **The multiplier** applies to 1.1839 too: all three branches meet at `0x5be1d2 mulss xmm0, xmm6`, xmm6 =
+  `flt_1826B9F90[car+0x3238]` (1.0 for an index ≥ 0x100). The 256 entries are 1.0 unless a car's Lua sets
+  them (writers `0x588850`, `0x5bd510`, `0x811200`, `0x1055cc0`, `0x164ede0`); the port keeps 1 (shortcut
+  above), so a Lua multiplier would scale CSP's 1.1839 and not the port's.
+- **In process:** csp_oracle break kind `+` at `0x5be163` (the branch CSP takes) and `0x5be1d6` (the value it
+  stores, xmm0, and the multiplier, xmm6) against the port's choice (1.1839 when `csp_air` and a turbo, the
+  law when `csp_air`, acs's formula otherwise) and, for the constant, `1.1839 × multiplier` bit for bit
+  (`tools/csp_oracle/src/engine_air.rs`; in csp case `kinds`). 300 steps each, 0 differ: BDC S14 (extended, turbo)
+  300 constant; BDC 350z (extended, no turbo) 300 law; Kunos bmw_1m (turbo, no extension) 300 acs formula;
+  multiplier 1 on every call. So the port's branch is CSP's for all three kinds of car; the law's value
+  itself is the `air` rows' proof.
+
 Not ported (shortcuts in the code): `FORCE_EXTENDED_PHYSICS` / server `EXTENDED_PHYSICS`; the
 per-car Lua multiplier (always 1); CSP's slipstream formula (`0x588850`, differs from acs's only with a car ahead: C4b); the
 "old CSP track config" test in the unknown-track rule (taken as false).
