@@ -3756,7 +3756,7 @@ the heap, carry its locals and apply its writes). M = 11.
 | 2 | rate +0x6a0893..+0x6a0cd7 (`tyre_rate`, kind `T`) | −0x60 | t, e, o | +0x10 | small |
 | 3 | frame ..+0x6a1438 (`tyre_frame`, kind `F`) | −0x60, +0x108 | car+0x3d10, +0x3e90; avatar+0xd94, +0xa60 per wheel | −0x6e mode, −0x6c m, −0x10 n, +0x40/+0x48 wheel, +0x98..+0xa0, +0xb8, +0x100, +0x194, +0x218 held, +0x228, +0x280..+0x2c8, +0x310, +0x5e0 hub (acs fills it inside the block: the driver must), +0x5f0, +0x610 | medium |
 | 4 | dispatch ..+0x6a14c0 | −0x60, +0x40, +0x48 | t+0x5a8 caster, t+0x620; +0x6ac1d0 ×2, +0x91aaa0 | +0x78, +0x80; G2 / G3 / grid | small |
-| 5 | grid + cast ..+0x6a27f7 (`tyre_grid`, `tyre_cast`, kinds `Y` `C`) | −0x10, −0x6c, +0x68, +0x78, +0x80, +0xb8 | o's table; the track's ray mesh | −0x70, −0x3c, +0x18, +0x54, +0xa8, +0xd0, +0x110, +0x120, +0x160, +0x168, +0x190, +0x1a0, +0x1a8, +0x1b0, +0x1c8, +0x1e0, +0x288, +0x294, +0x4e0 | medium |
+| 5 | grid + cast ..+0x6a27f7 (`tyre_grid`, `tyre_cast`, kinds `Y` `C`) | −0x10, −0x6c, +0x68, +0x78, +0x80, +0xb8 | o's table; the track's ray mesh | −0x70, −0x3c, +0x18, +0x54, +0xa8, +0xd0, +0x110, +0x120, +0x160, +0x168, +0x190, +0x1a0, +0x1a8, +0x1b0, +0x1c8, +0x1e0, +0x288, +0x294, +0x4e0; three vectors (e+0x358, e+0x398, +0x288); CSP's held table +0x2856a60 | large (was medium: see below) |
 | 6 | process ..+0x6a3997 (`tyre_proc::process`, kind `E`) | 23 (Resume 35) | o+0x238, +0x2250, +0x7aa; t+0xc, +0x424, +0x4ec | r12b contact, r13 mix slot, r14 surface, −0x78, −0x8, +0x40, +0x60, +0x88, +0xb8, +0xf0, +0x138, +0x530, +0x540; o+0x590, avatar+0x22b0 | large |
 | 7 | single / track ray +0x6a39a0..+0x6a3f27 (G2 / G3, kind `E`) | 15 | t+0x10, +0x5a8; WHEEL_CAR_CONTACTS | +0xd8 near, r12b, r14 | medium |
 | 8 | post ..+0x6a449b (`tyre_post`, kind `Q`) | 7 | t, o | +0x6c, +0x90 | small |
@@ -3787,9 +3787,50 @@ rate's end: 8 differ, steps 0–1 only (t+0x14, +0x250, +0x560, +0x684, +0x688; 
 writes settle to the same bits after step 1, so on this car the rate's join bites at steps 0–1 only.
 The car / avatar images: `record::car_images` / `put_car` build them for the loop (car 0x3ea0 with
 +0x138 → PhysicsEngine 0x108, avatar 0x12a8 with its CarPhysicsState at +0x268, e+0x308 / +0x310 null);
-the join copies the game's, so the builder is first compared when the loop runs. Piece 5 (grid + cast)
-needs the track's ray mesh: the cast goes in as a closure (csp_oracle's port Embree in the join, csp_core's
-track in the loop).
+the join copies the game's, so the builder is first compared when the loop runs.
+
+Piece 5 is larger than its line (medium → large), so the session stopped before it. Besides the rays
+(`tyre_grid::rays`, proven) and the cast (`tyre_cast::cast`, proven) the block computes, unported, the
+locals process reads from the game's stack today (rayproc.rs): +0x6a14c0..+0x6a1690 sets +0xd0 = o,
++0x288 = +0x412d80(o+0x2080, w), +0x18 = +0x404e40(o), +0x1e0 = +0x3d1f30(o+0x760, w/2) (the table),
+−0x6f slip = xmm14 < [+0x2ba250(+0x18 + 0x170)][w/2], −0x70 weighting = o+0x7a9, +0x110 profile_len =
+t+0x424, +0x294 grid_rays = (2m+1)(2n+1), +0x190 reach = |t+0x2fc|·t+0x50 + t+0x10, +0x1a0 angle =
+o+0x754, +0x1c8 = n, +0xa8 count = 0, and grows three vectors to 8·(grid_rays/8)+8 (e+0x358 + 16w by
++0x6ab6a0, e+0x398 + 16w by +0x6ab7a0, +0x288 by +0x6abdf0): their buffers live outside the copied
+images, so the driver needs them as heap blocks. The cast's captures (rbp+0x370..+0x3c8) are the frame's
+locals (+0x290 hysteresis 0, +0x218, +0x38, +0x98, +0x5e0, −0x6e, +0xd8, +0x194), but its held table is a
+CSP global (+0x2856a60 + 8·(w + 4·car+0x3238), 1024 bytes the cast writes) and the call holds a lazily made
+lock (+0x2858a68 when car+0x3238 is 0, +0x780020 / +0x781180; no physics). So piece 5 is: the head's
+locals (small), the three vectors on the heap (medium), the held table as an `Env` block and the cast's
+batch + surface lookup as closures (csp_oracle's port Embree in the join, csp_core's track in the loop).
+Sessions left from the list: 5 (~1), 6 (~1), 7 (~0.5), 8 (~0.25), 9 (~0.5), 10 (~1), 11 (~0.5): about 5,
+then the loop, S14's row and the nine cars (~1).
+
+The finish's reader caveat (item 5). `tyre_finish::with_mem` was proven read at the oracle's times, not
+CSP's; the driver reads it once at the piece's start. Where CSP reads each input (finish
++0x6a511d..+0x6a582b, torque ..+0x6a5bda) and the calls before that read inside the piece:
+
+| input | CSP reads at | oracle read | calls before CSP's read |
+|---|---|---|---|
+| o+0x2270 + 4w (torque) | +0x6a513b (then zeroes it) | start | none |
+| car+0x3e28, +0x3d94 | +0x6a5337 | start | +0x32d6c0, +0x1d93344 (cast), +0x319150, +0x2c2660, +0x315490, +0x6a0290 |
+| e+0x308 (override) | +0x6a536a, +0x6a55ce | end | the above, +0x69e640, +0x4023d0 ×3, an import, row 10 +0x8c9760, thermal +0x6a6940, air +0xb102a0, volume +0x14a6100 |
+| o+0x2b0 / +0x6b0 + 4w (curve_at) | +0x6a54b7 / +0x6a54c1 | end | the above up to +0xb102a0 |
+| [o+0x20]+0x190 + 8·axle (holder), +0x188 + 4·axle (k) | +0x6a54f8, +0x6a553a | end | the same |
+| [car+0x138]+0x100 (air temperature) | +0x6a5595 | end | the same and +0x14a6100 |
+| e+0xb0 (debug) | +0x6a5644, +0x6a5b5f, +0x6a5b97 | end | the same, +0x14a2120, three imports |
+| o+0x238 | +0x6a573a | end | the same, +0x72d200 ×3 |
+| car+0x3e34 (torque) | +0x6a5a05 | torque's start | the hub's vtable calls, +0x2bbaf0, +0x32d850 |
+
+Stores to the car's three fields anywhere in CSP (dll.asm, displacement stores): +0x3d94 23, +0x3e28 7,
++0x3e34 5; the record's offsets are too common to settle by counting. Their 19 functions are not in the
+direct callee trees above (IDA callgraph, depth 12), but the hub's vtable calls and the imports are not
+covered by that. Measured instead: kind `J` now counts, on unforced pieces, every input above whose value
+at the piece's end differs from its start (`finish.rs`, "inputs read at the start, changed by the end").
+BDC S14, 3000 steps, 24000 pieces (finish and torque): 0 for every input. So reading them once at the
+piece's start gives the value CSP reads, on S14; caveat: S14 has no override (e+0x308 null), no volume
+curve and no cosmic suspension, so those inputs are constant there, and the nine cars' run is where it is
+checked again.
 
 ### Left for the renderer phase (C5l)
 
