@@ -3743,6 +3743,54 @@ kind that takes the game's state at +0x6a0570 and runs the port's whole step (it
 the nine other BDC cars. Not started this session: the release gate in the web window held the proof lock
 from 18:33 to about 20:30, and the readers came first.
 
+### C5l Resume 36: the join list
+
+The step (+0x6a0570) in order, one piece per line: what it takes from the step's locals (rbp±, the 82 of
+Resume 35) and registers, from the images (t = Tyre, e = record, o = e+0x210, car = t+0x640 = e+0x318,
+avatar = e+0x320), what it hands on, and its size as a join (the driver's code to call the proven piece on
+the heap, carry its locals and apply its writes). M = 11.
+
+| k | piece | takes | images | hands on | size |
+|---|---|---|---|---|---|
+| 1 | prologue +0x6a05e3..+0x6a0893 (`tyre_step::prologue`, kind `~`) | dt | car+0x3e9c (record e by car index, +0xf2f660); t+0x2f8/+0x2fc/+0x33c/+0x5b0/+0x5a4 bit 2/+0x628/+0x648; e+0x1f8, +0x22f, +0x250/+0x258, +0x478; o+0x23c | −0x60 e; +0x258 = t+0x3a0 when bit 2 (t+0x3a0 swapped for a TLS `hub_suspension_dummy`, +0x6a0490); +0x108 debug drawer, +0x220/+0x338 TLS current tyre, +0x690/+0x6a0 profiler scope, +0x6f0 cookie (no physics: not carried) | small |
+| 2 | rate +0x6a0893..+0x6a0cd7 (`tyre_rate`, kind `T`) | −0x60 | t, e, o | +0x10 | small |
+| 3 | frame ..+0x6a1438 (`tyre_frame`, kind `F`) | −0x60, +0x108 | car+0x3d10, +0x3e90; avatar+0xd94, +0xa60 per wheel | −0x6e mode, −0x6c m, −0x10 n, +0x40/+0x48 wheel, +0x98..+0xa0, +0xb8, +0x100, +0x194, +0x218 held, +0x228, +0x280..+0x2c8, +0x310, +0x5e0 hub (acs fills it inside the block: the driver must), +0x5f0, +0x610 | medium |
+| 4 | dispatch ..+0x6a14c0 | −0x60, +0x40, +0x48 | t+0x5a8 caster, t+0x620; +0x6ac1d0 ×2, +0x91aaa0 | +0x78, +0x80; G2 / G3 / grid | small |
+| 5 | grid + cast ..+0x6a27f7 (`tyre_grid`, `tyre_cast`, kinds `Y` `C`) | −0x10, −0x6c, +0x68, +0x78, +0x80, +0xb8 | o's table; the track's ray mesh | −0x70, −0x3c, +0x18, +0x54, +0xa8, +0xd0, +0x110, +0x120, +0x160, +0x168, +0x190, +0x1a0, +0x1a8, +0x1b0, +0x1c8, +0x1e0, +0x288, +0x294, +0x4e0 | medium |
+| 6 | process ..+0x6a3997 (`tyre_proc::process`, kind `E`) | 23 (Resume 35) | o+0x238, +0x2250, +0x7aa; t+0xc, +0x424, +0x4ec | r12b contact, r13 mix slot, r14 surface, −0x78, −0x8, +0x40, +0x60, +0x88, +0xb8, +0xf0, +0x138, +0x530, +0x540; o+0x590, avatar+0x22b0 | large |
+| 7 | single / track ray +0x6a39a0..+0x6a3f27 (G2 / G3, kind `E`) | 15 | t+0x10, +0x5a8; WHEEL_CAR_CONTACTS | +0xd8 near, r12b, r14 | medium |
+| 8 | post ..+0x6a449b (`tyre_post`, kind `Q`) | 7 | t, o | +0x6c, +0x90 | small |
+| 9 | end ..+0x6a511d (`tyre_end` contact / no_contact, G5 / G6 on r12b, kind `X`) | 11 + r12b, r13, r14 | e+0xb0, +0x268; o+0x2260, +0x460; t+0x58, +0x5a2; car+0x118 body | t+0x3f4, +0x400, +0x410; the force call | medium |
+| 10 | finish ..+0x6a582b (`tyre_finish::finish`, kind `J`) | 11 | car+0x138→+0x100, +0x2c88 suspensions, +0x3d94, +0x3e28; e+0x308; o+0x20 entry, +0x238, +0x2270, +0x6b0; closures: stepRotationMatrix, grain/blister, flat spot, row 10, air pressure +0xb102a0, volume curve +0x14a6100 | +0x214; t+0x20, +0x448, +0x564, +0x67c..+0x684, +0x7c; o+0x2120; avatar debug | large |
+| 11 | torque ..+0x6a5bda (`tyre_finish::torque`, kind `J`) | −0x18, +0x214, +0x6f0 | car+0x3e34, suspension +0x36; the wheel body calls | o+0x498; avatar+0x184, +0x22d0 | medium |
+
+Not pieces: the epilogue (TLS / profiler restore) and the branch with no record e (+0x6a57ae, acs's own
+`Tyre::step`: rustyAC's vanilla step). The prologue's +0x84dc70 calls on e+0x250 / +0x258 (t+0x628 == 0)
+reset a script object's two accumulators: the driver leaves them `unproven:` (one log line when either is set).
+
+Proof of a join: break kind `&` at +0x6a05f0 (dt stored, r15 = t) copies the game's t, e, o, its entries,
+car, avatar into a `Heap` at the game's own addresses and runs the driver's pieces 1..k; at piece k's own end
+break the driver's handed-on locals and the images it wrote are compared with the game's.
+Sessions left from the list: smalls 1, 2, 4, 8 (~0.5), mediums 3, 5, 7, 9, 11 (~0.5 each), larges 6, 10
+(~1 each): about 5 sessions, then the loop, S14's row and the nine cars (~1).
+
+**4 of 11 joined and proven.** `csp::tyre_driver::step(heap, env, t, e, dt, upto)` runs pieces 1..=upto
+on a `Heap` and returns the handed-on locals (`Locals::stack` gives them as rbp offsets); `Env` carries what
+is not on the heap (compounds, extension, road temperature, CSP's bytes +0x2746f90 / +0x2803214, the grid
+switch +0x28031fc, and the hub matrix acs's suspension hands the frame). csp_oracle kind `&`
+(`CSP_ORACLE_JOIN=k`, `join.rs`): at +0x6a05f0 the game's t, e, o, entries, thermal objects, filter, car,
+PhysicsEngine, avatar and e+0x308 / +0x310 are copied onto a strict `Heap::copy` at their own addresses;
+at piece k's end break (+0x6a0893, +0x6a0cd7, +0x6a1438, +0x6a14c0) the driver runs 1..=k and its locals and
+every copied byte are compared with the game's. BDC S14, 3000 steps (12000 wheel steps, wheel speed t+0x2fc
+changed in 11041): k = 1, 2, 3, 4 each 0 differ. Negative check: the driver stopped at k = 1 but compared at
+rate's end: 8 differ, steps 0–1 only (t+0x14, +0x250, +0x560, +0x684, +0x688; o+0x640 / +0x650): S14's rate
+writes settle to the same bits after step 1, so on this car the rate's join bites at steps 0–1 only.
+The car / avatar images: `record::car_images` / `put_car` build them for the loop (car 0x3ea0 with
++0x138 → PhysicsEngine 0x108, avatar 0x12a8 with its CarPhysicsState at +0x268, e+0x308 / +0x310 null);
+the join copies the game's, so the builder is first compared when the loop runs. Piece 5 (grid + cast)
+needs the track's ray mesh: the cast goes in as a closure (csp_oracle's port Embree in the join, csp_core's
+track in the loop).
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
