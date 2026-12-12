@@ -83,6 +83,21 @@ struct Tally {
     lines: Vec<String>,
 }
 static TALLY: Mutex<Tally> = Mutex::new(Tally { checks: 0, wrong: 0, hits: [0; 26], lines: Vec::new() });
+/// Resume 36: the inputs the driver reads once at a piece's start (unforced steps): checks, and per
+/// name how often its value at the end differs from the start's (finish: CSP reads e+0x308,
+/// [car+0x138]+0x100, o+0x2b0 / +0x6b0, o+0x238, [o+0x20]+0x188 / +0x190 and e+0xb0 late in the piece;
+/// car+0x3d94 / +0x3e28 after five calls; torque: car+0x3e34 after the hub calls)
+static MOVED: Mutex<(usize, Vec<(&str, usize)>)> = Mutex::new((0, Vec::new()));
+fn moved(pairs: &[(&'static str, bool)]) {
+    let mut m = MOVED.lock().unwrap();
+    m.0 += 1;
+    for &(n, same) in pairs {
+        match m.1.iter_mut().find(|x| x.0 == n) {
+            Some(x) => x.1 += !same as usize,
+            None => m.1.push((n, !same as usize)),
+        }
+    }
+}
 /// a fake constant holder for force 10: {null curve, 1.25}
 static FAKE: [u64; 2] = [0, 0x3fa0_0000];
 
@@ -243,6 +258,20 @@ pub unsafe fn end(context: usize, step: usize, thread: u32) {
     let w = o.w0.t628 as usize;
     let axle = (o.w0.t628 / 2) as usize;
     // the rest read at the end: forced 10 / 11 change the holder after the start
+    if o.forced == 0 {
+        let (a, b) = (o.input, rustyac_physics::csp::tyre_finish::with_mem(&crate::Process, tyre, ext, o.input));
+        moved(&[
+            ("car+0x3d94", a.car_3d94 == b.car_3d94),
+            ("car+0x3e28", a.car_3e28 == b.car_3e28),
+            ("e+0x308", a.over == b.over),
+            ("air temperature", a.air_temp.to_bits() == b.air_temp.to_bits()),
+            ("o+0x6b0/+0x2b0", a.curve_at.map(f32::to_bits) == b.curve_at.map(f32::to_bits)),
+            ("o+0x238", a.r238 == b.r238),
+            ("[o+0x20]+0x188", a.k.to_bits() == b.k.to_bits()),
+            ("[o+0x20]+0x190", a.holder == b.holder),
+            ("e+0xb0", a.debug == b.debug),
+        ]);
+    }
     let i = FinishIn {
         torque: o.input.torque,
         car_3d94: o.input.car_3d94,
@@ -369,6 +398,9 @@ pub fn finish_report() -> String {
     let ran: Vec<String> = BRANCHES.iter().zip(t.hits).map(|(n, h)| format!("{n} {h}")).collect();
     s.push_str(&format!("  branches: {}\n", ran.join(", ")));
     t.lines.iter().for_each(|l| s.push_str(&format!("{l}\n")));
+    let m = MOVED.lock().unwrap();
+    let names: Vec<String> = m.1.iter().map(|(n, k)| format!("{n} {k}")).collect();
+    s.push_str(&format!("  inputs read at the start, changed by the end (unforced, {} pieces): {}\n", m.0, names.join(", ")));
     s
 }
 
@@ -462,6 +494,10 @@ pub unsafe fn torque_end(context: usize, step: usize, thread: u32) {
         let Some(k) = v.iter().rposition(|(t, _)| *t == thread) else { return };
         v.remove(k).1
     };
+    if o.forced == 0 {
+        let car = read::<usize>(o.tyre + 0x640);
+        moved(&[("car+0x3e34", car == 0 || read::<u32>(car + 0x3e34) == o.i.car_3e34.to_bits())]);
+    }
     let events = std::cell::RefCell::new(o.events.iter().copied().collect::<VecDeque<_>>());
     let bad = std::cell::RefCell::new(Vec::<String>::new());
     let take = |id: char| -> [f32; 4] {
