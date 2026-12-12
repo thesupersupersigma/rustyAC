@@ -52,6 +52,9 @@ pub struct CameraForwardYebis {
     /// evOnPostYebisParametersUpdate has fired once: on triple screens the vignette strength is zero from then on
     #[cfg(all(windows, not(feature = "backend-wgpu")))]
     parameters_updated: bool,
+    /// NOT AC (issue #4): the last frame YEBIS failed on (its light levels change with this only)
+    #[cfg(all(windows, not(feature = "backend-wgpu")))]
+    yebis_failing: bool,
     /// `useAutoExposureLimits` (+0x7a1, true from the constructor): the camera editor's
     /// AUTOEXP run and the HDR app switch it
     pub use_auto_exposure_limits: bool,
@@ -97,6 +100,8 @@ impl CameraForwardYebis {
             yebis: None,
             #[cfg(all(windows, not(feature = "backend-wgpu")))]
             parameters_updated: false,
+            #[cfg(all(windows, not(feature = "backend-wgpu")))]
+            yebis_failing: false,
             use_auto_exposure_limits: true,
             auto_exposure_target: None,
             heat: None,
@@ -369,8 +374,12 @@ impl CameraForwardYebis {
             };
             // NOT AC (differences.md, issue #4): a frame YEBIS fails on (a filter file that is not
             // there or lacks a key: the game crashes) was left black under the HUD. It is drawn
-            // without YEBIS (below, with the light levels of that) and said once, on screen too
-            graphics.set_ldr_levels(failed.is_some());
+            // without YEBIS (below, with the light levels of that) and said once, on screen too. The
+            // levels move only when YEBIS starts failing or works again: the game's never move
+            if failed.is_some() != self.yebis_failing {
+                self.yebis_failing = failed.is_some();
+                graphics.set_ldr_levels(self.yebis_failing);
+            }
             let Some(e) = failed else {
                 graphics.trigger_query("YEBIS");
                 self.yebis_rt_ms = Some(ms);
