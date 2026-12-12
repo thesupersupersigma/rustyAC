@@ -202,6 +202,16 @@ objects the oracle does not have yet.
   `rustyac_physics::track::loader::track_skin_folders` (with a unit test), used by the game's renderer,
   the oracle's port side and the browser pack's file list (`rustyac-web` `files_of_picture`, so the page
   gets the same pictures).
+- **What the absolute folder had hidden (R5 Resume 1):** a texture's name is `<model folder>::<file>`,
+  and the game's model folder is relative (`content/tracks/spa`). `TrackAvatar::initPitCrew`
+  0x1401ca630 cuts that name at its first ':' to dress each active `AC_CREW_<n>` mesh in car n's
+  colours: `DRIVER_Suit.dds` becomes `DRIVER_Suit2.dds`, looked up in the skin's `[CREW] SUIT`
+  folder (`content/texture/crew_SUIT<value>`) when it has the file, else in the car's skin folder.
+  With the oracle's old absolute folder the first ':' was the drive letter, nothing was dressed, and
+  the port copied that. Once the game side ran `init3D` itself, `r22c_13` (Spa, Ferrari skin: the
+  skin folder) and `r22c_14` (Magione, bmw skin with `[CREW]`: `ac_crew.dds` from the skin folder)
+  turned DIFFERENT. Fixed in `pit_crew.rs`; both IDENTICAL. `quick/render.txt` brings `r22c_13`
+  back on any change to the skin code.
 - **The compare looks at the placing too:** the track nodes line now also holds each model's top
   matrix (as bits), so every track case checks where `init3D` put each model, in view or not.
 - **Cases:** the ten tracks' rows (above) and `rb3_01` IDENTICAL; new `ra2_02`

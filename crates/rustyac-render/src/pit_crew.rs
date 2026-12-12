@@ -7,7 +7,7 @@
 //! (`LollipopCrew` 0xd8 bytes: constructor 0x140112bf0, `loadCrewSkin` 0x1401136d0,
 //! `setMeshProperties` 0x140113a10, `update` 0x140113ab0, `updateCurrentPosition`
 //! 0x140113b40), and the track's own crew meshes `AC_CREW_<n>…`, switched on for the boxes
-//! that have a car (the game's dressing of them in the car's colours never finds its file).
+//! that have a car and dressed in that car's colours.
 //!
 //! The marker: `pit_indicator.kn5`, loaded by `PitStop::PitStop` 0x1400a55d0 and shown or
 //! hidden by `PitStop::update` 0x1400ab190 and `PitStop::renderHUD` 0x1400aa300 (the parts of
@@ -25,7 +25,7 @@ use rustyac_physics::vecmath::{xm_matrix_multiply, Mat44f, Vec3f};
 use crate::animator::{Animation, AnimationPlayer};
 use crate::graphics::Graphics;
 use crate::model::Kn5Io;
-use crate::scene::{NodeId, Scene};
+use crate::scene::{NodeId, NodeKind, Scene};
 
 /// `Track::rayCast` straight down from a point, for so many metres: where it hits.
 pub type RayDown<'a> = &'a dyn Fn(&[f32; 3], f32) -> Option<[f32; 3]>;
@@ -205,12 +205,55 @@ pub fn init_pit_crew(graphics: &mut Graphics, scene: &mut Scene, model: NodeId, 
         // (a name without a number: the game throws; here the node is left as it is)
         let Ok(n) = digits.parse::<usize>() else { continue };
         scene.nodes[x].is_active = n < cars.len();
-        // The game then dresses the mesh in the car's skin: it splits the texture's name
-        // "<folder>::<file>" at its first ':', which is the drive letter of acs.exe's absolute
-        // folder, finds no such file and keeps the track's texture. So does the port, whatever
-        // its folder looks like (the page's is relative): the dressing never happens.
+        if let Some(car) = cars.get(n) {
+            dress_crew_mesh(graphics, scene, x, car);
+        }
     }
     Ok(crews)
+}
+
+/// The rest of `initPitCrew`'s `AC_CREW_` loop: the mesh's first texture in the car's colours.
+/// The texture's name is `<folder>::<file>`, its folder the game's relative one (no ':'), so
+/// the game's first ':' is the start of `::` (an override's name is a path: no `::`, no dressing).
+fn dress_crew_mesh(graphics: &mut Graphics, scene: &mut Scene, x: NodeId, car: &CrewCar) {
+    let material = match &scene.nodes[x].kind {
+        NodeKind::Mesh(mesh) => mesh.material,
+        NodeKind::SkinnedMesh(mesh) => mesh.material,
+        _ => None,
+    };
+    let Some(material) = material else { return };
+    let Some(first) = scene.materials[material.0 as usize].resources.first() else { return };
+    let Some(at) = first.texture.file_name.find("::") else { return };
+    let mut name = first.texture.file_name[at + 2..].to_string();
+    if name == "DRIVER_Suit.dds" {
+        // the shared material's own texture keeps its picture but takes the new name
+        let renamed = format!("{}::DRIVER_Suit2.dds", &first.texture.file_name[..at]);
+        scene.materials[material.0 as usize].resources[0].texture.file_name = renamed;
+        name = "DRIVER_Suit2.dds".to_string();
+    }
+    let skin_folder = format!("{}/skins/{}", car.folder_text, car.skin);
+    let mut path = format!("{skin_folder}/{name}");
+    // a skin.ini with [CREW] SUIT: that folder's file, if it has one
+    if let Ok(ini) = IniReader::load(&car.folder.join("skins").join(&car.skin).join("skin.ini")) {
+        if ini.has_section("CREW") && ini.has_key("CREW", "SUIT") {
+            let folder = format!("{}/content/texture/crew_SUIT{}", crate::model::path_text(&graphics.game_folder), ini.get_string("CREW", "SUIT"));
+            if Path::new(&folder).vfs_is_dir() && Path::new(&format!("{folder}/{name}")).vfs_is_file() {
+                path = format!("{folder}/{name}");
+            }
+        }
+    }
+    if !Path::new(&path).vfs_is_file() {
+        return;
+    }
+    let Ok(mut clone) = scene.materials[material.0 as usize].clone_material(graphics) else { return };
+    clone.resources[0].texture = graphics.resources.get_texture(&graphics.kgl, &path);
+    let id = crate::material::MaterialId(scene.materials.len() as u32);
+    scene.materials.push(clone);
+    match &mut scene.nodes[x].kind {
+        NodeKind::Mesh(mesh) => mesh.material = Some(id),
+        NodeKind::SkinnedMesh(mesh) => mesh.material = Some(id),
+        _ => {}
+    }
 }
 
 /// What the marker's rules read every frame.
