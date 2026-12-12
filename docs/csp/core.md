@@ -114,7 +114,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Resume 27 found CSP's own `SCTM::solve` body (+0x68fd60) on every extended car's path. Resume 28 took the inventory from the running game ("C5l Resume 28": 44 functions, 7429 instructions left), ported and proved SCTM::solve's seven callees (`csp::sctm`) and found row 8 reached after all (VRC, RSS 3, the test cars; its callees proven). Resume 29 named the rest (the VRC/tc_cosmic rows are CSP's COSMIC suspension: C8, its own task), set the order (BDC S14's rows, then tc_tester's, then tc_thermal's) and ported and proved SCTM::solve's body and detour (`csp::sctm::solve`, kind `^`). Resume 30 proved the 2D maps, surveyed C8 and placed all of BDC S14's functions (ported and proven in process, or no port needed; csp case `kinds bdc_streetspec_s14_v4`). Resume 31 checked Resume 30's two open values (the grid-fill byte is set naturally on tc_thermal; acs's cp / practical branches equal on S14), ported and proved the step's prologue (`csp::tyre_step`, kind `~`) and wrote the Tyre's byte image (`csp::tyre_image`), the first piece of the wiring. Resume 32 listed the step's 456 blocks by piece, ported and proved the compound select and reset (`csp::tyre_step`, kind `~`, forced), found the hub swap unreachable, and moved the first three pieces' readers into the port over `csp::heap::Mem` (kinds `T`, `F`, `Y` now run them). Resume 33 built record e and the per-car images (`csp::record`) and the axle tables (`csp::tyre_grid::table`). Resume 34 answered +0x6cf (the engine has a turbo; it fixed C4a's engine air) and gave the driver's heap a guard on bytes the builder never wrote. Resume 35 proved the engine air's branch in process (S14 constant, 350z law, bmw_1m formula), moved proc/post/end/finish's memory reads into the port (`with_mem`, proven by `kinds`) and listed the 82 step locals the driver passes. Next: the car and avatar images (e+0x318, e+0x320), the finish's closures, then the driver calling the pieces in the plan's order behind `--csp-core` (at `RollingChassis::step_tyre`) and S14's row, then the nine other BDC cars; then row 8's body for tc_tester, then tc_thermal's glue (plan in "C5l Resume 22"; +0x925570 and +0x930fc0, `WHEEL_CAR_CONTACTS`, only if Super asks). About 3 sessions (see "Resume here (C5l)" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Resume 27 found CSP's own `SCTM::solve` body (+0x68fd60) on every extended car's path. Resume 28 took the inventory from the running game ("C5l Resume 28": 44 functions, 7429 instructions left), ported and proved SCTM::solve's seven callees (`csp::sctm`) and found row 8 reached after all (VRC, RSS 3, the test cars; its callees proven). Resume 29 named the rest (the VRC/tc_cosmic rows are CSP's COSMIC suspension: C8, its own task), set the order (BDC S14's rows, then tc_tester's, then tc_thermal's) and ported and proved SCTM::solve's body and detour (`csp::sctm::solve`, kind `^`). Resume 30 proved the 2D maps, surveyed C8 and placed all of BDC S14's functions (ported and proven in process, or no port needed; csp case `kinds bdc_streetspec_s14_v4`). Resume 31 checked Resume 30's two open values (the grid-fill byte is set naturally on tc_thermal; acs's cp / practical branches equal on S14), ported and proved the step's prologue (`csp::tyre_step`, kind `~`) and wrote the Tyre's byte image (`csp::tyre_image`), the first piece of the wiring. Resume 32 listed the step's 456 blocks by piece, ported and proved the compound select and reset (`csp::tyre_step`, kind `~`, forced), found the hub swap unreachable, and moved the first three pieces' readers into the port over `csp::heap::Mem` (kinds `T`, `F`, `Y` now run them). Resume 33 built record e and the per-car images (`csp::record`) and the axle tables (`csp::tyre_grid::table`). Resume 34 answered +0x6cf (the engine has a turbo; it fixed C4a's engine air) and gave the driver's heap a guard on bytes the builder never wrote. Resume 35 proved the engine air's branch in process (S14 constant, 350z law, bmw_1m formula), moved proc/post/end/finish's memory reads into the port (`with_mem`, proven by `kinds`) and listed the 82 step locals the driver passes. Resume 36 wrote the driver (`csp::tyre_driver`, pieces 1-4) and its join (kind `&`); Resume 37 ran the joins on the builder's car, PhysicsEngine and avatar (equal to the game's, 0 differ for pieces 1-4), showed each join's check fails with its piece left out (`CSP_ORACLE_JOIN_SKIP`), and counted the code between the proven pieces (piece 5's head, loop stores and tail; piece 6's surface list). Next: piece 5 (grid + cast: the head's locals, the three vectors and the held table on the heap), then pieces 6..11 joined in order, then the loop behind `--csp-core` and S14's row, then the nine other BDC cars. About five and a half sessions to piece 11 (see "C5l Resume 37" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -3831,6 +3831,75 @@ BDC S14, 3000 steps, 24000 pieces (finish and torque): 0 for every input. So rea
 piece's start gives the value CSP reads, on S14; caveat: S14 has no override (e+0x308 null), no volume
 curve and no cosmic suspension, so those inputs are constant there, and the nine cars' run is where it is
 checked again.
+
+### C5l Resume 37: the code between the proven pieces
+
+Resume 32 put 441 of 456 blocks in ported pieces by address range; a range holds a proven function, not
+the glue around it, and piece 5 alone turned out to need about a dozen locals no port makes (the third
+time step code was missed: the prologue, the compound select, now this). Counted again, per piece, from
+the instructions with an effect (re/scratch/taskC5l/r37: `rbp.py` lists each piece's rbp locals written
+and its stores to memory, `hand.py` the writer of each local a later piece reads, Resume 35's `locals.py`
+the readers), each effect checked against what the piece's port returns:
+
+| k | not inside a ported function | instructions | what the driver must do |
+|---|---|---|---|
+| 5 | the head +0x6a14c0..+0x6a1789 | 136 (17 calls) | the grid test (n > rbp+0x1c8's r13 or edi > 0, else G2 +0x6a3a30); +0xd0 = o; +0x288 = +0x412d80(o+0x2080, w) (a vector); +0x18 = +0x404e40(o); +0x1e0 = +0x3d1f30(o+0x760, w/2) (the table); −0x6f slip = xmm14 < [+0x18 → +0x170][w/2]; −0x70 = o+0x7a9; +0x110 = t+0x424; +0x294 = (2m+1)(2n+1); the three vectors grown to 8·(+0x294/8)+8 when above slot +0x78's +8 (e+0x358+16w +0x6ab6a0, e+0x398+16w +0x6ab7a0, +0x288 +0x6abdf0); o+0x20e0[w] = o+0x20f0[w], o+0x20f0[w] = 0; +0x190 = abs(t+0x2fc)·t+0x50 + t+0x10; +0x1a0 = o+0x754, +0xf8 = o+0x754·k; −0x20 and +0x270 zeroed; +0x1c8 = n; +0xa8 = 0; +0x1a8 / +0x248 / +0x1b8 = hub rows (+0x306040, +0x2c9770, +0x2ba250), +0x5b0 = its 3x3 (+0x4549a0), +0x1a8 += [o+0x6b0, 0, o+0x690]·+0x5b0, +0x160 / +0x168 the direction |
+| 5 | the grid loop +0x6a1789..+0x6a2735 | 716 | the rays are `tyre_grid::rays` (kind `Y`); the loop's own effects: each ray's 0x1c bytes stored into the vector [rbp+0xb0] at +0x198's count (+0x6a26a4..+0x6a26b6), +0x120 / +0x4e0 the last ray's; −0x3c and +0x54 are vector temporaries proc rewrites before reading (not carried) |
+| 5 | the tail +0x6a2735..+0x6a27f7 | 45 | the held table's pointer (CSP's global +0x2856a60, or with car+0x3238 == 0 a lock made lazily at +0x2858a68 by +0x780020 / +0x781180, no physics), +0xc0, the cast's call with the captures rbp+0x370 |
+| 6 | +0x6a27f7..+0x6a2838 | 15 | the lock's release (+0x7801c0, no physics); the surface list e+0x3d8+16w resized to +0x110 zeroes (+0x6abef0: checked by kind `Y`, done by no port) |
+| 6 | the rest to +0x6a3997 | – | `tyre_proc::process`: its handed-on locals are its `ProcOut`; the static list's −0x78, +0xf0, +0x138, +0x530, +0x540 are vector temporaries rewritten by a callee before their reader or read only on G2's path (not after the grid), −0x18 is the torque's own +0x2be0a0 result (written through `lea rcx, [rbp−0x20]` at +0x6a594c), +0x40 an out-argument |
+| 7 | none past `single` / `track_ray` | – | o+0x2160's put-back at the step's end (`t2160`) is the driver's |
+| 8 | none | – | +0x6c / +0x90 are copies of the contact (+0x88's) |
+| 9 | the G5 / G6 choice on r12b (+0x6a449b, +0x6a4f66) | 4 | a branch |
+| 10 | none (+0x6a57a3..+0x6a5808 is the branch without a record) | – | +0x214 = the record's +0x2b0 + 4w, read by the torque: in `FinishIn` |
+| 11 | none | – | – |
+
+New sizes: piece 5 stays large (the head is the size of a medium piece on its own: 17 calls, three
+vectors and the held table as heap images); piece 6 grows from large by the surface list (a vector
+resize on the heap). The rest keep Resume 36's sizes. Sessions left from this list: piece 5 one and a
+half (the head and the vectors, then the cast's captures and held table), piece 6 one, pieces 7 and 8
+half together, pieces 9 and 11 half each, piece 10 one: five and a half, then the loop. Not counted: values carried in
+registers (r12b, r13, r14, which Resume 35 found) and locals a callee writes through a pointer beyond
+the ones named.
+
+Open (Resume 36's finish inputs that never change on S14, and the writers no count reaches), each with
+the car that settles it: the override e+0x308 (null on S14: the nine BDC cars' run, where a car with
+an override object shows it, else `tc_tester` with the override forced); the volume curve +0x14a6100
+(the nine BDC cars, else `tc_tester`'s volume keys); the cosmic suspension's split (`tc_cosmic`); the
+car fields' writers behind the hub's vtable calls and the imports (+0x3d94, +0x3e28, +0x3e34: kind `J`'s
+start-vs-end count on the nine cars and on `tc_cosmic`, whose hub is not acs's).
+
+The builder compared (item 2): kind `&` now puts the car, its PhysicsEngine and CSP's avatar on the heap
+with `record::link_car` / `put_car` (the car's fields read from the game, its CarPhysicsState through
+`from_game_bytes` / `to_game_bytes`) at the game's own addresses, copies in only the four Tyres, and
+compares the builder's bytes with the game's once: BDC S14, car 64 bytes, PhysicsEngine 5, avatar 2928
+(the state), record e's four links (+0x308..+0x320): differ none. The four joins then run on the built
+images under `RUSTYAC_CSP_STRICT=1` (a read of a byte the builder did not write panics), 300 steps,
+1200 checks each: 0 differ for pieces 1..=1, 1..=2, 1..=3, 1..=4. So the builder holds every byte
+pieces 1-4 read, and the one field Resume 36 had to copy by hand (avatar e+0x320, e+0x308 / +0x310)
+is the builder's.
+
+The negative check (item 4), `CSP_ORACLE_JOIN_SKIP=1` (the driver stops one piece short, the compare
+stays at the piece's end), S14, 300 steps, 1200 checks each:
+
+| piece left out | checks caught | by memory | steps caught |
+|---|---|---|---|
+| 1 prologue | 1121 | 1121 | 0..=299 |
+| 2 rate | 1200 | 8 | 0..=299 (memory 0-1 only) |
+| 3 frame | 1200 | 1200 | 0..=299 |
+| 4 dispatch | 1200 | 0 | 0..=299 |
+
+The rate's memory writes (t+0x14, +0x7c, +0x250, +0x560, their copies, e+0x640 / +0x650) are back at
+the step entry's values from step 2 on, since on S14 they settle to the same numbers every step, so memory
+catches the missing rate only in steps 0-1. Its local rbp+0x10 (the rate the process piece reads)
+changes every step and catches all 1200 checks; no S14 input moves the memory writes, and a car whose
+compound keeps them moving was not looked for. The dispatch writes no memory at all: its locals and
+the path are the whole check. The prologue's 79 missed checks are steps where its outputs equal the
+entry's values.
+
+Proof lock (item 7): the web worktree held it (pid 19376, full render list, then pid 21272, quick
+--changed); both processes were alive when checked (`Get-Process -Id`), so it was waited for, never
+taken over.
 
 ### Left for the renderer phase (C5l)
 
