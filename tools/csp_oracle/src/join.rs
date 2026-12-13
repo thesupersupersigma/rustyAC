@@ -56,6 +56,8 @@ struct Tally {
     held: usize,
     /// piece 6: contact, no contact, relax values, weighting, promotion, layered, mix slot made
     process: [usize; 7],
+    /// load curves whose cubic spline the step built
+    splines: usize,
 }
 static TALLY: Mutex<Option<Tally>> = Mutex::new(None);
 /// the builder's comparison with the game's car blocks, once
@@ -287,11 +289,11 @@ pub unsafe fn enter(context: usize, step: usize) {
     copy(&mut h, held, 32);
     let relax = obj + 0x2080 + 24 * w;
     let mut vectors = vec![(read::<usize>(relax), span(relax)), (read::<usize>(held + 8 * w), 1024), (read::<usize>(e + 0x338 + 8 * w), 200)];
-    let thermal = read::<usize>(read::<usize>(obj + 0x20) + 0xe8 + 8 * w);
-    for (at, size) in [(e + 0x358 + 16 * w, 28), (e + 0x398 + 16 * w, 24), (e + 0x3d8 + 16 * w, 4), (thermal + 0xe8, 4)] {
-        if at != 0xe8 {
-            vectors.push((read(at), size * read::<u32>(at + 12) as usize));
-        }
+    let mut lists = vec![(e + 0x358 + 16 * w, 28), (e + 0x398 + 16 * w, 24), (e + 0x3d8 + 16 * w, 4)];
+    // the layers of every compound's thermal object: the prologue may change the compound
+    lists.extend((base..end).step_by(0x5f8).map(|entry| read::<usize>(entry + 0xe8 + 8 * w)).filter(|&th| th != 0).map(|th| (th + 0xe8, 4)));
+    for (at, size) in lists {
+        vectors.push((read(at), size * read::<u32>(at + 12) as usize));
     }
     for at in (read::<usize>(relax)..read::<usize>(relax + 8)).step_by(32) {
         vectors.push((read(at + 8), span(at + 8)));
@@ -346,6 +348,17 @@ pub unsafe fn end(context: usize, step: usize) {
     let mix_before = h.ptr(e + 0x338 + 8 * h.i32(t + 0x628) as usize);
     let mut l = tyre_driver::step(&mut h, &env, t, e, dt, k - skip() as usize);
     let (vectors, moves) = follow(&mut h, e, read::<i32>(t + 0x628) as usize, held, &meshes, &mut l);
+    // getDY / getDX on a Tyre with +0x829 set: acs's Curve builds its cubic spline at its first reading
+    // (`cubicSplineReady` +0x3c, `cSpline` +0x40..+0x80). The port's Curve holds the same cache off the
+    // heap, so only on the step that sets the flag are the game's bytes taken
+    let mut splines = 0;
+    for curve in [t + 0x138, t + 0x1b8] {
+        if h.u8(curve + 0x3c) == 0 && read::<u8>(curve + 0x3c) == 1 {
+            h.write(curve + 0x3c, &[1]);
+            h.write(curve + 0x40, std::slice::from_raw_parts((curve + 0x40) as *const u8, 0x40));
+            splines += 1;
+        }
+    }
     let mut bad = Vec::new();
     let stack: Vec<String> = l
         .stack(k)
@@ -393,6 +406,7 @@ pub unsafe fn end(context: usize, step: usize) {
     let tally = g.get_or_insert_with(Tally::default);
     tally.checks += 1;
     tally.moved += moves;
+    tally.splines += splines;
     tally.held += (l.held_list != 0) as usize;
     let o = read::<usize>(e + 0x210);
     let ran = [l.found, !l.found, l.slip, l.weighting, read::<u8>(o + 0x7aa) != 0, read::<i32>(o + 0x238) >= 4, l.mix != 0 && mix_before == 0];
@@ -428,7 +442,7 @@ pub fn finish() -> String {
         caught
     } else {
         let names = ["contact", "no contact", "relax values", "weighting", "promotion", "layered", "mix slot made"];
-        format!("{caught}; {}", names.iter().zip(t.process).map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", "))
+        format!("{caught}, load-curve splines built {}; {}", t.splines, names.iter().zip(t.process).map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", "))
     };
     format!("{built}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())
 }
