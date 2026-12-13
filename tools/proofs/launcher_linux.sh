@@ -18,7 +18,8 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 bin=$(cd "$1" && pwd) ac=$(cd "$2" && pwd)
 shift 2
 out=${OUT:-$repo/re/scratch/proofs/launcher_linux}
-names=${*:-$(cd "$repo/tools/proofs/launcher" && ls *.txt | sed 's/\.txt$//')}
+# <name>+slow: that script with the special events' list answered 20 s late, as from a slow disk (Task B6)
+names=${*:-$(cd "$repo/tools/proofs/launcher" && ls *.txt | sed 's/\.txt$//') quickrace+slow}
 display=:${PROOF_DISPLAY:-97}
 Xvfb "$display" -screen 0 1600x900x24 -nolisten tcp > /dev/null 2>&1 &
 xvfb=$!
@@ -26,21 +27,24 @@ trap 'kill $xvfb 2> /dev/null' EXIT
 sleep 2
 failed=0
 for name in $names; do
-    run=$out/$name
+    run=$out/$name script=${name%+slow} slow=${RUSTYAC_TEST_SLOW_ANSWER:-}
+    [ "$script" = "$name" ] || slow=listspecialevents:20000
     rm -rf "$run"; mkdir -p "$run/docs" "$run/home" "$run/cfg" "$run/out"
-    extra=$(sed -n '1s/^# game args[^:]*: *//p' "$repo/tools/proofs/launcher/$name.txt")
+    extra=$(sed -n '1s/^# game args[^:]*: *//p' "$repo/tools/proofs/launcher/$script.txt")
     set --
     for a in --headless --no-steam --autodrive --duration 160 --cfg-dir "$run/cfg" $extra; do set -- "$@" --game-arg "$a"; done
     # a new player first picks English on the theme's flags (AC's own screen asks it before the theme;
-    # with none, Career and Special Events look for career_neutral.ini and list nothing)
+    # with none, Career and Special Events look for career_neutral.ini and list nothing). The click
+    # reloads the page: wait for the new one (its listings come after the old page's, which a slow disk delays)
     sed '0,/^until /{/^until /a\
 until 60000 $("div.flag[data-mode=en]:visible").length>0\
-js $("div.flag[data-mode=en]:visible").first().click()\
-wait 2000
-}' "$repo/tools/proofs/launcher/$name.txt" > "$run/script.txt"
-    # the script's shots land in out/ of the cwd; a new home: no browser storage, no Documents
+js window.__acFlag=1;$("div.flag[data-mode=en]:visible").first().click()\
+until 120000 !window.__acFlag&&window.jQuery&&!$("body").hasClass("loading")&&$("#menu li[data-panel=drive]").length>0
+}' "$repo/tools/proofs/launcher/$script.txt" > "$run/script.txt"
+    # the script's shots land in out/ of the cwd; a new home: no browser storage, no Documents; no sound
+    # server: WSLg's can leave the page's sound volume call waiting forever, the page then answers nothing (B6)
     (cd "$run" && timeout --kill-after=10 900 env -u WAYLAND_DISPLAY -u RUSTYAC_GAME_FILES -u AC_ROOT -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME \
-        DISPLAY=$display GDK_BACKEND=x11 HOME="$run/home" WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 \
+        RUSTYAC_TEST_SLOW_ANSWER=$slow PULSE_SERVER=unix:/nonexistent DISPLAY=$display GDK_BACKEND=x11 HOME="$run/home" WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 \
         dbus-run-session -- "$bin/rustyac-launcher" --ac-root "$ac" --docs "$run/docs" --player-cfg none "$@" \
         --script "$run/script.txt" --log run.log --offscreen 1600x900) > "$run/launcher.txt" 2>&1
     status=$?
@@ -49,7 +53,7 @@ wait 2000
     [ -s "$run/run.log" ] || why="no run.log"
     [ $status = 0 ] || why="${why:-exit $status}"
     # (the launcher writes a race.ini at its start: the game's clean exit says Start reached it)
-    case $name in practice | quickrace)
+    case $script in practice | quickrace)
         [ -f "$run/docs/cfg/race.ini" ] || why="${why:+$why; }no race.ini"
         grep -q '^game exit exit status: 0' "$run/run.log" 2> /dev/null || why="${why:+$why; }the game did not run" ;;
     esac
