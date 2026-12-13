@@ -95,7 +95,23 @@ unsafe fn surface_of(dll: usize, mesh: usize) -> Option<(usize, usize)> {
     Some((s, entry))
 }
 
-unsafe fn surface(dll: usize, mesh: usize) -> Option<tyre_cast::Surface> {
+/// CSP's Embree scene is built: its tyre rays are Embree's, not ODE's.
+pub(crate) unsafe fn ready(dll: usize) -> bool {
+    read::<u8>(dll + 0x280_31ff) == 1 && read::<i8>(dll + 0x283_8668) > 0
+}
+
+/// The port's batch on its scene as the cast's answers.
+fn answers(scene: &Scene, rays: &[tyre_cast::Ray]) -> Vec<tyre_cast::Hit> {
+    let rays: Vec<_> = rays.iter().map(|r| ([r[0], r[1], r[2]], [r[3], r[4], r[5]], r[6])).collect();
+    scene.tyre_rays(&rays).1.into_iter().map(|h| tyre_cast::Hit { mesh: h.mesh, normal: h.normal, distance: h.distance }).collect()
+}
+
+/// [`answers`] for the driver's join (break kind `&`).
+pub(crate) unsafe fn port_batch(dll: usize, at: &[tyre_cast::Ray]) -> Vec<tyre_cast::Hit> {
+    answers(&rays(dll).as_ref().unwrap().scene, at)
+}
+
+pub(crate) unsafe fn surface(dll: usize, mesh: usize) -> Option<tyre_cast::Surface> {
     let (s, e) = surface_of(dll, mesh)?;
     Some(tyre_cast::Surface {
         sin_height: read(s + 168),
@@ -170,7 +186,7 @@ pub(crate) unsafe fn tyre(dll: usize, a1: usize, a2: usize, a3: usize, count: us
     let mut guard = rays(dll);
     let r = guard.as_mut().unwrap();
     force(dll, a1, &r.meshes);
-    if !(read::<u8>(dll + 0x280_31ff) == 1 && read::<i8>(dll + 0x283_8668) > 0) {
+    if !ready(dll) {
         CASTS.lock().unwrap().0[2] += 1;
         return;
     }
@@ -223,22 +239,7 @@ pub(crate) unsafe fn tyre(dll: usize, a1: usize, a2: usize, a3: usize, count: us
     let (hits, ran) = tyre_cast::cast(
         &mut rays,
         &mut i,
-        &mut |rays| {
-            let rays: Vec<_> = rays
-                .iter()
-                .map(|r| ([r[0], r[1], r[2]], [r[3], r[4], r[5]], r[6]))
-                .collect();
-            scene
-                .tyre_rays(&rays)
-                .1
-                .into_iter()
-                .map(|h| tyre_cast::Hit {
-                    mesh: h.mesh,
-                    normal: h.normal,
-                    distance: h.distance,
-                })
-                .collect()
-        },
+        &mut |rays| answers(scene, rays),
         &|mesh| {
             let s = surface(dll, meshes[mesh as usize]);
             noisy.set(
@@ -411,7 +412,7 @@ pub(crate) unsafe fn batch(dll: usize, count: usize, at: usize, out: usize, rsp:
     if crate::port::on() {
         return;
     }
-    let ready = read::<u8>(dll + 0x280_31ff) == 1 && read::<i8>(dll + 0x283_8668) > 0;
+    let ready = ready(dll);
     let mut guard = rays(dll);
     let r = guard.as_mut().unwrap();
     if !ready {

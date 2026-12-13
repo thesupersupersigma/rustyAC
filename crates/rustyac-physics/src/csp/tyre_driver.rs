@@ -7,9 +7,10 @@
 //! kind `&` runs it on the game's own state at the step's entry and compares at piece `upto`'s end.
 
 use super::heap::{Heap, Mem};
+use super::tyre_cast::{cast, CastIn, Hit, Ray, Surface};
 use super::tyre_compound::Compound;
 use super::tyre_ext::Extended;
-use super::{tyre_frame, tyre_rate};
+use super::{tyre_frame, tyre_grid, tyre_rate};
 use super::tyre_step::{compound_reset, prologue, select_compound, PrologueIn};
 
 /// What the step reads that is not on the heap: the loaders' compounds and extension, the road
@@ -26,6 +27,18 @@ pub struct Env<'a> {
     /// +0x91aaa0's answer (CSP's global dword +0x28031fc: its low byte 0 or its high byte not 2):
     /// the ray grid, else the single cast G2
     pub grid: bool,
+    /// +0x91aac0, the ray batch, and a hit mesh's surface as the cast reads it. The answers' buffer
+    /// (e+0x398) holds CSP's mesh pointer; here the mesh's index + 1, 0 a miss.
+    pub batch: &'a dyn Fn(&[Ray]) -> Vec<Hit>,
+    pub surface: &'a dyn Fn(u32) -> Option<Surface>,
+    /// CSP's global bytes +0x2803215 and +0x2803216 (the sine's normal, the noise)
+    pub sine_normal: bool,
+    pub noise_on: bool,
+    /// the car's four pointers of CSP's global +0x2856a60 (+ 32 · car+0x3238) on the heap: the
+    /// 1024-byte lists of the rays that hit, null until the cast's hysteresis runs
+    pub held: usize,
+    /// rbp+0x290: the hysteresis, which the step sets to 0 and nothing changes (csp_oracle forces it)
+    pub hysteresis: f32,
 }
 
 /// Where the dispatch (piece 4) sends the step.
@@ -73,14 +86,37 @@ pub struct Locals {
     pub down: [f32; 3],
     pub slots: [usize; 2],
     pub path: Path,
+    /// rbp+0xd8: the near point, rbp+0x194: the first noise (both FLT_MAX until the cast sets them)
+    pub near: [f32; 3],
+    pub noise: f32,
+    /// rbp+0x310: the rays that hit the time before (the held table's second half, or null) and
+    /// rbp+0x228 their scale
+    pub held_list: u64,
+    pub held_scale: f32,
+    /// rbp+0x18: o+0x20's entry, rbp+0x1e0: the axle's rows (o+0x760), rbp+0x288: the wheel's relax
+    /// entries (o+0x2080)
+    pub entry: u64,
+    pub table: u64,
+    pub relax: u64,
+    /// rbp−0x6f, −0x70 (bytes), +0x110 (t+0x424), +0x294 (the grid's ray count), +0x190, +0x1a0
+    pub slip: bool,
+    pub weighting: bool,
+    pub profile_len: u32,
+    pub grid_rays: i32,
+    pub reach: f32,
+    pub angle: f32,
+}
+
+/// The two halves of a pointer local for [`Locals::stack`].
+fn pointer(at: isize, p: u64) -> [(isize, usize, u32); 2] {
+    [(at, 4, p as u32), (at + 4, 4, (p >> 32) as u32)]
 }
 
 impl Locals {
     /// (rbp offset, width in bytes, bits) of the locals pieces 1..=`upto` leave, for csp_oracle's
-    /// comparison with the game's stack; with the frame's constant ones (the near point rbp+0xd8 and
-    /// +0x194 at FLT_MAX, the mix slot rbp+0xb8 and the held list rbp+0x310 / +0x228 empty).
+    /// comparison with the game's stack; with the frame's constant one (the mix slot rbp+0xb8 empty).
     pub fn stack(&self, upto: usize) -> Vec<(isize, usize, u32)> {
-        let mut v = vec![(-0x60, 4, self.e as u32), (-0x5c, 4, ((self.e as u64) >> 32) as u32), (0x258, 4, self.hub_set as u32), (0x25c, 4, ((self.hub_set as u64) >> 32) as u32)];
+        let mut v = [pointer(-0x60, self.e as u64), pointer(0x258, self.hub_set as u64)].concat();
         if upto >= 2 {
             v.push((0x10, 4, self.rate.to_bits()));
         }
@@ -91,10 +127,11 @@ impl Locals {
             for k in 0..3 {
                 v.push((0x40 + 4 * k as isize, 4, self.hub[12 + k].to_bits()));
                 v.push((0x98 + 4 * k as isize, 4, self.dir[k].to_bits()));
-                v.push((0xd8 + 4 * k as isize, 4, f32::MAX.to_bits()));
+                v.push((0xd8 + 4 * k as isize, 4, self.near[k].to_bits()));
             }
             v.extend([(-0x10, 4, self.n as u32), (-0x6c, 4, self.m as u32), (-0x6e, 1, self.mode as u32), (0x38, 4, self.load.to_bits()), (0x218, 4, self.held.to_bits())]);
-            v.extend([(0x194, 4, f32::MAX.to_bits()), (0xb8, 4, 0), (0xbc, 4, 0), (0x310, 4, 0), (0x314, 4, 0), (0x228, 4, 0)]);
+            v.extend([(0x194, 4, self.noise.to_bits()), (0xb8, 4, 0), (0xbc, 4, 0), (0x228, 4, self.held_scale.to_bits())]);
+            v.extend(pointer(0x310, self.held_list));
         }
         if upto >= 4 {
             for k in 0..3 {
@@ -102,8 +139,15 @@ impl Locals {
                 v.push((0x160 + 4 * k as isize, 4, self.down[k].to_bits()));
             }
             for (k, p) in self.slots.into_iter().enumerate() {
-                v.extend([(0x78 + 8 * k as isize, 4, p as u32), (0x7c + 8 * k as isize, 4, ((p as u64) >> 32) as u32)]);
+                v.extend(pointer(0x78 + 8 * k as isize, p as u64));
             }
+        }
+        if upto >= 5 {
+            v.extend([pointer(0x18, self.entry), pointer(0x1e0, self.table), pointer(0x288, self.relax), pointer(0x1c8, self.n as i64 as u64)].concat());
+            v.extend([(-0x6f, 1, self.slip as u32), (-0x70, 1, self.weighting as u32), (0x110, 4, self.profile_len), (0x294, 4, self.grid_rays as u32)]);
+            v.extend([(0x190, 4, self.reach.to_bits()), (0x1a0, 4, self.angle.to_bits()), (0xa8, 4, 0)]);
+            // the sums of points and normals, zeroed for the process piece
+            v.extend((0..3).flat_map(|k| [(-0x20 + 4 * k, 4, 0), (0x270 + 4 * k, 4, 0)]));
         }
         v
     }
@@ -111,6 +155,138 @@ impl Locals {
 
 fn unproven(once: &std::sync::Once, what: &str) {
     once.call_once(|| eprintln!("CSP tyre step: {what} (unproven: tyre_driver.rs)"));
+}
+
+/// A block of `size` bytes in place of the one at `old` (null: none), its first `keep` bytes kept.
+fn moved(h: &mut Heap, old: usize, size: usize, keep: usize) -> usize {
+    let new = h.alloc(size);
+    if old != 0 {
+        let mut b = vec![0; keep];
+        h.bytes(old, &mut b);
+        h.write(new, &b);
+        h.free(old);
+    }
+    new
+}
+
+/// +0x6ab6a0 / +0x6ab7a0 on CSP's {data, u32 length, u32 capacity} at `v`, elements of `size`
+/// bytes: the length set to `n`, new elements zero.
+fn resize(h: &mut Heap, v: usize, n: u32, size: usize) {
+    let (len, cap) = (h.u32(v + 8), h.u32(v + 12));
+    if n > len {
+        if n > cap {
+            let old = h.ptr(v);
+            let new = moved(h, old, n as usize * size, len as usize * size);
+            h.set_ptr(v, new);
+            h.set_u32(v + 12, n);
+        }
+        let at = h.ptr(v) + len as usize * size;
+        h.write(at, &vec![0; (n - len) as usize * size]);
+    }
+    h.set_u32(v + 8, n);
+}
+
+/// +0x6abdf0 on the `std::vector` at `v` of +0x8cae10's entries (32 bytes, a `std::vector` at +8):
+/// dropped ones free theirs, new ones are zero, a new block holds half as many again.
+fn resize_relax(h: &mut Heap, v: usize, n: usize) {
+    let (mut begin, end, cap) = (h.ptr(v), h.ptr(v + 8), h.ptr(v + 16));
+    let (len, cap) = ((end - begin) / 32, (cap - begin) / 32);
+    for k in n..len {
+        let values = h.ptr(begin + 32 * k + 8);
+        if values != 0 {
+            h.free(values);
+        }
+    }
+    if n > cap {
+        let size = 32 * (cap + cap / 2).max(n);
+        begin = moved(h, begin, size, 32 * len);
+        h.set_ptr(v, begin);
+        h.set_ptr(v + 16, begin + size);
+    }
+    if n > len {
+        h.write(begin + 32 * len, &vec![0; 32 * (n - len)]);
+    }
+    h.set_ptr(v + 8, begin + 32 * n);
+}
+
+/// Piece 5, +0x6a14c0..+0x6a27f7: the head, the grid's rays into e+0x358's vector and the cast, its
+/// answers into e+0x398's. CSP times it for car 0 ("Car #1/Tyre/Raycasts", +0x2858a68): no physics.
+fn grid_cast(h: &mut Heap, env: &Env, t: usize, obj: usize, w: usize, l: &mut Locals) {
+    l.relax = (obj + 0x2080 + 24 * w) as u64;
+    l.entry = h.u64(obj + 0x20);
+    l.table = (h.ptr(obj + 0x760) + 24 * (w / 2)) as u64;
+    // comiss / setb: a NaN sets it too
+    let edge = h.f32(l.entry as usize + 0x170 + 4 * (w / 2));
+    l.slip = edge > 0.0 || edge.is_nan();
+    l.weighting = h.u8(obj + 0x7a9) != 0;
+    l.profile_len = h.u32(t + 0x424);
+    l.grid_rays = (2 * l.m + 1).wrapping_mul(2 * l.n + 1);
+    let size = (8 * (l.grid_rays / 8) + 8) as u32;
+    if size > h.u32(l.slots[0] + 8) {
+        resize(h, l.slots[0], size, 28);
+        resize(h, l.slots[1], size, 24);
+        resize_relax(h, l.relax as usize, size as usize);
+    }
+    let held = h.u32(obj + 0x20f0 + 4 * w);
+    h.set_u32(obj + 0x20e0 + 4 * w, held);
+    h.set_u32(obj + 0x20f0 + 4 * w, 0);
+
+    let table = tyre_grid::read_table(h, obj, w, l.n);
+    let i = tyre_grid::read_in(h, t, obj, l.hub, l.origin, 0, l.n, l.m, &table);
+    (l.reach, l.angle) = (i.t2fc.abs() * i.t50 + i.t10, i.step);
+    let mut rays = tyre_grid::rays(&i);
+    l.origin = [rays[0][0], rays[0][1], rays[0][2]];
+
+    let slot = env.held + 8 * w;
+    let mut list = [0; 1024];
+    if h.ptr(slot) != 0 {
+        h.bytes(h.ptr(slot), &mut list);
+    }
+    let answers = h.ptr(l.slots[1]);
+    let mut c = CastIn {
+        hysteresis: env.hysteresis,
+        held: &mut list,
+        depth: l.held,
+        height: l.load,
+        plane: &mut l.dir,
+        origin: [l.hub[12], l.hub[14]],
+        mode: l.mode,
+        width: h.f32(t + 0xc),
+        reach: h.f32(t + 0x10),
+        first_point: &mut l.near,
+        first_noise: &mut l.noise,
+        sine_normal: env.sine_normal,
+        noise_on: env.noise_on,
+    };
+    // a miss leaves the normal its answer held
+    let mut batch = |rays: &[Ray]| {
+        let mut hits = (env.batch)(rays);
+        for (k, hit) in hits.iter_mut().enumerate().filter(|(_, hit)| hit.mesh.is_none()) {
+            hit.normal = [8, 12, 16].map(|at| h.f32(answers + 24 * k + at));
+        }
+        hits
+    };
+    let (hits, ran) = cast(&mut rays, &mut c, &mut batch, env.surface);
+    if ran {
+        if h.ptr(slot) == 0 {
+            let at = h.alloc(1024);
+            h.set_ptr(slot, at);
+        }
+        let at = h.ptr(slot);
+        h.write(at, &list);
+        (l.held_list, l.held_scale) = (at as u64 + 512, 0.5);
+    }
+    let at = h.ptr(l.slots[0]);
+    for (k, v) in rays.iter().flatten().enumerate() {
+        h.set_f32(at + 4 * k, *v);
+    }
+    for (k, hit) in hits.iter().enumerate() {
+        let at = answers + 24 * k;
+        h.set_ptr(at, hit.mesh.map_or(0, |m| m as usize + 1));
+        for (j, v) in hit.normal.into_iter().chain([hit.distance]).enumerate() {
+            h.set_f32(at + 8 + 4 * j, v);
+        }
+    }
 }
 
 /// Pieces 1..=`upto` (0: none) of the step for the Tyre at `t` with record `e` (CSP's +0xf2f660 by the car's
@@ -197,6 +373,7 @@ pub fn step(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, upto: usize) -
         h.set_u32(at, bits);
     }
     (l.hub, l.n, l.m, l.mode, l.load, l.dir, l.held, l.nudge) = (env.hub, out.n, out.m, out.mode, out.load, out.dir, out.held, out.nudge);
+    (l.near, l.noise) = ([f32::MAX; 3], f32::MAX);
     if upto < 4 {
         return l;
     }
@@ -212,6 +389,55 @@ pub fn step(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, upto: usize) -
         return l;
     }
     l.slots = [e + 0x358 + 16 * w, e + 0x398 + 16 * w];
-    l.path = if env.grid { Path::Grid } else { Path::Cast };
+    // +0x91aaa0's answer, then piece 5's first test (+0x6a14c0): an empty grid is the single cast
+    l.path = if env.grid && (l.n > 0 || l.m > 0) { Path::Grid } else { Path::Cast };
+    if upto < 5 || l.path != Path::Grid {
+        return l;
+    }
+    // 5: the grid and its cast
+    grid_cast(h, env, t, obj, w, &mut l);
     l
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vectors_grow_and_shrink_as_csps() {
+        let mut h = Heap::default();
+        let v = h.alloc(16);
+        h.write(v, &[0; 16]);
+        resize(&mut h, v, 8, 28);
+        let first = h.ptr(v);
+        h.set_f32(first + 28, 2.5);
+        resize(&mut h, v, 4, 28);
+        assert_eq!((h.ptr(v), h.u32(v + 8), h.u32(v + 12)), (first, 4, 8));
+        // within the capacity: the elements past the length are zeroed, the first kept
+        h.set_f32(first + 28 * 5, 1.0);
+        resize(&mut h, v, 8, 28);
+        assert_eq!((h.ptr(v), h.f32(first + 28), h.f32(first + 28 * 5)), (first, 2.5, 0.0));
+        // past it: moved, the old block gone
+        resize(&mut h, v, 16, 28);
+        let second = h.ptr(v);
+        assert_eq!((h.f32(second + 28), h.u32(second + 28 * 15), h.u32(v + 12)), (2.5, 0, 16));
+        assert!(second != first && std::panic::catch_unwind(|| h.u8(first)).is_err());
+    }
+
+    #[test]
+    fn relax_entries_grow_by_half_and_free_their_values() {
+        let mut h = Heap::default();
+        let v = h.alloc(24);
+        h.write(v, &[0; 24]);
+        resize_relax(&mut h, v, 8);
+        let values = h.alloc(60);
+        let at = h.ptr(v) + 32 * 7 + 8;
+        h.set_ptr(at, values);
+        resize_relax(&mut h, v, 9);
+        let b = h.ptr(v);
+        assert_eq!(((h.ptr(v + 8) - b) / 32, (h.ptr(v + 16) - b) / 32, h.ptr(b + 32 * 7 + 8), h.ptr(b + 32 * 8 + 8)), (9, 12, values, 0));
+        resize_relax(&mut h, v, 7);
+        assert_eq!((h.ptr(v), (h.ptr(v + 8) - b) / 32), (b, 7));
+        assert!(std::panic::catch_unwind(|| h.image(values).len()).is_err());
+    }
 }

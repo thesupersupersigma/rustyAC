@@ -179,9 +179,7 @@ fn shifted(rays: &mut [Ray], i: &CastIn, batch: &mut dyn FnMut(&[Ray]) -> Vec<Hi
     for ((r, y), hit) in rays.iter_mut().zip(saved).zip(hits.iter_mut()) {
         r[1] = y;
         // a miss's normal is whatever the answer held: turned too, never read
-        if hit.mesh.is_some() {
-            hit.normal = turn(hit.normal, p);
-        }
+        hit.normal = turn(hit.normal, p);
     }
     hits
 }

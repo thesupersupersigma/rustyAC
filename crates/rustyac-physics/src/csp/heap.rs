@@ -70,6 +70,12 @@ impl Heap {
         self.blocks.insert(i, (at, data.to_vec(), vec![true; data.len()]));
     }
 
+    /// Drops the block that starts at `at`: CSP's `free`.
+    pub fn free(&mut self, at: usize) {
+        let i = self.blocks.binary_search_by_key(&at, |b| b.0).unwrap_or_else(|_| panic!("csp::heap: free of {at:#x}, not a block's start"));
+        self.blocks.remove(i);
+    }
+
     fn block(&self, at: usize, n: usize) -> (usize, usize) {
         let i = self.blocks.partition_point(|(a, _, _)| *a <= at).checked_sub(1);
         match i {

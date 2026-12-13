@@ -13,6 +13,13 @@
 //! four Tyres copied in), compared once with the game's (`BUILT`); the strict guard proves they hold
 //! every byte the pieces read. `CSP_ORACLE_JOIN_SKIP=1` leaves piece `CSP_ORACLE_JOIN` out (the
 //! driver stops one piece short) for the negative check: the steps the comparison then catches.
+//!
+//! Resume 38, piece 5: the vectors the step grows (the rays e+0x358, the answers e+0x398, the relax
+//! entries o+0x2080), the axle rows and the held lists are on the heap too. A block the driver made
+//! has its own address: [`follow`] compares what both pointers hold, then takes the game's. Checks
+//! before CSP's Embree scene is built are left out (its rays are ODE's then).
+//! `CSP_ORACLE_JOIN_GROW=1` makes the step grow, refill, move and shrink them (see [`force`]);
+//! `CSP_ORACLE_JOIN_HYST=<m>` with a break at +0x6a27f2 sets the cast's hysteresis.
 
 use crate::read;
 use rustyac_physics::car_physics_state::{CarPhysicsState, GAME_SIZE};
@@ -23,10 +30,11 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 /// The end break of pieces 1, 2, ... (docs/csp/core.md "C5l Resume 36")
-pub const END: [usize; 4] = [0x6a_0893, 0x6a_0cd7, 0x6a_1438, 0x6a_14c0];
+pub const END: [usize; 5] = [0x6a_0893, 0x6a_0cd7, 0x6a_1438, 0x6a_14c0, 0x6a_27f7];
 
-/// the Tyre, the copy, the copied blocks, record e, dt, the road temperature and CSP's three switches
-type Open = (usize, Heap, Vec<(usize, usize)>, usize, f32, f32, [bool; 3]);
+/// the Tyre, the copy, the copied blocks, record e, dt, the road temperature, CSP's five switches and
+/// the car's held lists
+type Open = (usize, Heap, Vec<(usize, usize)>, usize, f32, f32, [bool; 5], usize);
 static OPEN: Mutex<Vec<Open>> = Mutex::new(Vec::new());
 #[derive(Default)]
 struct Tally {
@@ -40,6 +48,10 @@ struct Tally {
     /// checks where a copied block differs; the first and last step with any difference
     memory: usize,
     caught: Option<(usize, usize)>,
+    /// checks left out before CSP's Embree scene was built, vectors the driver moved, hysteresis runs
+    early: usize,
+    moved: usize,
+    held: usize,
 }
 static TALLY: Mutex<Option<Tally>> = Mutex::new(None);
 /// the builder's comparison with the game's car blocks, once
@@ -89,7 +101,98 @@ fn upto() -> usize {
     std::env::var("CSP_ORACLE_JOIN").ok().and_then(|v| v.parse().ok()).unwrap_or(2).clamp(1, END.len())
 }
 
-pub unsafe fn enter(context: usize) {
+/// `CSP_ORACLE_JOIN_GROW=1`, by step % 4: 1 the wheel's three vectors emptied (a new block), 2 the rays'
+/// half as long (grown within their block), the answers and the relax entries 40 longer (cut short),
+/// 3 eight elements in blocks of eight (moved). The game's old blocks leak; the new ones are the process
+/// heap's, from 0x1000 bytes on with MSVC's header (the block's start 8 bytes before the data, which is
+/// 32-aligned), so CSP's `free` takes them.
+unsafe fn force(e: usize, obj: usize, w: usize, step: usize) {
+    let block = |from: usize, keep: usize, n: usize| {
+        let raw = Vec::leak(vec![0u64; n.div_ceil(8) + 5]).as_mut_ptr() as usize;
+        let at = if n < 0x1000 { raw } else { (raw + 39) & !31 };
+        if n >= 0x1000 {
+            ((at - 8) as *mut usize).write(raw);
+        }
+        std::ptr::copy_nonoverlapping(from as *const u8, at as *mut u8, keep);
+        at
+    };
+    let put = |at: usize, v: [usize; 3], n: usize| std::ptr::copy_nonoverlapping(v.as_ptr(), at as *mut usize, n);
+    let (rays, hits, relax) = (e + 0x358 + 16 * w, e + 0x398 + 16 * w, obj + 0x2080 + 24 * w);
+    let have = read::<u32>(rays + 8) as usize;
+    if std::env::var_os("CSP_ORACLE_JOIN_GROW").is_none() || have < 8 {
+        return;
+    }
+    let (r, h, x) = (read::<usize>(rays), read::<usize>(hits), read::<usize>(relax));
+    match step % 4 {
+        1 => {
+            put(rays, [0; 3], 2);
+            put(hits, [0; 3], 2);
+            put(relax, [0; 3], 3);
+        }
+        2 => {
+            ((rays + 8) as *mut u32).write(have as u32 / 2);
+            let n = have + 40;
+            put(hits, [block(h, 24 * have, 24 * n), n | n << 32, 0], 2);
+            let b = block(x, 32 * have, 32 * n);
+            put(relax, [b, b + 32 * n, b + 32 * n], 3);
+        }
+        3 => {
+            put(rays, [block(r, 28 * 8, 28 * 8), 8 | 8 << 32, 0], 2);
+            put(hits, [block(h, 24 * 8, 24 * 8), 8 | 8 << 32, 0], 2);
+            let b = block(x, 32 * 8, 32 * 8);
+            put(relax, [b, b + 32 * 8, b + 32 * 8], 3);
+        }
+        _ => {}
+    }
+}
+
+/// At the cast's call: rbp+0x290, which the step leaves 0.
+pub unsafe fn force_hysteresis(context: usize) {
+    if let Ok(v) = std::env::var("CSP_ORACLE_JOIN_HYST") {
+        ((read::<usize>(context + 0xa0) + 0x290) as *mut f32).write(v.parse().expect("CSP_ORACLE_JOIN_HYST"));
+    }
+}
+
+/// The vectors of piece 5 (and the held list) whose blocks the driver may have moved: what the port's
+/// pointer holds against the game's, then the game's pointers on the heap, so the blocks that hold
+/// them compare as they are. Returns the differences and how many moved.
+unsafe fn follow(h: &mut Heap, e: usize, w: usize, held: usize, meshes: &[usize], l: &mut tyre_driver::Locals) -> (Vec<String>, usize) {
+    let obj = h.ptr(e + 0x210);
+    let (mut bad, mut moves) = (Vec::new(), 0);
+    let (rays, hits, relax, list) = (e + 0x358 + 16 * w, e + 0x398 + 16 * w, obj + 0x2080 + 24 * w, held + 8 * w);
+    let lens = [h.u32(rays + 8) as usize * 28, h.u32(hits + 8) as usize * 24, h.ptr(relax + 8) - h.ptr(relax), 1024];
+    for (at, n, name) in [(rays, lens[0], "rays"), (hits, lens[1], "answers"), (relax, lens[2], "relax entries"), (list, lens[3], "held list")] {
+        let (p, g) = (h.ptr(at), read::<usize>(at));
+        if p == 0 || g == 0 {
+            // the pointer itself is compared with its block
+            continue;
+        }
+        let mut b = h.image(p)[..n].to_vec();
+        if name == "answers" {
+            for k in b.chunks_exact_mut(24) {
+                let m = u64::from_le_bytes(k[..8].try_into().unwrap()) as usize;
+                if (1..=meshes.len()).contains(&m) {
+                    k[..8].copy_from_slice(&meshes[m - 1].to_le_bytes());
+                }
+            }
+        }
+        let game = std::slice::from_raw_parts(g as *const u8, n);
+        if let Some(i) = (0..n).find(|&i| b[i] != game[i]) {
+            bad.push(format!("{name} {g:#x}: +{i:#x} of {n:#x}"));
+        }
+        moves += (p != g) as usize;
+        for k in 0..if name == "relax entries" { 3 } else { 1 } {
+            let v = h.ptr(at + 8 * k);
+            h.set_ptr(at + 8 * k, v - p + g);
+        }
+        if name == "held list" && l.held_list == p as u64 + 512 {
+            l.held_list = g as u64 + 512;
+        }
+    }
+    (bad, moves)
+}
+
+pub unsafe fn enter(context: usize, step: usize) {
     let (t, rsp) = (read::<usize>(context + 0xf0), read::<usize>(context + 0x98));
     let dll = crate::DLL_BASE.load(Ordering::Relaxed);
     let car = read::<usize>(t + 0x640);
@@ -97,6 +200,12 @@ pub unsafe fn enter(context: usize) {
     let e = std::mem::transmute::<usize, extern "C" fn(i32) -> usize>(dll + 0xf2_f660)(index);
     let port = crate::rate::PORT.lock().unwrap();
     let (Some((_, compounds)), true, true) = (port.as_ref(), e != 0, car != 0) else { return };
+    if upto() >= 5 && !crate::rays::ready(dll) {
+        TALLY.lock().unwrap().get_or_insert_with(Tally::default).early += 1;
+        return;
+    }
+    let w = read::<i32>(t + 0x628) as usize;
+    force(e, read::<usize>(e + 0x210), w, step);
     let mut h = Heap::default();
     let mut blocks = Vec::new();
     let mut copy = |h: &mut Heap, at: usize, n: usize| {
@@ -126,17 +235,38 @@ pub unsafe fn enter(context: usize) {
     if physics != 0 && avatar != 0 {
         build(&mut h, e, &CarImages { car, physics, avatar });
     }
+    // piece 5's: the axle rows, the car's held lists, and (not in `blocks`: `follow` compares them) the
+    // wheel's vectors and its held list
+    let rows = read::<usize>(obj + 0x760);
+    if rows != 0 {
+        copy(&mut h, rows, read::<usize>(obj + 0x768) - rows);
+        let axle = rows + 24 * (w / 2);
+        copy(&mut h, read::<usize>(axle), read::<usize>(axle + 8) - read::<usize>(axle));
+    }
+    let held = dll + 0x285_6a60 + 32 * read::<u32>(car + 0x3238) as usize;
+    copy(&mut h, held, 32);
+    let relax = obj + 0x2080 + 24 * w;
+    for (at, n) in [
+        (read::<usize>(e + 0x358 + 16 * w), 28 * read::<u32>(e + 0x364 + 16 * w) as usize),
+        (read::<usize>(e + 0x398 + 16 * w), 24 * read::<u32>(e + 0x3a4 + 16 * w) as usize),
+        (read::<usize>(relax), read::<usize>(relax + 16) - read::<usize>(relax)),
+        (read::<usize>(held + 8 * w), 1024),
+    ] {
+        if at != 0 {
+            h.copy(at, std::slice::from_raw_parts(at as *const u8, n));
+        }
+    }
     let road = read::<f32>(read::<usize>(dll + 0x281_4e40) + 0x104);
     let rays = read::<u32>(dll + 0x280_31fc);
-    let bytes = [read::<u8>(dll + 0x274_6f90) != 0, read::<u8>(dll + 0x280_3214) != 0, rays & 0xff == 0 || rays >> 24 != 2];
+    let bytes = [read::<u8>(dll + 0x274_6f90) != 0, read::<u8>(dll + 0x280_3214) != 0, rays & 0xff == 0 || rays >> 24 != 2, read::<u8>(dll + 0x280_3215) != 0, read::<u8>(dll + 0x280_3216) != 0];
     let mut open = OPEN.lock().unwrap();
     open.retain(|o| o.0 != t);
-    open.push((t, h, blocks, e, read::<f32>(rsp + 0x60), road, bytes));
+    open.push((t, h, blocks, e, read::<f32>(rsp + 0x60), road, bytes, held));
 }
 
 pub unsafe fn end(context: usize, step: usize) {
     let t = read::<usize>(context + 0xf0);
-    let Some((_, mut h, blocks, e, dt, road, [global, shift, grid])) = ({
+    let Some((_, mut h, blocks, e, dt, road, [global, shift, grid, sine_normal, noise_on], held)) = ({
         let mut open = OPEN.lock().unwrap();
         open.iter().position(|o| o.0 == t).map(|k| open.remove(k))
     }) else {
@@ -148,7 +278,25 @@ pub unsafe fn end(context: usize, step: usize) {
     let Some((extended, compounds)) = port.as_ref() else { return };
     let hub = std::array::from_fn(|i| read::<f32>(rbp + 0x5e0 + 4 * i));
     let spin = h.u32(t + 0x2fc);
-    let l = tyre_driver::step(&mut h, &Env { extended, compounds, road, global, shift, hub, grid }, t, e, dt, k - skip() as usize);
+    let dll = crate::DLL_BASE.load(Ordering::Relaxed);
+    let meshes = if k >= 5 { crate::rays::list(dll) } else { Vec::new() };
+    let env = Env {
+        extended,
+        compounds,
+        road,
+        global,
+        shift,
+        hub,
+        grid,
+        batch: &|rays| crate::rays::port_batch(dll, rays),
+        surface: &|mesh| crate::rays::surface(dll, meshes[mesh as usize]),
+        sine_normal,
+        noise_on,
+        held,
+        hysteresis: if k >= 5 { read(rbp + 0x290) } else { 0.0 },
+    };
+    let mut l = tyre_driver::step(&mut h, &env, t, e, dt, k - skip() as usize);
+    let (vectors, moves) = follow(&mut h, e, read::<i32>(t + 0x628) as usize, held, &meshes, &mut l);
     let mut bad = Vec::new();
     let stack: Vec<String> = l
         .stack(k)
@@ -159,14 +307,15 @@ pub unsafe fn end(context: usize, step: usize) {
         })
         .map(|(at, _, v)| format!("rbp{at:+#x} {:#x}/{v:#x}", read::<u32>((rbp as isize + at) as usize)))
         .collect();
-    // the grid's start is the only end break piece 4 has
-    if k == 4 && l.path != tyre_driver::Path::Grid {
+    // the grid is the only path the end breaks of pieces 4 and 5 are on
+    if k >= 4 && l.path != tyre_driver::Path::Grid {
         bad.push(format!("path {:?}", l.path));
     }
     if !stack.is_empty() {
         bad.push(format!("locals (CSP/port) {}", stack.join(" ")));
     }
     let locals = bad.len();
+    bad.extend(vectors);
     for (at, n) in blocks {
         let g = std::slice::from_raw_parts(at as *const u8, n);
         // the raw image: the builder's blocks hold bytes it never wrote (the guard is for the driver's reads)
@@ -179,6 +328,8 @@ pub unsafe fn end(context: usize, step: usize) {
     let mut g = TALLY.lock().unwrap();
     let tally = g.get_or_insert_with(Tally::default);
     tally.checks += 1;
+    tally.moved += moves;
+    tally.held += (l.held_list != 0) as usize;
     match tally.last.iter_mut().find(|l| l.0 == t) {
         Some(l) => {
             tally.moving += (l.1 != spin) as usize;
@@ -205,5 +356,6 @@ pub fn finish() -> String {
     };
     let what = if skip() { format!("piece {} left out", upto()) } else { format!("pieces 1..={}", upto()) };
     let caught = t.caught.map_or(String::new(), |(a, b)| format!(" (memory in {}, steps {a}..={b})", t.memory));
+    let caught = if upto() < 5 { caught } else { format!("{caught}; {} left out before CSP's scene was ready, {} vectors moved, hysteresis in {}", t.early, t.moved, t.held) };
     format!("{built}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())
 }
