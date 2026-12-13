@@ -10,7 +10,8 @@ use super::heap::{Heap, Mem};
 use super::tyre_cast::{cast, CastIn, Hit, Ray, Surface};
 use super::tyre_compound::Compound;
 use super::tyre_ext::Extended;
-use super::tyre_proc::{process, with_mem, Extra, Mix, ProcIn, ProcLocals, Relax, RelaxEntry};
+use super::tyre_post::{self, post, Found, Post, PostIn};
+use super::tyre_proc::{process, single, track_ray, with_mem, Extra, Mix, ProcIn, ProcLocals, Relax, RelaxEntry, SingleIn, TrackHit};
 use super::{tyre_frame, tyre_grid, tyre_rate};
 use super::tyre_step::{compound_reset, prologue, select_compound, PrologueIn};
 
@@ -26,7 +27,7 @@ pub struct Env<'a> {
     pub shift: bool,
     pub hub: [f32; 16],
     /// +0x91aaa0's answer (CSP's global dword +0x28031fc: its low byte 0 or its high byte not 2):
-    /// the ray grid, else the single cast G2
+    /// the ray grid, else the single cast G2, and the post's first cast is the track caster's
     pub grid: bool,
     /// +0x91aac0, the ray batch, and a hit mesh's surface as the cast reads it. The answers' buffer
     /// (e+0x398) holds CSP's mesh pointer; here the mesh's index + 1, 0 a miss.
@@ -47,6 +48,15 @@ pub struct Env<'a> {
     /// +0x925570's answer when WHEEL_CAR_CONTACTS (off by default), the car's byte +0x2817480 and the
     /// hub's frame are set; not ported, so None
     pub extra: Option<&'a dyn Fn() -> Extra>,
+    /// WHEEL_CAR_CONTACTS (CSP's byte +0x2803226): its contacts are not ported, the step says so once
+    pub contacts: bool,
+    /// a hit mesh's surface (its vtable slot +16), and the surface's CSP table byte 18 (+0x6f06a0)
+    pub surface_at: &'a dyn Fn(u32) -> u64,
+    pub sinks: &'a dyn Fn(u64) -> bool,
+    /// acs's track caster (t+0x5a8's slot +8): origin, direction, length
+    pub track: &'a dyn Fn([f32; 3], [f32; 3], f32) -> TrackHit<u64>,
+    /// the car body's worldToLocalNormal (car+0x118's slot +0x68)
+    pub to_local: &'a dyn Fn([f32; 3]) -> [f32; 3],
 }
 
 /// Where the dispatch (piece 4) sends the step.
@@ -55,12 +65,12 @@ pub enum Path {
     /// not reached yet
     #[default]
     None,
-    /// no ray caster (t+0x5a8): the track ray, +0x6a39a0
+    /// no track caster (t+0x5a8): no ray before the post's, +0x6a39a0
+    NoCaster,
+    /// no t+0x620: the track caster's ray, G3, +0x6a3e3d
     Track,
-    /// no t+0x620: +0x6a3e3d
+    /// +0x91aaa0 false or an empty grid: G2, +0x6a3a30
     Single,
-    /// +0x91aaa0 false: G2, +0x6a3a30
-    Cast,
     /// the ray grid, +0x6a14c0
     Grid,
 }
@@ -117,9 +127,10 @@ pub struct Locals {
     pub count: i32,
     pub point_sum: [f32; 3],
     pub normal_sum: [f32; 3],
-    /// r12b: a contact, rbp+0x88 its point, rbp−8 its normal, rbp+0x60 the first mesh hit (r14: its
-    /// surface when there is a contact), rbp+0xb8 and r13 the mix slot's object in use (or null)
+    /// r12b: a contact, r14 its surface, rbp+0x88 its point, rbp−8 its normal, rbp+0x60 the grid's
+    /// first mesh hit, rbp+0xb8 and r13 the mix slot's object in use (or null)
     pub found: bool,
+    pub surface: u64,
     pub point: [f32; 3],
     pub normal: [f32; 3],
     pub mesh: Option<u32>,
@@ -136,8 +147,8 @@ fn pointer(at: isize, p: u64) -> [(isize, usize, u32); 2] {
 impl Locals {
     /// (rbp offset, width in bytes, bits) of the locals pieces 1..=`upto` leave, for csp_oracle's
     /// comparison with the game's stack (the first mesh and the registers are csp_oracle's to compare).
-    /// Piece 6 reuses the slots of the rate and the profile's length (+0x6a2f20, +0x6a375c) and no later
-    /// piece reads them.
+    /// Piece 6 reuses the slots of the rate and the profile's length (+0x6a2f20, +0x6a375c), piece 8
+    /// the table's (+0x6a4355), and no later piece reads them.
     pub fn stack(&self, upto: usize) -> Vec<(isize, usize, u32)> {
         let mut v = [pointer(-0x60, self.e as u64), pointer(0x258, self.hub_set as u64)].concat();
         if (2..6).contains(&upto) {
@@ -160,20 +171,28 @@ impl Locals {
             v.extend([(0x194, 4, self.noise.to_bits()), (0x228, 4, self.held_scale.to_bits())]);
             v.extend([pointer(0xb8, self.mix), pointer(0x310, self.held_list)].concat());
         }
-        if upto >= 4 {
+        if upto >= 4 && self.path != Path::NoCaster {
             for k in 0..3 {
                 v.push((0x1a8 + 4 * k as isize, 4, self.origin[k].to_bits()));
                 v.push((0x160 + 4 * k as isize, 4, self.down[k].to_bits()));
             }
+        }
+        if upto >= 4 && matches!(self.path, Path::Single | Path::Grid) {
             for (k, p) in self.slots.into_iter().enumerate() {
                 v.extend(pointer(0x78 + 8 * k as isize, p as u64));
             }
+        }
+        if self.path != Path::Grid {
+            return v;
         }
         if upto == 5 {
             v.push((0x110, 4, self.profile_len));
         }
         if upto >= 5 {
-            v.extend([pointer(0x18, self.entry), pointer(0x1e0, self.table), pointer(0x288, self.relax), pointer(0x1c8, self.n as i64 as u64)].concat());
+            v.extend([pointer(0x18, self.entry), pointer(0x288, self.relax), pointer(0x1c8, self.n as i64 as u64)].concat());
+            if upto < 8 {
+                v.extend(pointer(0x1e0, self.table));
+            }
             v.extend([(-0x6f, 1, self.slip as u32), (-0x70, 1, self.weighting as u32), (0x294, 4, self.grid_rays as u32)]);
             v.extend([(0x190, 4, self.reach.to_bits()), (0x1a0, 4, self.angle.to_bits()), (0xa8, 4, self.count as u32)]);
             for k in 0..3 {
@@ -354,6 +373,126 @@ fn rays_process(h: &mut Heap, env: &Env, t: usize, e: usize, w: usize, index: us
     }
     (l.count, l.normal_sum, l.point_sum) = (sums.count, sums.normal_sum, sums.point_sum);
     (l.found, l.point, l.normal, l.mesh) = (out.found, out.point, out.normal, out.mesh);
+    l.surface = out.mesh.map_or(0, env.surface_at);
+}
+
+/// +0x6a5c50 with the step's captures (rbp+0x370): `rays` at the start of e+0x358's vector, their
+/// answers at the start of e+0x398's.
+fn cast_rays(h: &mut Heap, env: &Env, t: usize, w: usize, l: &mut Locals, rays: &mut [Ray]) -> Vec<Hit> {
+    let slot = env.held + 8 * w;
+    let mut list = [0; 1024];
+    if h.ptr(slot) != 0 {
+        h.bytes(h.ptr(slot), &mut list);
+    }
+    let answers = h.ptr(l.e + 0x398 + 16 * w);
+    let mut c = CastIn {
+        hysteresis: env.hysteresis,
+        held: &mut list,
+        depth: l.held,
+        height: l.load,
+        plane: &mut l.dir,
+        origin: [l.hub[12], l.hub[14]],
+        mode: l.mode,
+        width: h.f32(t + 0xc),
+        reach: h.f32(t + 0x10),
+        first_point: &mut l.near,
+        first_noise: &mut l.noise,
+        sine_normal: env.sine_normal,
+        noise_on: env.noise_on,
+    };
+    // a miss leaves the normal its answer held
+    let mut batch = |rays: &[Ray]| {
+        let mut hits = (env.batch)(rays);
+        for (k, hit) in hits.iter_mut().enumerate().filter(|(_, hit)| hit.mesh.is_none()) {
+            hit.normal = [8, 12, 16].map(|at| h.f32(answers + 24 * k + at));
+        }
+        hits
+    };
+    let (hits, ran) = cast(rays, &mut c, &mut batch, env.surface);
+    if ran {
+        if h.ptr(slot) == 0 {
+            let at = h.alloc(1024);
+            h.set_ptr(slot, at);
+        }
+        let at = h.ptr(slot);
+        h.write(at, &list);
+        (l.held_list, l.held_scale) = (at as u64 + 512, 0.5);
+    }
+    let at = h.ptr(l.e + 0x358 + 16 * w);
+    for (k, v) in rays.iter().flatten().enumerate() {
+        h.set_f32(at + 4 * k, *v);
+    }
+    for (k, hit) in hits.iter().enumerate() {
+        let at = answers + 24 * k;
+        h.set_ptr(at, hit.mesh.map_or(0, |m| m as usize + 1));
+        for (j, v) in hit.normal.into_iter().chain([hit.distance]).enumerate() {
+            h.set_f32(at + 8 + 4 * j, v);
+        }
+    }
+    hits
+}
+
+/// Piece 7, the paths without a grid: G3 (+0x6a3e3d, the track caster's ray) or G2 (+0x6a3a30, one
+/// ray of 3 m).
+fn one_ray(h: &mut Heap, env: &Env, t: usize, w: usize, l: &mut Locals) {
+    let hit = if l.path == Path::Track {
+        track_ray([l.hub[12], l.hub[13], l.hub[14]], &mut |o, d, len| (env.track)(o, d, len))
+    } else {
+        let lens = l.slots.map(|v| h.u32(v + 8) as usize);
+        if lens.contains(&0) {
+            resize(h, l.slots[0], 1, 28);
+            resize(h, l.slots[1], 1, 24);
+        }
+        let i = SingleIn { origin: l.origin, dir: l.down, lens, radius: h.f32(t + 0x10), car_contacts: false, near: l.near };
+        let out = single(&i, &mut |ray| cast_rays(h, env, t, w, l, &mut [*ray])[0], &mut || unreachable!("car_contacts is false"));
+        out.contact.map(|(mesh, point, normal)| ((env.surface_at)(mesh), point, normal))
+    };
+    if let Some((surface, point, normal)) = hit {
+        (l.found, l.surface, l.point, l.normal) = (true, surface, point, normal);
+    }
+}
+
+/// Piece 8, +0x6a3f27..+0x6a449b: `tyre_post::post` on the heap. CSP also puts the noise in its
+/// global +0x28155f0 (read at +0x596250, outside the step): the caller's, from [`Locals::noise`].
+fn after_rays(h: &mut Heap, env: &Env, t: usize, w: usize, l: &mut Locals) {
+    let i = tyre_post::with_mem(h, t, PostIn {
+        wheel: [l.hub[12], l.hub[13], l.hub[14]],
+        up: [l.hub[4], l.hub[5], l.hub[6]],
+        mode2: !env.grid,
+        sink: l.held,
+        ..PostIn::default()
+    });
+    let pointer = |s: u64| (s != 0).then_some(s);
+    let mut p = Post { found: l.found, contact: l.point, normal: l.normal, surface: pointer(l.surface), first_point: l.near, first_noise: l.noise };
+    let mut tyre_cast = |o: [f32; 3], d: [f32; 3], near: &mut [f32; 3], noise: &mut f32| {
+        for (v, size) in [(l.e + 0x358 + 16 * w, 28), (l.e + 0x398 + 16 * w, 24)] {
+            if h.u32(v + 8) == 0 {
+                resize(h, v, 1, size);
+            }
+        }
+        let hit = cast_rays(h, env, t, w, l, &mut [[o[0], o[1], o[2], d[0], d[1], d[2], 10.0]])[0];
+        (*near, *noise) = (l.near, l.noise);
+        hit.mesh.map(|m| (pointer((env.surface_at)(m)), hit.normal, hit.distance))
+    };
+    let mut track = |o: [f32; 3], d: [f32; 3]| (env.track)(o, d, 10.0).map(|(s, point, normal)| Found { surface: pointer(s), point, normal });
+    let out = post(&i, &mut p, &mut tyre_cast, &mut track, env.sinks, env.to_local);
+    (l.found, l.point, l.normal, l.surface, l.near, l.noise) = (p.found, p.contact, p.normal, p.surface.unwrap_or(0), p.first_point, p.first_noise);
+    if out.reset {
+        for (at, n) in [(0x410, 8), (0x314, 4), (0x300, 8), (0x31c, 8), (0x2e8, 8), (0x604, 8)] {
+            h.write(t + at, &[0; 8][..n]);
+        }
+    }
+    for (at, v) in [(0x3f4, out.t3f4), (0x3e8, out.t3e8)] {
+        if let Some(v) = v {
+            (0..3).for_each(|k| h.set_f32(t + at + 4 * k, v[k]));
+        }
+    }
+    h.write(t + 0x5a2, &[out.height]);
+    if let Some(noise) = out.noise {
+        let at = h.ptr(l.e + 0x210) + 0x2240 + 4 * w;
+        let sum = h.f32(at);
+        h.set_f32(at, noise + sum);
+    }
 }
 
 /// Piece 5, +0x6a14c0..+0x6a27f7: the head, the grid's rays into e+0x358's vector and the cast, its
@@ -383,57 +522,7 @@ fn grid_cast(h: &mut Heap, env: &Env, t: usize, obj: usize, w: usize, l: &mut Lo
     (l.reach, l.angle) = (i.t2fc.abs() * i.t50 + i.t10, i.step);
     let mut rays = tyre_grid::rays(&i);
     l.origin = [rays[0][0], rays[0][1], rays[0][2]];
-
-    let slot = env.held + 8 * w;
-    let mut list = [0; 1024];
-    if h.ptr(slot) != 0 {
-        h.bytes(h.ptr(slot), &mut list);
-    }
-    let answers = h.ptr(l.slots[1]);
-    let mut c = CastIn {
-        hysteresis: env.hysteresis,
-        held: &mut list,
-        depth: l.held,
-        height: l.load,
-        plane: &mut l.dir,
-        origin: [l.hub[12], l.hub[14]],
-        mode: l.mode,
-        width: h.f32(t + 0xc),
-        reach: h.f32(t + 0x10),
-        first_point: &mut l.near,
-        first_noise: &mut l.noise,
-        sine_normal: env.sine_normal,
-        noise_on: env.noise_on,
-    };
-    // a miss leaves the normal its answer held
-    let mut batch = |rays: &[Ray]| {
-        let mut hits = (env.batch)(rays);
-        for (k, hit) in hits.iter_mut().enumerate().filter(|(_, hit)| hit.mesh.is_none()) {
-            hit.normal = [8, 12, 16].map(|at| h.f32(answers + 24 * k + at));
-        }
-        hits
-    };
-    let (hits, ran) = cast(&mut rays, &mut c, &mut batch, env.surface);
-    if ran {
-        if h.ptr(slot) == 0 {
-            let at = h.alloc(1024);
-            h.set_ptr(slot, at);
-        }
-        let at = h.ptr(slot);
-        h.write(at, &list);
-        (l.held_list, l.held_scale) = (at as u64 + 512, 0.5);
-    }
-    let at = h.ptr(l.slots[0]);
-    for (k, v) in rays.iter().flatten().enumerate() {
-        h.set_f32(at + 4 * k, *v);
-    }
-    for (k, hit) in hits.iter().enumerate() {
-        let at = answers + 24 * k;
-        h.set_ptr(at, hit.mesh.map_or(0, |m| m as usize + 1));
-        for (j, v) in hit.normal.into_iter().chain([hit.distance]).enumerate() {
-            h.set_f32(at + 8 + 4 * j, v);
-        }
-    }
+    let hits = cast_rays(h, env, t, w, l, &mut rays);
     (rays, hits, table)
 }
 
@@ -527,28 +616,46 @@ pub fn step(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, upto: usize) -
     }
     // 4: the dispatch
     if h.ptr(t + 0x5a8) == 0 {
-        l.path = Path::Track;
+        l.path = Path::NoCaster;
+    } else {
+        l.origin = [l.hub[12], l.hub[13], l.hub[14]];
+        l.down = [-l.hub[4], -l.hub[5], -l.hub[6]];
+        if h.ptr(t + 0x620) == 0 {
+            l.path = Path::Track;
+        } else {
+            l.slots = [e + 0x358 + 16 * w, e + 0x398 + 16 * w];
+            // +0x91aaa0's answer, then piece 5's first test (+0x6a14c0): an empty grid is the single ray
+            l.path = if env.grid && (l.n > 0 || l.m > 0) { Path::Grid } else { Path::Single };
+        }
+    }
+    if upto < 5 {
         return l;
     }
-    l.origin = [l.hub[12], l.hub[13], l.hub[14]];
-    l.down = [-l.hub[4], -l.hub[5], -l.hub[6]];
-    if h.ptr(t + 0x620) == 0 {
-        l.path = Path::Single;
+    if env.contacts {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        unproven(&ONCE, "WHEEL_CAR_CONTACTS is on: its wheel against car contacts (+0x925570, +0x930fc0) are not ported");
+    }
+    if l.path == Path::Grid {
+        // 5: the grid and its cast
+        let grid = grid_cast(h, env, t, obj, w, &mut l);
+        if upto < 6 {
+            return l;
+        }
+        // 6: the rays' processing
+        rays_process(h, env, t, e, w, index, dt, &grid, &mut l);
+    }
+    if upto < 7 {
         return l;
     }
-    l.slots = [e + 0x358 + 16 * w, e + 0x398 + 16 * w];
-    // +0x91aaa0's answer, then piece 5's first test (+0x6a14c0): an empty grid is the single cast
-    l.path = if env.grid && (l.n > 0 || l.m > 0) { Path::Grid } else { Path::Cast };
-    if upto < 5 || l.path != Path::Grid {
+    // 7: the single or the track ray
+    if matches!(l.path, Path::Track | Path::Single) {
+        one_ray(h, env, t, w, &mut l);
+    }
+    if upto < 8 {
         return l;
     }
-    // 5: the grid and its cast
-    let grid = grid_cast(h, env, t, obj, w, &mut l);
-    if upto < 6 {
-        return l;
-    }
-    // 6: the rays' processing
-    rays_process(h, env, t, e, w, index, dt, &grid, &mut l);
+    // 8: the post
+    after_rays(h, env, t, w, &mut l);
     l
 }
 

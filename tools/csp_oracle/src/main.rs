@@ -1359,6 +1359,7 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         match at - DLL_BASE.load(Ordering::Relaxed) {
             0x6a_05f0 => join::enter(context, step),
             0x6a_27f2 => join::force_hysteresis(context),
+            0x6a_0e78 => join::force_hub(context, step),
             _ => join::end(context, step),
         }
     } else if step != usize::MAX && dump == '~' {

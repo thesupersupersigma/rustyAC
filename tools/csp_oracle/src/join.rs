@@ -21,6 +21,10 @@
 //! `CSP_ORACLE_JOIN_FORCE=1` makes the step grow, refill, move and shrink them, and takes the process
 //! piece's branches (see [`force`]);
 //! `CSP_ORACLE_JOIN_HYST=<m>` with a break at +0x6a27f2 sets the cast's hysteresis.
+//!
+//! Resume 39, pieces 7 and 8: `CSP_ORACLE_JOIN_PATH=1` with a break at +0x6a0e78 (acs has filled the
+//! hub's matrix) takes the paths no car does, see [`force_path`] and [`force_hub`]; what it changes
+//! is put back at the end break. Their end breaks (+0x6a39a8, +0x6a449b) are on every path.
 
 use crate::read;
 use rustyac_physics::car_physics_state::{CarPhysicsState, GAME_SIZE};
@@ -32,7 +36,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 /// The end break of pieces 1, 2, ... (docs/csp/core.md "C5l Resume 36")
-pub const END: [usize; 6] = [0x6a_0893, 0x6a_0cd7, 0x6a_1438, 0x6a_14c0, 0x6a_27f7, 0x6a_3972];
+pub const END: [usize; 8] = [0x6a_0893, 0x6a_0cd7, 0x6a_1438, 0x6a_14c0, 0x6a_27f7, 0x6a_3972, 0x6a_39a8, 0x6a_449b];
 
 /// the Tyre, the copy, the copied blocks, record e, dt, the road temperature, CSP's five switches and
 /// the car's held lists
@@ -58,10 +62,16 @@ struct Tally {
     process: [usize; 7],
     /// load curves whose cubic spline the step built
     splines: usize,
+    /// piece 7: no caster, track ray, single ray, grid; a contact from the two rays
+    paths: [usize; 5],
+    /// piece 8: the height byte 0, 1 to 254, 255; the track caster's calls
+    heights: [usize; 4],
 }
 static TALLY: Mutex<Option<Tally>> = Mutex::new(None);
 /// the builder's comparison with the game's car blocks, once
 static BUILT: Mutex<Option<String>> = Mutex::new(None);
+/// what [`force_path`] changed in the game: (address, old bytes), put back at the end break
+static SAVED: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
 
 fn skip() -> bool {
     std::env::var("CSP_ORACLE_JOIN_SKIP").is_ok_and(|v| v == "1")
@@ -162,6 +172,47 @@ unsafe fn force(e: usize, obj: usize, w: usize, step: usize) {
     }
 }
 
+/// `CSP_ORACLE_JOIN_PATH=1`, by step % 12: 1 no track caster (the first 36 steps: once the moved
+/// hubs have thrown the car about, the post's probe would call it, and CSP crashes as it would in a race), 2 and 3 no t+0x620 (3 with the hub 1 m down:
+/// the track ray hits), 4 and 5 +0x28031fc / +0x28031ff as +0x91aaa0 answers no, with the hub 30 and 5 m up (the
+/// post's first cast is the track caster's: a miss, a hit; on the ground the 2 also turns CSP's rays from Embree
+/// to ODE's, which the port's batch here is not), 6 e+0xb0 (an empty grid), 7 and 8 the hub 5 and 30 m up (no
+/// contact; the post's cast hits, then misses), 9 the hub on its side (the post's probe).
+unsafe fn force_path(dll: usize, t: usize, e: usize, step: usize) {
+    if std::env::var_os("CSP_ORACLE_JOIN_PATH").is_none() {
+        return;
+    }
+    let put = |at: usize, v: &[u8]| {
+        SAVED.lock().unwrap().push((at, std::slice::from_raw_parts(at as *const u8, v.len()).to_vec()));
+        std::ptr::copy_nonoverlapping(v.as_ptr(), at as *mut u8, v.len());
+    };
+    match step % 12 {
+        1 if step < 36 => put(t + 0x5a8, &[0; 8]),
+        2 | 3 => put(t + 0x620, &[0; 8]),
+        4 | 5 => {
+            put(dll + 0x280_31fc, &[1]);
+            put(dll + 0x280_31ff, &[2]);
+        }
+        6 => put(e + 0xb0, &[1, 0, 0, 0]),
+        _ => {}
+    }
+}
+
+/// +0x6a0e78: the hub's matrix (rbp+0x5e0), moved before anything reads it.
+pub unsafe fn force_hub(context: usize, step: usize) {
+    if std::env::var_os("CSP_ORACLE_JOIN_PATH").is_none() {
+        return;
+    }
+    let hub = &mut *((read::<usize>(context + 0xa0) + 0x5e0) as *mut [[f32; 4]; 4]);
+    match step % 12 {
+        3 => hub[3][1] -= 1.0,
+        5 | 7 => hub[3][1] += 5.0,
+        4 | 8 => hub[3][1] += 30.0,
+        9 => hub.swap(0, 1),
+        _ => {}
+    }
+}
+
 /// At the cast's call: rbp+0x290, which the step leaves 0.
 pub unsafe fn force_hysteresis(context: usize) {
     if let Ok(v) = std::env::var("CSP_ORACLE_JOIN_HYST") {
@@ -248,6 +299,7 @@ pub unsafe fn enter(context: usize, step: usize) {
     }
     let w = read::<i32>(t + 0x628) as usize;
     force(e, read::<usize>(e + 0x210), w, step);
+    force_path(dll, t, e, step);
     let mut h = Heap::default();
     let mut blocks = Vec::new();
     let mut copy = |h: &mut Heap, at: usize, n: usize| {
@@ -327,6 +379,7 @@ pub unsafe fn end(context: usize, step: usize) {
     let spin = h.u32(t + 0x2fc);
     let dll = crate::DLL_BASE.load(Ordering::Relaxed);
     let meshes = if k >= 5 { crate::rays::list(dll) } else { Vec::new() };
+    let (car, caster, casts) = (read::<usize>(t + 0x640), read::<usize>(t + 0x5a8), std::cell::Cell::new(0));
     let env = Env {
         extended,
         compounds,
@@ -344,6 +397,25 @@ pub unsafe fn end(context: usize, step: usize) {
         friction: &|load| (d(&crate::dload::din(dll, t, false, load)), d(&crate::dload::din(dll, t, true, load))),
         ground: &|mesh| crate::rayproc::bytes200(crate::rayproc::surface(meshes[mesh as usize])),
         extra: None,
+        contacts: read::<u8>(dll + 0x280_3226) != 0,
+        surface_at: &|mesh| crate::rayproc::surface(meshes[mesh as usize]) as u64,
+        sinks: &|s| read::<u8>(crate::post::entry(dll, s as usize) + 18) != 0,
+        track: &|o, d, len| {
+            casts.set(casts.get() + 1);
+            // acs's own caster: surface, point, normal, hit
+            let mut r = [0u32; 12];
+            let f: extern "C" fn(usize, *const f32, *const f32, *mut u32, f32) = std::mem::transmute(read::<usize>(read::<usize>(caster) + 8));
+            f(caster, o.as_ptr(), d.as_ptr(), r.as_mut_ptr(), len);
+            let v = |k: usize| [r[k], r[k + 1], r[k + 2]].map(f32::from_bits);
+            (r[8] as u8 != 0).then(|| (r[0] as u64 | (r[1] as u64) << 32, v(2), v(5)))
+        },
+        to_local: &|v| {
+            let body = read::<usize>(car + 0x118);
+            let f: extern "C" fn(usize, *mut f32, *const f32) -> *mut f32 = std::mem::transmute(read::<usize>(read::<usize>(body) + 0x68));
+            let mut r = [0f32; 3];
+            f(body, r.as_mut_ptr(), v.as_ptr());
+            r
+        },
     };
     let mix_before = h.ptr(e + 0x338 + 8 * h.i32(t + 0x628) as usize);
     let mut l = tyre_driver::step(&mut h, &env, t, e, dt, k - skip() as usize);
@@ -369,26 +441,33 @@ pub unsafe fn end(context: usize, step: usize) {
         })
         .map(|(at, _, v)| format!("rbp{at:+#x} {:#x}/{v:#x}", read::<u32>((rbp as isize + at) as usize)))
         .collect();
-    // the grid is the only path the end breaks of pieces 4 and 5 are on
-    if k >= 4 && l.path != tyre_driver::Path::Grid {
+    // the grid is the only path the end breaks of pieces 4 to 6 are on
+    if (4..7).contains(&k) && l.path != tyre_driver::Path::Grid {
         bad.push(format!("path {:?}", l.path));
     }
     if !stack.is_empty() {
         bad.push(format!("locals (CSP/port) {}", stack.join(" ")));
     }
     if k >= 6 {
-        let car = read::<u32>(read::<usize>(t + 0x640) + 0x3238) as usize;
-        if crate::rayproc::frame(t) != 0 && read::<u8>(dll + 0x280_3226) != 0 && read::<u8>(dll + 0x281_7480 + car) != 0 {
-            bad.push("the extra contact source (+0x925570) ran: not joined".into());
+        let index = read::<u32>(car + 0x3238) as usize;
+        if crate::rayproc::frame(t) != 0 && env.contacts && (l.path == tyre_driver::Path::Single || read::<u8>(dll + 0x281_7480 + index) != 0) {
+            bad.push("the extra contact source (+0x925570 / +0x930fc0) ran: not joined".into());
         }
-        // the first mesh and its surface, r12b and r13 (loaded at +0x6a398c without a contact)
-        let mesh = l.mesh.map_or(0, |m| meshes[m as usize]);
-        let surface = if l.found { crate::rayproc::surface(mesh) } else { 0 };
-        let r13 = if l.found { l.mix as usize } else { read(context + 0xe0) };
-        let want = (l.found as u8, r13, surface, mesh);
-        let got = (read::<u8>(context + 0xd8), read::<usize>(context + 0xe0), if l.found { read(context + 0xe8) } else { 0 }, read::<usize>(rbp + 0x60));
+        // r12b, r13 (piece 6: loaded at +0x6a398c without a contact), r14 (not read without a contact)
+        let r13 = if l.found || k > 6 { l.mix } else { read(context + 0xe0) };
+        let want = (l.found as u8, r13, if l.found { l.surface } else { 0 });
+        let got = (read::<u8>(context + 0xd8), read::<u64>(context + 0xe0), if l.found { read::<u64>(context + 0xe8) } else { 0 });
         if want != got {
-            bad.push(format!("r12b, r13, r14, first mesh (CSP/port) {got:x?}/{want:x?}"));
+            bad.push(format!("r12b, r13, r14 (CSP/port) {got:x?}/{want:x?}"));
+        }
+        let (first, mesh) = (read::<usize>(rbp + 0x60), l.mesh.map_or(0, |m| meshes[m as usize]));
+        if l.path == tyre_driver::Path::Grid && first != mesh {
+            bad.push(format!("first mesh (CSP/port) {first:x}/{mesh:x}"));
+        }
+        // the post's copy of the noise
+        let noise = read::<u32>(dll + 0x281_55f0 + 4 * (read::<i32>(t + 0x628) as usize + 4 * index));
+        if k >= 8 && noise != l.noise.to_bits() {
+            bad.push(format!("+0x28155f0 (CSP/port) {noise:#x}/{:#x}", l.noise.to_bits()));
         }
     }
     let locals = bad.len();
@@ -402,9 +481,21 @@ pub unsafe fn end(context: usize, step: usize) {
             bad.push(format!("block {at:#x}: {}", diff.join(" ")));
         }
     }
+    for (at, v) in SAVED.lock().unwrap().drain(..).rev() {
+        std::ptr::copy_nonoverlapping(v.as_ptr(), at as *mut u8, v.len());
+    }
     let mut g = TALLY.lock().unwrap();
     let tally = g.get_or_insert_with(Tally::default);
     tally.checks += 1;
+    if k >= 7 {
+        use tyre_driver::Path::{Grid, NoCaster, Single, Track};
+        tally.paths[[NoCaster, Track, Single, Grid].iter().position(|&p| p == l.path).unwrap_or(3)] += 1;
+        tally.paths[4] += (k == 7 && l.found && l.path != Grid) as usize;
+    }
+    if k >= 8 {
+        tally.heights[match h.u8(t + 0x5a2) { 0 => 0, 255 => 2, _ => 1 }] += 1;
+        tally.heights[3] += casts.get();
+    }
     tally.moved += moves;
     tally.splines += splines;
     tally.held += (l.held_list != 0) as usize;
@@ -442,7 +533,10 @@ pub fn finish() -> String {
         caught
     } else {
         let names = ["contact", "no contact", "relax values", "weighting", "promotion", "layered", "mix slot made"];
-        format!("{caught}, load-curve splines built {}; {}", t.splines, names.iter().zip(t.process).map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", "))
+        let caught = if upto() < 7 { caught } else { format!("{caught}; no caster {}, track ray {}, single ray {}, grid {}", t.paths[0], t.paths[1], t.paths[2], t.paths[3]) };
+        let caught = if upto() != 7 { caught } else { format!("{caught}, hit by either ray {}", t.paths[4]) };
+        let caught = if upto() < 8 { caught } else { format!("{caught}; height 0 {}, 1 to 254 {}, 255 {}, track caster calls {}", t.heights[0], t.heights[1], t.heights[2], t.heights[3]) };
+        format!("{caught}; WHEEL_CAR_CONTACTS (off) is the open part: its contact source is not ported; load-curve splines built {}; {}", t.splines, names.iter().zip(t.process).map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", "))
     };
     format!("{built}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())
 }

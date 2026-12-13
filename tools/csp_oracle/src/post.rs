@@ -61,7 +61,7 @@ unsafe fn put(saved: &mut Vec<(usize, Vec<u8>)>, at: usize, v: &[u8]) {
     std::ptr::copy_nonoverlapping(v.as_ptr(), at as *mut u8, v.len());
 }
 /// +0x6f06a0: the surface's CSP table entry
-unsafe fn entry(dll: usize, s: usize) -> usize {
+pub(crate) unsafe fn entry(dll: usize, s: usize) -> usize {
     let i = read::<u32>(s + 124);
     if i < read::<u32>(dll + 0x281_7398) { read::<usize>(dll + 0x281_73a0) + 48 * i as usize } else { dll + 0x274_6210 }
 }
