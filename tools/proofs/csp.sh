@@ -37,6 +37,8 @@
 #                  Task C6a-2c, csp_configs.py); entries from an older CSP install are skipped, counted
 #   kinds bdc_streetspec_s14_v4  every in-process break kind (C5l) on BDC S14's lap, 300 steps, 0 differ at every call
 #   noblanket tc_thermal  the compound reset (C5l Resume 32): a change forced every 200 steps with tyre blankets off, kinds ~ and +
+#   join tyre step  the tyre step's driver (csp::tyre_driver, C5l) on the game's state, every joined piece, 300 steps: BDC S14 as it
+#                  drives, then tc_cosmic with the paths and branches no car takes forced; locals and memory, 0 differ
 #   smoke          rustyAC's own CSP mode (Task C5i-a), on CSP's core (--csp-core): both proof cars driven at Spa, the drive replayed twice
 # Quick keys (tools/proofs/quick/csp.txt): the case names above.
 area=csp
@@ -584,6 +586,35 @@ if keep "noblanket tc_thermal"; then
         if [ -z "$bad" ]; then verdict "noblanket tc_thermal" IDENTICAL "300 steps: $pro; set temperature $set_t"
         else verdict "noblanket tc_thermal" DIFFERENT "$bad"; fi
     fi
+fi
+
+# join: the tyre step's driver run on a copy of the game's state from the step's entry to the last joined piece's
+# end break (csp_oracle kind &, join.rs: END), its locals and every byte of memory compared. A new piece: pieces=
+# and its end break. Every path and height it names must have run in the forced drive
+tc=$(cygpath -m "$PWD/ignored/testcars/root")
+if keep "join tyre step" && [ ! -d "$tc/content/cars/tc_cosmic/data" ]; then skip "join tyre step" "no test car (python tools/csp_oracle/testcars.py)"
+elif keep "join tyre step"; then
+    pieces=8; brk=6a05f0\&,6a449b\&; bad=; said=
+    for car in bdc_streetspec_s14_v4 tc_cosmic; do
+        n=join_$car; root=; data=; tr=$ac/content/tracks/spa; forced=; b=$brk
+        if [ "$car" = tc_cosmic ]; then
+            root=$tc; data=$tc/content/cars/$car/data; tr=$tc/content/tracks/spa; forced=1; b=$brk,6a0e78\&,6a27f2\&
+        fi
+        # (in a subshell: csp_oracle tests the forcing variables by their presence)
+        (
+            [ -z "$forced" ] || export CSP_ORACLE_JOIN_FORCE=1 CSP_ORACLE_JOIN_PATH=1 CSP_ORACLE_JOIN_HYST=0.02
+            CSP_ROOT=$root RUSTYAC_CSP_STRICT=1 CSP_ORACLE_JOIN=$pieces CSP_ORACLE_EXT="$(cygpath -wa "$out/runs")\\$n.ext.bin" CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=$b \
+                oracle "$n" --car "$car" ${data:+--car-data "$data"} --track "$tr" --drive "$(cygpath -w "$(drive "$lap")")" --workers 0 --cars 1 --steps 300
+        )
+        t=$(tr -d '\r' < "$out/runs/$n.txt")
+        line=$(echo "$t" | grep -a -m1 "^tyre step join (pieces 1..=$pieces): ")
+        echo "$t" | grep -q '^drove 300 steps' || bad="$bad; $n: $(why "$out/runs/$n.txt" 'error|panic|exit')"
+        echo "$line" | grep -q ': 1200 checks .* 0 differ;' || bad="$bad; $n: ${line:-no join line}"
+        [ -z "$forced" ] || ! echo "$line" | grep -qE '(caster|ray|grid|254|255|calls) 0[,;]' || bad="$bad; $n: a forced path never ran: $line"
+        said="$said${said:+; }$car $(echo "$line" | grep -oE '[0-9]+ checks')"
+    done
+    if [ -z "$bad" ]; then verdict "join tyre step" IDENTICAL "pieces 1..=$pieces, 300 steps each: $said, 0 differ"
+    else verdict "join tyre step" DIFFERENT "${bad#; }"; fi
 fi
 
 # strut: a car CSP's core cannot build yet (Task C5i-c: abarth500, a strut suspension) drives the lap's

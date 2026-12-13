@@ -1,3 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# run_all.sh --quick: every case of the csp area (about 6 min; see csp.sh for the keys)
-.*
+# run_all.sh --quick: every case of the csp area (about 6 min; see csp.sh for the keys), the tyre step's join
+# only when a file it checks changed
+[^j].*
+join tyre step if changed: crates/rustyac-physics/src/csp/* crates/rustyac-ode/* crates/rustyac-math/* tools/csp_oracle/* tools/proofs/csp.sh
