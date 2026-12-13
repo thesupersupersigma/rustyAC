@@ -108,6 +108,11 @@ pub fn build(heap: &mut Heap, record: &[u8], extended: &Extended, compounds: &[C
             for (slot, data) in &t.vectors {
                 vector(heap, th + slot, data);
             }
+            // the custom array at +0xe8 (its length and capacity are in the bytes)
+            let layers: Vec<u8> = t.layers.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let array = heap.alloc(layers.len());
+            heap.write(array, &layers);
+            heap.set_ptr(th + 0xe8, array);
             heap.set_ptr(at + 0xe8 + 8 * w, th);
         }
     }

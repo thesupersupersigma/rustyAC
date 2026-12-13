@@ -18,19 +18,21 @@
 //! entries o+0x2080), the axle rows and the held lists are on the heap too. A block the driver made
 //! has its own address: [`follow`] compares what both pointers hold, then takes the game's. Checks
 //! before CSP's Embree scene is built are left out (its rays are ODE's then).
-//! `CSP_ORACLE_JOIN_GROW=1` makes the step grow, refill, move and shrink them (see [`force`]);
+//! `CSP_ORACLE_JOIN_FORCE=1` makes the step grow, refill, move and shrink them, and takes the process
+//! piece's branches (see [`force`]);
 //! `CSP_ORACLE_JOIN_HYST=<m>` with a break at +0x6a27f2 sets the cast's hysteresis.
 
 use crate::read;
 use rustyac_physics::car_physics_state::{CarPhysicsState, GAME_SIZE};
 use rustyac_physics::csp::heap::{Heap, Mem};
 use rustyac_physics::csp::record::{self, CarFields, CarImages};
+use rustyac_physics::csp::tyre_d::d;
 use rustyac_physics::csp::tyre_driver::{self, Env};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 /// The end break of pieces 1, 2, ... (docs/csp/core.md "C5l Resume 36")
-pub const END: [usize; 5] = [0x6a_0893, 0x6a_0cd7, 0x6a_1438, 0x6a_14c0, 0x6a_27f7];
+pub const END: [usize; 6] = [0x6a_0893, 0x6a_0cd7, 0x6a_1438, 0x6a_14c0, 0x6a_27f7, 0x6a_3972];
 
 /// the Tyre, the copy, the copied blocks, record e, dt, the road temperature, CSP's five switches and
 /// the car's held lists
@@ -52,6 +54,8 @@ struct Tally {
     early: usize,
     moved: usize,
     held: usize,
+    /// piece 6: contact, no contact, relax values, weighting, promotion, layered, mix slot made
+    process: [usize; 7],
 }
 static TALLY: Mutex<Option<Tally>> = Mutex::new(None);
 /// the builder's comparison with the game's car blocks, once
@@ -101,7 +105,9 @@ fn upto() -> usize {
     std::env::var("CSP_ORACLE_JOIN").ok().and_then(|v| v.parse().ok()).unwrap_or(2).clamp(1, END.len())
 }
 
-/// `CSP_ORACLE_JOIN_GROW=1`, by step % 4: 1 the wheel's three vectors emptied (a new block), 2 the rays'
+/// `CSP_ORACLE_JOIN_FORCE=1`. By the step's bits 2 to 4, each on or off: SIDEWALL_LOSS_FACTOR_Z 1
+/// (entry+0x170: the relax values run), ENABLE_RAY_FORCE_WEIGHTING (o+0x7a9), the promotion (o+0x7aa).
+/// By step % 4: 1 the wheel's vectors, surface list and mix slot emptied (a new block), 2 the rays'
 /// half as long (grown within their block), the answers and the relax entries 40 longer (cut short),
 /// 3 eight elements in blocks of eight (moved). The game's old blocks leak; the new ones are the process
 /// heap's, from 0x1000 bytes on with MSVC's header (the block's start 8 bytes before the data, which is
@@ -119,21 +125,29 @@ unsafe fn force(e: usize, obj: usize, w: usize, step: usize) {
     let put = |at: usize, v: [usize; 3], n: usize| std::ptr::copy_nonoverlapping(v.as_ptr(), at as *mut usize, n);
     let (rays, hits, relax) = (e + 0x358 + 16 * w, e + 0x398 + 16 * w, obj + 0x2080 + 24 * w);
     let have = read::<u32>(rays + 8) as usize;
-    if std::env::var_os("CSP_ORACLE_JOIN_GROW").is_none() || have < 8 {
+    if std::env::var_os("CSP_ORACLE_JOIN_FORCE").is_none() || have < 8 {
         return;
     }
+    let bit = |k: usize| (step >> k & 1) as u8;
+    ((read::<usize>(obj + 0x20) + 0x170) as *mut [f32; 2]).write([bit(2) as f32; 2]);
+    ((obj + 0x7a9) as *mut [u8; 2]).write([bit(3), bit(4)]);
     let (r, h, x) = (read::<usize>(rays), read::<usize>(hits), read::<usize>(relax));
     match step % 4 {
         1 => {
             put(rays, [0; 3], 2);
             put(hits, [0; 3], 2);
             put(relax, [0; 3], 3);
+            put(e + 0x3d8 + 16 * w, [0; 3], 2);
+            put(e + 0x338 + 8 * w, [0; 3], 1);
         }
         2 => {
             ((rays + 8) as *mut u32).write(have as u32 / 2);
             let n = have + 40;
             put(hits, [block(h, 24 * have, 24 * n), n | n << 32, 0], 2);
             let b = block(x, 32 * have, 32 * n);
+            // a dropped entry with values: CSP frees them
+            let v = block(x, 0, 60);
+            put(b + 32 * (have + 5) + 8, [v, v + 60, v + 60], 3);
             put(relax, [b, b + 32 * n, b + 32 * n], 3);
         }
         3 => {
@@ -153,16 +167,34 @@ pub unsafe fn force_hysteresis(context: usize) {
     }
 }
 
-/// The vectors of piece 5 (and the held list) whose blocks the driver may have moved: what the port's
-/// pointer holds against the game's, then the game's pointers on the heap, so the blocks that hold
-/// them compare as they are. Returns the differences and how many moved.
+/// The blocks the driver may have made (the vectors, the held list, the mix slot's object): what the
+/// port's pointer holds against the game's, then the game's pointers on the heap, so the blocks that
+/// hold them compare as they are. Returns the differences and how many moved.
 unsafe fn follow(h: &mut Heap, e: usize, w: usize, held: usize, meshes: &[usize], l: &mut tyre_driver::Locals) -> (Vec<String>, usize) {
     let obj = h.ptr(e + 0x210);
     let (mut bad, mut moves) = (Vec::new(), 0);
-    let (rays, hits, relax, list) = (e + 0x358 + 16 * w, e + 0x398 + 16 * w, obj + 0x2080 + 24 * w, held + 8 * w);
-    let lens = [h.u32(rays + 8) as usize * 28, h.u32(hits + 8) as usize * 24, h.ptr(relax + 8) - h.ptr(relax), 1024];
-    for (at, n, name) in [(rays, lens[0], "rays"), (hits, lens[1], "answers"), (relax, lens[2], "relax entries"), (list, lens[3], "held list")] {
-        let (p, g) = (h.ptr(at), read::<usize>(at));
+    // (the pointer's address on the heap, in the game, bytes held, its pointers, name)
+    let mut all = Vec::new();
+    let relax = obj + 0x2080 + 24 * w;
+    let (p, g) = (h.ptr(relax), read::<usize>(relax));
+    let entries = h.ptr(relax + 8) - p;
+    if p != 0 && g != 0 {
+        // the entries' own vectors first: the entries hold their pointers
+        all.extend((0..entries / 32).map(|k| 32 * k + 8).map(|k| (p + k, g + k, h.ptr(p + k + 8) - h.ptr(p + k), 3, "relax values")));
+    }
+    all.push((relax, relax, entries, 3, "relax entries"));
+    let thermal = h.ptr(h.ptr(obj + 0x20) + 0xe8 + 8 * w);
+    let mut list = |at: usize, size: usize, name| all.push((at, at, h.u32(at + 8) as usize * size, 1, name));
+    list(e + 0x358 + 16 * w, 28, "rays");
+    list(e + 0x398 + 16 * w, 24, "answers");
+    list(e + 0x3d8 + 16 * w, 4, "surface list");
+    if thermal != 0 {
+        list(thermal + 0xe8, 4, "layers");
+    }
+    all.push((held + 8 * w, held + 8 * w, 1024, 1, "held list"));
+    all.push((e + 0x338 + 8 * w, e + 0x338 + 8 * w, 200, 1, "mix"));
+    for (at, game_at, n, pointers, name) in all {
+        let (p, g) = (h.ptr(at), read::<usize>(game_at));
         if p == 0 || g == 0 {
             // the pointer itself is compared with its block
             continue;
@@ -181,15 +213,23 @@ unsafe fn follow(h: &mut Heap, e: usize, w: usize, held: usize, meshes: &[usize]
             bad.push(format!("{name} {g:#x}: +{i:#x} of {n:#x}"));
         }
         moves += (p != g) as usize;
-        for k in 0..if name == "relax entries" { 3 } else { 1 } {
+        for k in 0..pointers {
             let v = h.ptr(at + 8 * k);
             h.set_ptr(at + 8 * k, v - p + g);
         }
         if name == "held list" && l.held_list == p as u64 + 512 {
             l.held_list = g as u64 + 512;
         }
+        if name == "mix" && l.mix == p as u64 {
+            l.mix = g as u64;
+        }
     }
     (bad, moves)
+}
+
+/// The length in bytes of a `std::vector`'s block.
+unsafe fn span(at: usize) -> usize {
+    read::<usize>(at + 16) - read::<usize>(at)
 }
 
 pub unsafe fn enter(context: usize, step: usize) {
@@ -246,12 +286,17 @@ pub unsafe fn enter(context: usize, step: usize) {
     let held = dll + 0x285_6a60 + 32 * read::<u32>(car + 0x3238) as usize;
     copy(&mut h, held, 32);
     let relax = obj + 0x2080 + 24 * w;
-    for (at, n) in [
-        (read::<usize>(e + 0x358 + 16 * w), 28 * read::<u32>(e + 0x364 + 16 * w) as usize),
-        (read::<usize>(e + 0x398 + 16 * w), 24 * read::<u32>(e + 0x3a4 + 16 * w) as usize),
-        (read::<usize>(relax), read::<usize>(relax + 16) - read::<usize>(relax)),
-        (read::<usize>(held + 8 * w), 1024),
-    ] {
+    let mut vectors = vec![(read::<usize>(relax), span(relax)), (read::<usize>(held + 8 * w), 1024), (read::<usize>(e + 0x338 + 8 * w), 200)];
+    let thermal = read::<usize>(read::<usize>(obj + 0x20) + 0xe8 + 8 * w);
+    for (at, size) in [(e + 0x358 + 16 * w, 28), (e + 0x398 + 16 * w, 24), (e + 0x3d8 + 16 * w, 4), (thermal + 0xe8, 4)] {
+        if at != 0xe8 {
+            vectors.push((read(at), size * read::<u32>(at + 12) as usize));
+        }
+    }
+    for at in (read::<usize>(relax)..read::<usize>(relax + 8)).step_by(32) {
+        vectors.push((read(at + 8), span(at + 8)));
+    }
+    for (at, n) in vectors {
         if at != 0 {
             h.copy(at, std::slice::from_raw_parts(at as *const u8, n));
         }
@@ -294,7 +339,11 @@ pub unsafe fn end(context: usize, step: usize) {
         noise_on,
         held,
         hysteresis: if k >= 5 { read(rbp + 0x290) } else { 0.0 },
+        friction: &|load| (d(&crate::dload::din(dll, t, false, load)), d(&crate::dload::din(dll, t, true, load))),
+        ground: &|mesh| crate::rayproc::bytes200(crate::rayproc::surface(meshes[mesh as usize])),
+        extra: None,
     };
+    let mix_before = h.ptr(e + 0x338 + 8 * h.i32(t + 0x628) as usize);
     let mut l = tyre_driver::step(&mut h, &env, t, e, dt, k - skip() as usize);
     let (vectors, moves) = follow(&mut h, e, read::<i32>(t + 0x628) as usize, held, &meshes, &mut l);
     let mut bad = Vec::new();
@@ -314,6 +363,21 @@ pub unsafe fn end(context: usize, step: usize) {
     if !stack.is_empty() {
         bad.push(format!("locals (CSP/port) {}", stack.join(" ")));
     }
+    if k >= 6 {
+        let car = read::<u32>(read::<usize>(t + 0x640) + 0x3238) as usize;
+        if crate::rayproc::frame(t) != 0 && read::<u8>(dll + 0x280_3226) != 0 && read::<u8>(dll + 0x281_7480 + car) != 0 {
+            bad.push("the extra contact source (+0x925570) ran: not joined".into());
+        }
+        // the first mesh and its surface, r12b and r13 (loaded at +0x6a398c without a contact)
+        let mesh = l.mesh.map_or(0, |m| meshes[m as usize]);
+        let surface = if l.found { crate::rayproc::surface(mesh) } else { 0 };
+        let r13 = if l.found { l.mix as usize } else { read(context + 0xe0) };
+        let want = (l.found as u8, r13, surface, mesh);
+        let got = (read::<u8>(context + 0xd8), read::<usize>(context + 0xe0), if l.found { read(context + 0xe8) } else { 0 }, read::<usize>(rbp + 0x60));
+        if want != got {
+            bad.push(format!("r12b, r13, r14, first mesh (CSP/port) {got:x?}/{want:x?}"));
+        }
+    }
     let locals = bad.len();
     bad.extend(vectors);
     for (at, n) in blocks {
@@ -330,6 +394,9 @@ pub unsafe fn end(context: usize, step: usize) {
     tally.checks += 1;
     tally.moved += moves;
     tally.held += (l.held_list != 0) as usize;
+    let o = read::<usize>(e + 0x210);
+    let ran = [l.found, !l.found, l.slip, l.weighting, read::<u8>(o + 0x7aa) != 0, read::<i32>(o + 0x238) >= 4, l.mix != 0 && mix_before == 0];
+    ran.iter().enumerate().for_each(|(k, &r)| tally.process[k] += r as usize);
     match tally.last.iter_mut().find(|l| l.0 == t) {
         Some(l) => {
             tally.moving += (l.1 != spin) as usize;
@@ -357,5 +424,11 @@ pub fn finish() -> String {
     let what = if skip() { format!("piece {} left out", upto()) } else { format!("pieces 1..={}", upto()) };
     let caught = t.caught.map_or(String::new(), |(a, b)| format!(" (memory in {}, steps {a}..={b})", t.memory));
     let caught = if upto() < 5 { caught } else { format!("{caught}; {} left out before CSP's scene was ready, {} vectors moved, hysteresis in {}", t.early, t.moved, t.held) };
+    let caught = if upto() < 6 {
+        caught
+    } else {
+        let names = ["contact", "no contact", "relax values", "weighting", "promotion", "layered", "mix slot made"];
+        format!("{caught}; {}", names.iter().zip(t.process).map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", "))
+    };
     format!("{built}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())
 }

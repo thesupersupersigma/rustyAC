@@ -75,7 +75,7 @@ unsafe fn put(saved: &mut Vec<(usize, Vec<u8>)>, at: usize, v: &[u8]) {
     std::ptr::copy_nonoverlapping(v.as_ptr(), at as *mut u8, v.len());
 }
 /// +0x5f4420 on Tyre+0x3a0: the frame object's slot
-unsafe fn frame(t: usize) -> usize {
+pub(crate) unsafe fn frame(t: usize) -> usize {
     let o = read::<usize>(t + 0x3a0);
     let at = match read::<u8>(o + 54) {
         1 | 2 | 5 => o + 64,
@@ -86,11 +86,11 @@ unsafe fn frame(t: usize) -> usize {
     read(at)
 }
 /// a mesh's surface: its vtable slot +16
-unsafe fn surface(mesh: usize) -> usize {
+pub(crate) unsafe fn surface(mesh: usize) -> usize {
     let f: extern "C" fn(usize) -> usize = std::mem::transmute(read::<usize>(read::<usize>(mesh) + 16));
     f(mesh)
 }
-unsafe fn bytes200(at: usize) -> Mix {
+pub(crate) unsafe fn bytes200(at: usize) -> Mix {
     std::slice::from_raw_parts(at as *const u8, 200).try_into().unwrap()
 }
 static HELD: [u8; 1024] = {

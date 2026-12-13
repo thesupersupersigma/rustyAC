@@ -73,10 +73,28 @@ pub(crate) unsafe fn tagged(dll: usize, curve: usize) -> Option<f32> {
     (read::<usize>(block + 0x198) == curve).then(|| read::<f32>(block + 0x1a0))
 }
 
+/// getDY's (`x`: getDX's) inputs on the Tyre at a load.
+pub(crate) unsafe fn din(dll: usize, tyre: usize, x: bool, load: f32) -> DIn {
+    let (curve, lin, pw) = if x { (tyre + 0x1b8, 0x64, 0x240) } else { (tyre + 0x138, 0x5c, 0x238) };
+    let t = |o: usize| read::<f32>(tyre + o);
+    DIn {
+        load,
+        blister: read::<f64>(tyre + 0x370),
+        spline: read::<u8>(tyre + 0x829) != 0,
+        references: vec_f32(curve + 8),
+        values: vec_f32(curve + 0x20),
+        tagged: tagged(dll, curve),
+        d0: t(lin),
+        d1: t(lin + 4),
+        ls_mult: t(pw),
+        ls_exp: t(pw + 4),
+    }
+}
+
 pub unsafe fn enter(dll: usize, context: usize, at: usize) {
     let (tyre, rsp) = (read::<usize>(context + 0x80), read::<usize>(context + 0x98));
     let x = at == 0x6a_ad30;
-    let (curve, lin, pw) = if x { (tyre + 0x1b8, 0x64, 0x240) } else { (tyre + 0x138, 0x5c, 0x238) };
+    let (curve, pw) = if x { (tyre + 0x1b8, 0x240) } else { (tyre + 0x138, 0x238) };
     let mut saved = Vec::new();
     let mut load = read::<f32>(context + 0x1b0);
     for key in forced() {
@@ -115,19 +133,7 @@ pub unsafe fn enter(dll: usize, context: usize, at: usize) {
     if !saved.is_empty() || load.to_bits() != read::<u32>(context + 0x1b0) {
         *((context + 0x1b0) as *mut f32) = load;
     }
-    let t = |o: usize| read::<f32>(tyre + o);
-    let input = DIn {
-        load,
-        blister: read::<f64>(tyre + 0x370),
-        spline: read::<u8>(tyre + 0x829) != 0,
-        references: vec_f32(curve + 8),
-        values: vec_f32(curve + 0x20),
-        tagged: tagged(dll, curve),
-        d0: t(lin),
-        d1: t(lin + 4),
-        ls_mult: t(pw),
-        ls_exp: t(pw + 4),
-    };
+    let input = din(dll, tyre, x, load);
     let out = d(&input);
     tally(|t| {
         let curve = !input.values.is_empty();

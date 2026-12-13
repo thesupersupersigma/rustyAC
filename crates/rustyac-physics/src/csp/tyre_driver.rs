@@ -10,6 +10,7 @@ use super::heap::{Heap, Mem};
 use super::tyre_cast::{cast, CastIn, Hit, Ray, Surface};
 use super::tyre_compound::Compound;
 use super::tyre_ext::Extended;
+use super::tyre_proc::{process, with_mem, Extra, Mix, ProcIn, ProcLocals, Relax, RelaxEntry};
 use super::{tyre_frame, tyre_grid, tyre_rate};
 use super::tyre_step::{compound_reset, prologue, select_compound, PrologueIn};
 
@@ -39,6 +40,13 @@ pub struct Env<'a> {
     pub held: usize,
     /// rbp+0x290: the hysteresis, which the step sets to 0 and nothing changes (csp_oracle forces it)
     pub hysteresis: f32,
+    /// the Tyre's getDY / getDX at a load (`tyre_d::d`: its load curves are not on the heap)
+    pub friction: &'a dyn Fn(f32) -> (f32, f32),
+    /// the 200 bytes of a hit mesh's surface
+    pub ground: &'a dyn Fn(u32) -> Mix,
+    /// +0x925570's answer when WHEEL_CAR_CONTACTS (off by default), the car's byte +0x2817480 and the
+    /// hub's frame are set; not ported, so None
+    pub extra: Option<&'a dyn Fn() -> Extra>,
 }
 
 /// Where the dispatch (piece 4) sends the step.
@@ -105,6 +113,19 @@ pub struct Locals {
     pub grid_rays: i32,
     pub reach: f32,
     pub angle: f32,
+    /// rbp+0xa8, −0x20, +0x270: the loaded rays, the sums of points and normals
+    pub count: i32,
+    pub point_sum: [f32; 3],
+    pub normal_sum: [f32; 3],
+    /// r12b: a contact, rbp+0x88 its point, rbp−8 its normal, rbp+0x60 the first mesh hit (r14: its
+    /// surface when there is a contact), rbp+0xb8 and r13 the mix slot's object in use (or null)
+    pub found: bool,
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+    pub mesh: Option<u32>,
+    pub mix: u64,
+    /// o+0x2160's old vector, put back at the step's end (+0x6ab860's closure)
+    pub put_back: Option<[f32; 3]>,
 }
 
 /// The two halves of a pointer local for [`Locals::stack`].
@@ -114,10 +135,12 @@ fn pointer(at: isize, p: u64) -> [(isize, usize, u32); 2] {
 
 impl Locals {
     /// (rbp offset, width in bytes, bits) of the locals pieces 1..=`upto` leave, for csp_oracle's
-    /// comparison with the game's stack; with the frame's constant one (the mix slot rbp+0xb8 empty).
+    /// comparison with the game's stack (the first mesh and the registers are csp_oracle's to compare).
+    /// Piece 6 reuses the slots of the rate and the profile's length (+0x6a2f20, +0x6a375c) and no later
+    /// piece reads them.
     pub fn stack(&self, upto: usize) -> Vec<(isize, usize, u32)> {
         let mut v = [pointer(-0x60, self.e as u64), pointer(0x258, self.hub_set as u64)].concat();
-        if upto >= 2 {
+        if (2..6).contains(&upto) {
             v.push((0x10, 4, self.rate.to_bits()));
         }
         if upto >= 3 {
@@ -130,8 +153,12 @@ impl Locals {
                 v.push((0xd8 + 4 * k as isize, 4, self.near[k].to_bits()));
             }
             v.extend([(-0x10, 4, self.n as u32), (-0x6c, 4, self.m as u32), (-0x6e, 1, self.mode as u32), (0x38, 4, self.load.to_bits()), (0x218, 4, self.held.to_bits())]);
-            v.extend([(0x194, 4, self.noise.to_bits()), (0xb8, 4, 0), (0xbc, 4, 0), (0x228, 4, self.held_scale.to_bits())]);
-            v.extend(pointer(0x310, self.held_list));
+            for k in 0..3 {
+                v.push((0x88 + 4 * k as isize, 4, self.point[k].to_bits()));
+                v.push((-8 + 4 * k as isize, 4, self.normal[k].to_bits()));
+            }
+            v.extend([(0x194, 4, self.noise.to_bits()), (0x228, 4, self.held_scale.to_bits())]);
+            v.extend([pointer(0xb8, self.mix), pointer(0x310, self.held_list)].concat());
         }
         if upto >= 4 {
             for k in 0..3 {
@@ -142,12 +169,17 @@ impl Locals {
                 v.extend(pointer(0x78 + 8 * k as isize, p as u64));
             }
         }
+        if upto == 5 {
+            v.push((0x110, 4, self.profile_len));
+        }
         if upto >= 5 {
             v.extend([pointer(0x18, self.entry), pointer(0x1e0, self.table), pointer(0x288, self.relax), pointer(0x1c8, self.n as i64 as u64)].concat());
-            v.extend([(-0x6f, 1, self.slip as u32), (-0x70, 1, self.weighting as u32), (0x110, 4, self.profile_len), (0x294, 4, self.grid_rays as u32)]);
-            v.extend([(0x190, 4, self.reach.to_bits()), (0x1a0, 4, self.angle.to_bits()), (0xa8, 4, 0)]);
-            // the sums of points and normals, zeroed for the process piece
-            v.extend((0..3).flat_map(|k| [(-0x20 + 4 * k, 4, 0), (0x270 + 4 * k, 4, 0)]));
+            v.extend([(-0x6f, 1, self.slip as u32), (-0x70, 1, self.weighting as u32), (0x294, 4, self.grid_rays as u32)]);
+            v.extend([(0x190, 4, self.reach.to_bits()), (0x1a0, 4, self.angle.to_bits()), (0xa8, 4, self.count as u32)]);
+            for k in 0..3 {
+                v.push((-0x20 + 4 * k as isize, 4, self.point_sum[k].to_bits()));
+                v.push((0x270 + 4 * k as isize, 4, self.normal_sum[k].to_bits()));
+            }
         }
         v
     }
@@ -209,9 +241,124 @@ fn resize_relax(h: &mut Heap, v: usize, n: usize) {
     h.set_ptr(v + 8, begin + 32 * n);
 }
 
+/// +0x6abef0 (and its copy +0x6ac0c0) on CSP's {data, u32 length, u32 capacity} of f32 at `v`.
+fn assign(h: &mut Heap, v: usize, data: &[f32]) {
+    if data.len() > h.u32(v + 12) as usize {
+        let old = h.ptr(v);
+        let new = moved(h, old, 4 * data.len(), 0);
+        h.set_ptr(v, new);
+        h.set_u32(v + 12, data.len() as u32);
+    }
+    h.set_u32(v + 8, data.len() as u32);
+    if !data.is_empty() {
+        let at = h.ptr(v);
+        h.write(at, &data.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>());
+    }
+}
+
+/// +0x8cae10's entry at `at`: +4 the last answer, +8 a `std::vector` of values.
+fn read_relax(h: &Heap, at: usize) -> RelaxEntry {
+    let (b, e) = (h.ptr(at + 8), h.ptr(at + 16));
+    RelaxEntry { last: h.f32(at + 4), v: (b..e).step_by(4).map(|p| h.f32(p)).collect() }
+}
+
+/// The entry written back; +0x8ca8f0 assigns a vector of fewer than 15 values 15 zeros (+0x83f440),
+/// in a new block half as large again when the old one is too small.
+fn write_relax(h: &mut Heap, at: usize, entry: &RelaxEntry) {
+    h.set_f32(at + 4, entry.last);
+    let (mut b, c) = (h.ptr(at + 8), h.ptr(at + 24));
+    let (n, cap) = (entry.v.len(), (c - b) / 4);
+    if n > cap {
+        let size = 4 * (cap + cap / 2).max(n);
+        b = moved(h, b, size, 0);
+        h.set_ptr(at + 8, b);
+        h.set_ptr(at + 24, b + size);
+    }
+    h.set_ptr(at + 16, b + 4 * n);
+    for (k, v) in entry.v.iter().enumerate() {
+        h.set_f32(b + 4 * k, *v);
+    }
+}
+
+/// What piece 5 hands to piece 6 beside the heap: the rays and answers it wrote there, the axle's rows.
+type Grid = (Vec<Ray>, Vec<Hit>, Vec<[f64; 3]>);
+
+/// Piece 6, +0x6a27f7..+0x6a3997: `tyre_proc::process` on the heap; `index` the compound in use.
+#[allow(clippy::too_many_arguments)]
+fn rays_process(h: &mut Heap, env: &Env, t: usize, e: usize, w: usize, index: usize, dt: f32, (rays, hits, table): &Grid, l: &mut Locals) {
+    let obj = h.ptr(e + 0x210);
+    let held: Option<Vec<u8>> = (l.held_list != 0).then(|| (0..rays.len()).map(|k| h.u8(l.held_list as usize + k)).collect());
+    let i = with_mem(h, t, obj, w, ProcIn {
+        rays,
+        hits,
+        n: l.n,
+        m: l.m,
+        table,
+        profile_len: l.profile_len,
+        weighting: l.weighting,
+        rate: l.rate,
+        held: held.as_deref(),
+        held_scale: l.held_scale,
+        slip: l.slip,
+        extra: env.extra.is_some(),
+        reach: l.reach,
+        angle: l.angle,
+        grid_rays: l.grid_rays,
+        wheel: [l.hub[12], l.hub[13], l.hub[14]],
+        axis: [l.hub[0], l.hub[1], l.hub[2]],
+        ..ProcIn::default()
+    });
+    let mut sums = ProcLocals { count: l.count, normal_sum: l.normal_sum, point_sum: l.point_sum };
+    let slot_at = e + 0x338 + 8 * w;
+    let slot_old = h.ptr(slot_at);
+    let mut slot: Option<Mix> = (slot_old != 0).then(|| {
+        let mut b = [0; 200];
+        h.bytes(slot_old, &mut b);
+        b
+    });
+    let mut slip_sum = h.f32(obj + 0x20f0 + 4 * w);
+    let mut profile = Vec::new();
+    let relax_at = h.ptr(l.relax as usize);
+    let mut entries: Vec<RelaxEntry> = if l.slip { (0..rays.len()).map(|k| read_relax(h, relax_at + 32 * k)).collect() } else { Vec::new() };
+    // the compound's +0x5d8: fifteen rates
+    let rates: Vec<f32> = env.compounds[index].vectors.iter().find(|(s, _)| *s == 0x5d8).map_or(vec![], |(_, b)| b.chunks_exact(4).map(|q| f32::from_le_bytes(q.try_into().unwrap())).collect());
+    let mut relax = Relax { entries: &mut entries, rates: &rates, scale: h.f32(l.entry as usize + 0x5f0), dt };
+    let out = process(&i, &mut sums, &mut slot, &mut profile, &mut slip_sum, env.friction, &mut relax, &mut || env.extra.expect("asked for only with it")(), env.ground);
+
+    for (k, entry) in entries.iter().enumerate() {
+        write_relax(h, relax_at + 32 * k, entry);
+    }
+    if let Some(b) = slot {
+        if slot_old == 0 {
+            let at = h.alloc(b.len());
+            h.set_ptr(slot_at, at);
+        }
+        let at = h.ptr(slot_at);
+        h.write(at, &b);
+        l.mix = if out.mixing { at as u64 } else { 0 };
+    }
+    // the surface list: zeroes first (+0x6a2833), then the profile, or the fallback when its sum is 0
+    let list = e + 0x3d8 + 16 * w;
+    assign(h, list, &vec![0.0; l.profile_len as usize]);
+    assign(h, list, &profile);
+    if out.layered_copy {
+        let thermal = h.ptr(l.entry as usize + 0xe8 + 8 * w);
+        assign(h, thermal + 0xe8, &profile);
+    }
+    h.set_f32(obj + 0x20f0 + 4 * w, slip_sum);
+    h.set_f32(obj + 0x590 + 4 * w, out.patch);
+    if let Some(v) = out.t2160 {
+        let at = obj + 0x2160 + 12 * w;
+        l.put_back = Some([0, 4, 8].map(|k| h.f32(at + k)));
+        (0..3).for_each(|k| h.set_f32(at + 4 * k, v[k]));
+    }
+    (l.count, l.normal_sum, l.point_sum) = (sums.count, sums.normal_sum, sums.point_sum);
+    (l.found, l.point, l.normal, l.mesh) = (out.found, out.point, out.normal, out.mesh);
+}
+
 /// Piece 5, +0x6a14c0..+0x6a27f7: the head, the grid's rays into e+0x358's vector and the cast, its
 /// answers into e+0x398's. CSP times it for car 0 ("Car #1/Tyre/Raycasts", +0x2858a68): no physics.
-fn grid_cast(h: &mut Heap, env: &Env, t: usize, obj: usize, w: usize, l: &mut Locals) {
+fn grid_cast(h: &mut Heap, env: &Env, t: usize, obj: usize, w: usize, l: &mut Locals) -> Grid {
     l.relax = (obj + 0x2080 + 24 * w) as u64;
     l.entry = h.u64(obj + 0x20);
     l.table = (h.ptr(obj + 0x760) + 24 * (w / 2)) as u64;
@@ -287,6 +434,7 @@ fn grid_cast(h: &mut Heap, env: &Env, t: usize, obj: usize, w: usize, l: &mut Lo
             h.set_f32(at + 8 + 4 * j, v);
         }
     }
+    (rays, hits, table)
 }
 
 /// Pieces 1..=`upto` (0: none) of the step for the Tyre at `t` with record `e` (CSP's +0xf2f660 by the car's
@@ -395,7 +543,12 @@ pub fn step(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, upto: usize) -
         return l;
     }
     // 5: the grid and its cast
-    grid_cast(h, env, t, obj, w, &mut l);
+    let grid = grid_cast(h, env, t, obj, w, &mut l);
+    if upto < 6 {
+        return l;
+    }
+    // 6: the rays' processing
+    rays_process(h, env, t, e, w, index, dt, &grid, &mut l);
     l
 }
 
