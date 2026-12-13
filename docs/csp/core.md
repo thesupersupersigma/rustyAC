@@ -114,7 +114,7 @@ Nothing is ported in C5a: this page is the map and the plan. Task C5b ran plan p
 
 **Resume here:** C5l Resume 8 made the oracle keep the car's record by default (a C5l compare that
 never ran now fails) and ported rows 3 (`csp::tyre_frame`) and 4 (`csp::tyre_grid`, CSP's sincosf),
-equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Resume 27 found CSP's own `SCTM::solve` body (+0x68fd60) on every extended car's path. Resume 28 took the inventory from the running game ("C5l Resume 28": 44 functions, 7429 instructions left), ported and proved SCTM::solve's seven callees (`csp::sctm`) and found row 8 reached after all (VRC, RSS 3, the test cars; its callees proven). Resume 29 named the rest (the VRC/tc_cosmic rows are CSP's COSMIC suspension: C8, its own task), set the order (BDC S14's rows, then tc_tester's, then tc_thermal's) and ported and proved SCTM::solve's body and detour (`csp::sctm::solve`, kind `^`). Resume 30 proved the 2D maps, surveyed C8 and placed all of BDC S14's functions (ported and proven in process, or no port needed; csp case `kinds bdc_streetspec_s14_v4`). Resume 31 checked Resume 30's two open values (the grid-fill byte is set naturally on tc_thermal; acs's cp / practical branches equal on S14), ported and proved the step's prologue (`csp::tyre_step`, kind `~`) and wrote the Tyre's byte image (`csp::tyre_image`), the first piece of the wiring. Resume 32 listed the step's 456 blocks by piece, ported and proved the compound select and reset (`csp::tyre_step`, kind `~`, forced), found the hub swap unreachable, and moved the first three pieces' readers into the port over `csp::heap::Mem` (kinds `T`, `F`, `Y` now run them). Resume 33 built record e and the per-car images (`csp::record`) and the axle tables (`csp::tyre_grid::table`). Resume 34 answered +0x6cf (the engine has a turbo; it fixed C4a's engine air) and gave the driver's heap a guard on bytes the builder never wrote. Resume 35 proved the engine air's branch in process (S14 constant, 350z law, bmw_1m formula), moved proc/post/end/finish's memory reads into the port (`with_mem`, proven by `kinds`) and listed the 82 step locals the driver passes. Resume 36 wrote the driver (`csp::tyre_driver`, pieces 1-4) and its join (kind `&`); Resume 37 ran the joins on the builder's car, PhysicsEngine and avatar (equal to the game's, 0 differ for pieces 1-4), showed each join's check fails with its piece left out (`CSP_ORACLE_JOIN_SKIP`), and counted the code between the proven pieces (piece 5's head, loop stores and tail; piece 6's surface list). Resume 38 joined pieces 5 (grid and cast) and 6 (ray processing) with their vectors, held lists, mix slot and surface list on the heap, 0 differ on ten cars, natural and forced (6 of 11). **Resume here:** pieces 7 and 8 (the single / track ray and the post), then 9..11 joined in order, then the loop behind `--csp-core` and S14's row, then the nine other BDC cars. About two and a half sessions to piece 11 (see "C5l Resume 38" in [C5l](#c5l-csps-extended-tyre-contact)).
+equal every step on BDC S14 and VRC alpha 2026. Resume 10 ported row 5's batch (`Scene::tyre_rays`, +0x91aac0), Resume 11 its caller (`csp::tyre_cast`, +0x6a5c50) and found row 6 to be the friction D by load, Resume 13 CSP's own maths (`rustyac_math::csp`) and row 7 (`csp::tyre_contact`, +0x6a7190). Resume 14 ported getDY/getDX, getCorrectedD and +0x8cae80 (`csp::tyre_d`, `csp::tyre_slip`) and stopped before the wiring. Resumes 19-22 ported the glue's G4 (`csp::tyre_post`), G1, +0x8cae10, G2 and G3 (`csp::tyre_proc`), G5 and G6 (`csp::tyre_end`). Resume 23 found the extension's +0x268 (Surfaces FX, a CSP config switch; port 2-3 sessions, not started) and the three bytes' ini names, and sized G7. Resume 24 ported and proved G7 part 1 (`csp::tyre_finish`), Resume 25 part 2 (`csp::tyre_finish::torque`) and reached part 1's four branches with two test cars. Resume 26 found row 8 (+0x6a84a0) not reached in a race (dropped). Resume 27 found CSP's own `SCTM::solve` body (+0x68fd60) on every extended car's path. Resume 28 took the inventory from the running game ("C5l Resume 28": 44 functions, 7429 instructions left), ported and proved SCTM::solve's seven callees (`csp::sctm`) and found row 8 reached after all (VRC, RSS 3, the test cars; its callees proven). Resume 29 named the rest (the VRC/tc_cosmic rows are CSP's COSMIC suspension: C8, its own task), set the order (BDC S14's rows, then tc_tester's, then tc_thermal's) and ported and proved SCTM::solve's body and detour (`csp::sctm::solve`, kind `^`). Resume 30 proved the 2D maps, surveyed C8 and placed all of BDC S14's functions (ported and proven in process, or no port needed; csp case `kinds bdc_streetspec_s14_v4`). Resume 31 checked Resume 30's two open values (the grid-fill byte is set naturally on tc_thermal; acs's cp / practical branches equal on S14), ported and proved the step's prologue (`csp::tyre_step`, kind `~`) and wrote the Tyre's byte image (`csp::tyre_image`), the first piece of the wiring. Resume 32 listed the step's 456 blocks by piece, ported and proved the compound select and reset (`csp::tyre_step`, kind `~`, forced), found the hub swap unreachable, and moved the first three pieces' readers into the port over `csp::heap::Mem` (kinds `T`, `F`, `Y` now run them). Resume 33 built record e and the per-car images (`csp::record`) and the axle tables (`csp::tyre_grid::table`). Resume 34 answered +0x6cf (the engine has a turbo; it fixed C4a's engine air) and gave the driver's heap a guard on bytes the builder never wrote. Resume 35 proved the engine air's branch in process (S14 constant, 350z law, bmw_1m formula), moved proc/post/end/finish's memory reads into the port (`with_mem`, proven by `kinds`) and listed the 82 step locals the driver passes. Resume 36 wrote the driver (`csp::tyre_driver`, pieces 1-4) and its join (kind `&`); Resume 37 ran the joins on the builder's car, PhysicsEngine and avatar (equal to the game's, 0 differ for pieces 1-4), showed each join's check fails with its piece left out (`CSP_ORACLE_JOIN_SKIP`), and counted the code between the proven pieces (piece 5's head, loop stores and tail; piece 6's surface list). Resume 38 joined pieces 5 (grid and cast) and 6 (ray processing) with their vectors, held lists, mix slot and surface list on the heap, 0 differ on ten cars, natural and forced (6 of 11). Resume 39 joined pieces 7 (the single and the track ray) and 8 (the post), 0 differ on ten cars as they drive and with every path forced (8 of 11), made the joins a csp case (`join tyre step`), and found that Resume 28's inventory had dropped 149 leaf hook targets: the thermal step's body +0x6a69a0 and three more functions S14 runs are not ported, so Resume 30's "all of BDC S14's functions" was not all. **Resume here:** piece 9, in parts: 9a the glue and row 7 on the heap up to the force call +0x6a4d88, 9b S14's force call (acs's `addTyreForces` with CSP's hooks and solve; first its unset inputs), then 10 with the thermal body, then 11, the loop behind `--csp-core`, S14's row and the nine other BDC cars. About four and a half sessions to piece 11 (see "C5l Resume 39" in [C5l](#c5l-csps-extended-tyre-contact)).
 
 ## The core in one paragraph
 
@@ -3976,6 +3976,112 @@ not in the csp area's cases: the joins are run by hand until the loop's row cove
 
 Rerun: `bash re/scratch/taskC5l/join38.sh <k> [car] [steps]` with `SKIP=1`, `FORCE=1`, `HYST=0.02`; every car:
 `re/scratch/taskC5l/r38/cars.sh`.
+
+### C5l Resume 39: pieces 7 and 8 joined, the sizes of 9 and 10, a hole in the inventory
+
+**8 of 11 joined and proven.** `csp::tyre_driver` runs pieces 1..=8 on the heap. Kind `&`'s end breaks for them, +0x6a39a8
+and +0x6a449b, are on every path of the dispatch.
+
+| piece | ported as | compared |
+|---|---|---|
+| 7, the paths without a grid | `one_ray`: G3 (`tyre_proc::track_ray` through acs's track caster) or G2 (`tyre_proc::single`, one ray of 3 m, the two vectors set to one element when either is empty) | contact, point, normal, near point, r12b, r13, r14, the vectors' first elements |
+| 8, the post | `after_rays`: `tyre_post::post`; its own cast (10 m) goes through the same `cast_rays` as pieces 5 and 7 | the same, t+0x2e8..+0x410, +0x5a2, +0x604, o+0x2240, CSP's global +0x28155f0 |
+
+The dispatch's names were wrong and are fixed: without a track caster (t+0x5a8) the step casts no ray before the post
+(`Path::NoCaster`); without t+0x620 it takes the track caster's ray (`Path::Track`). +0x28155f0, the post's copy of the
+noise, is read outside the step (+0x596250): the caller's to keep, from `Locals::noise`.
+
+No car takes a path without a grid, so the join forces them: `CSP_ORACLE_JOIN_PATH=1` (by step % 12: no caster, no
+t+0x620, +0x91aaa0 answering no, an empty grid through e+0xb0) and a break at +0x6a0e78, where acs has just filled the
+hub's matrix and nothing has read it: the hub 1 m down, 5 or 30 m up, or on its side, for CSP and the driver alike.
+
+Runs, 300 steps and 1200 checks each, `RUSTYAC_CSP_STRICT=1`, pieces 1..=8: **0 differ** on BDC S14 (also 3000 steps,
+12000 checks), BDC 350z, BDC Miata, VRC alpha 2026, VRC lithium 2023, RSS 3 2026, tc_thermal, tc_tester, tc_all and
+tc_cosmic, as they drive and with every path, branch and the hysteresis forced (no caster 12, track ray 200, single ray
+300, grid 688 checks). As they drive, piece 8 really runs (the height byte is above 0 in 57 to 295 checks of a car);
+height 255, the post's track caster first and the tipped probe only when forced; a sinking surface only in kind `Q`.
+
+| piece left out (`CSP_ORACLE_JOIN_SKIP=1`) | car | checks caught | by memory | steps caught |
+|---|---|---|---|---|
+| 7 single / track ray | S14 as it drives | 0 of 1200 | 0 | none: every check is the grid's, where piece 7 does nothing |
+| 7 | S14, paths forced | 400 | 300 | 3..=294 |
+| 7 | tc_cosmic, paths forced | 372 | 300 | 3..=294 |
+| 7 | VRC alpha, paths forced | 373 | 300 | 3..=294 |
+| 8 post | S14, as it drives and forced | 1200 | 1200 | 0..=299 |
+| 8 | tc_cosmic / VRC alpha | 1200 | 1199 / 1200 | 0..=299 |
+
+**WHEEL_CAR_CONTACTS** stays parked: with the switch on (`Env::contacts`) the driver says so once, and the join's line
+names the contact source as the open part (it fails if CSP runs it).
+
+**A gap for the loop, found by the forcing:** with byte +0x28031ff not 1 CSP's tyre rays are ODE's, not Embree's: +0x91aac0
+then casts them one by one through +0x932900 (distance = sqrt(|point − origin|²), a hit below the length). A player
+gets that with `ODE_BATCH_RAYCAST=1` in general.ini. `Scene::tyre_rays` is the Embree batch only; `csp_raycast::cast` is
+the ODE ray. Not a piece of the step: `Env::batch` is the caller's.
+
+**The joins are a proof case now:** csp `join tyre step`, pieces 1..=8 on S14 as it drives and on tc_cosmic with
+everything forced (the car that also takes weighting, relax values and layers by itself), about 20 s. It is left out of a
+plain quick run and back with `--changed` when a file of csp, rustyac-ode, rustyac-math or csp_oracle changed. A new
+piece: its number and end break in `csp.sh`. With piece 8 left out the case is DIFFERENT.
+
+#### Stopped before piece 9: larger than its line
+
+Resume 36 called it medium (half a session) and "the force call" a call. The call writes the Tyre and the extension's
+object inside the piece, so the driver must run it on the heap, and of what it runs only the glue reads the heap today:
+
+| part | what | state | size |
+|---|---|---|---|
+| 9a | G5 / G6 (`tyre_end`), then row 7 (`tyre_contact`), up to the force call +0x6a4d88 | proven; row 7's inputs (about 35) and writes (about 25) are read and written by csp_oracle only; four hub answers as closures | half to one session |
+| 9b | the force call of a VERSION below 10 (S14, the BDC cars): acs's `Tyre::addTyreForces` (Vanilla's) with CSP's camber, DY / DX, getCorrectedD, dirt and `SCTM::solve` inside; G6's +0x8cae80 | each proven alone; Vanilla's function has no place for the five hooks and leaves the solve call out; solve's 60 inputs and +0x8cae80's are read by csp_oracle only | one session |
+| 9c | the force call of VERSION 10 and above (VRC, RSS 3, the test cars): row 8 +0x6a84a0 and +0x69f870 | **not ported**, 2430 instructions | two to three sessions; no BDC car needs it |
+
+9b's risk: acs fills only six of the solve input's fields there (load, slip angle, slip ratio, camber, speed, 1.0) and throws
+the answer away; the tyre index, contact length, grain, blister and pressure ratio are what the stack held. Vanilla can
+skip the call. CSP's solve cannot: it uses them for what it writes into the extension's object (o+0x3d0, +0x3e0, +0x3e4,
++0x4a0, +0x530, +0x540). First thing in 9b: who reads those six on a BDC car. If someone does, the oracle zeroes the bytes
+(the repeatability rule).
+
+#### Piece 10: its calls, and the hole in Resume 28's inventory
+
+`inv.py` dropped, without a word in the table, every hook target that has no `.pdata` entry: 149 of CSP's 1029, all leaf
+functions, among them the ones that only jump to their body. Counted now (`re/scratch/taskC5l/r39`: `skipped.py`,
+`leafhits.py`, `grow.py`, `growhits.py`; 100 steps of S14, VRC alpha, tc_thermal): in the tyre step it hid the hook of
+`Tyre::stepThermalModel` with its body, and `stepTyreBlankets`.
+
+| function | instructions | calls S14 / VRC / tc_thermal | what |
+|---|---|---|---|
+| +0x6a69a0 (from +0x6a6940) | 323 | 400 / 400 / 400 | stepThermalModel's body: without extended thermals acs's own with t+0x20 scaled by o+0x2210, else CSP's inputs and step |
+| +0x8c9f50 | 287 | 400 / 400 / 400 | heat per contact sector (o+0x38, +0x28, +0x244, +0x248) |
+| +0x8c9d00 | 113 | 400 / 800 / 800 | its weight |
+| +0x6a6fe0 | 45 | 400 / 400 / 400 | stepTyreBlankets |
+| +0x8ef660 | 1566 | 0 / 400 / 400 | the layered thermal step |
+| +0x8ed220, +0x8ed450 | 123, 85 | 0 / 400 / 400 | the layered inputs |
+
+So 768 instructions more for S14 and the BDC cars, 1774 more for cars with extended thermals. Also hidden, once a step and
+not the tyre step's: `TractionControl::step` (+0x69c000, body 137), `Engine::getThrottleResponseGas` (+0x5bd020),
+`SetupManager::step` (+0x1159f00), `PhysicsEngine::getAirDensity` (+0x67e1a0, in C4a): to look at when the loop's row
+differs outside the tyre.
+
+Which code each of piece 10's calls will run:
+
+| call | runs | why |
+|---|---|---|
+| `Tyre::stepRotationMatrix` (slot +0x27f97e8), `stepGrainBlister` (+0x27f97b8), `stepFlatSpot` (+0x27f97c0) | Vanilla's port, on the Tyre taken from the heap (`tyre_image`) | CSP calls acs's originals through its slots |
+| updateLockedState / updateAngularSpeed (+0x6a0290, +0x69e640) | `tyre_finish`, over Vanilla's `stays_locked` and `angular_speed_tail` | CSP's versions, ported there |
+| row 10 (+0x8c9760) | `csp::tyre_sectors` | CSP's own |
+| stepThermalModel (+0x6a6940) | **to port** (the table above); inside it Vanilla's `step_thermal_model` with `csp::tyre_heat`'s hooks | CSP's body around acs's original |
+| the air's pressure (+0xb102a0) | **to port**, 77 instructions; its temperature and height are `csp::air`'s | CSP's own |
+| the volume curve (+0x14a6100) | `csp::lut2d` on the compound's holder | CSP's own |
+| the tyre tester's curves (e+0x308) | `csp::lut` | CSP's own; null in every race |
+
+**Sessions left**, S14 and the nine other BDC cars: 9a and 9b one and a half to two, 10 two (one for the finish, one for the
+thermal body), 11 a half: **about four and a half to piece 11** (Resume 38 said two and a half for 7 to 11; 7 and 8 took
+the half it gave them), then the loop and the rows, one. The cars of VERSION 10 and above: row 8 two to three more,
+the layered thermals one and a half to two.
+
+Proofs: `run_all.sh --quick --changed` chose csp: 82 of 82 (the new case among them), none vanished; clippy and the wasm32 check clean.
+
+Rerun: `bash re/scratch/taskC5l/join39.sh <k> [car] [steps]` with `SKIP=1`, `FORCE=1`, `HYST=0.02`, `PATHS=1`; every car:
+`re/scratch/taskC5l/r39/q4.sh` (as they drive, the negative checks) and `q6.sh` (forced).
 
 ### Left for the renderer phase (C5l)
 
