@@ -6,6 +6,7 @@
 //! rates. Called by the tyre step (+0x6a5045) and +0x69061d with the extended object (`o`: its
 //! first word the car extension `e`). Offsets: `o*` the object's (per wheel), `e*` the extension's.
 
+use super::heap::{Heap, Mem};
 use super::lut::lut_value;
 use super::lut2d::{build2d, get2d};
 use super::tyre_compound::Compound;
@@ -50,7 +51,8 @@ fn f(c: &Compound, at: usize) -> f32 {
     f32::from_le_bytes(c.bytes[at..at + 4].try_into().unwrap())
 }
 
-fn lut(c: &Compound, slot: usize) -> Vec<[f32; 2]> {
+/// The compound's lookup table at `slot` (empty without one)
+pub(crate) fn lut(c: &Compound, slot: usize) -> Vec<[f32; 2]> {
     let bytes = c.vectors.iter().find(|(s, _)| *s == slot).map_or(&[][..], |(_, v)| v);
     bytes.chunks_exact(8).map(|p| [f32::from_le_bytes(p[..4].try_into().unwrap()), f32::from_le_bytes(p[4..].try_into().unwrap())]).collect()
 }
@@ -140,6 +142,48 @@ pub fn slip_vel(c: &Compound, i: &SlipIn) -> SlipOut {
         v
     });
     SlipOut { out, raw, mix, smooth }
+}
+
+/// The call's inputs on the object `o` (its record e at +0) for `wheel`; the layered answer is not there.
+pub fn read_in(m: &impl Mem, o: usize, wheel: usize, a3: f32, speed: f32, exponent: f32) -> SlipIn {
+    let e = m.ptr(o);
+    let surface = m.ptr(e + 0x308);
+    SlipIn {
+        wheel,
+        a3,
+        speed,
+        exponent,
+        slip: [0x2d0, 0x2e0, 0x2f0].map(|a| m.f32(o + a + 4 * wheel)),
+        surface_off: surface != 0 && m.u8(surface + 8) != 0,
+        count: m.i32(o + 0x238),
+        map_x: m.f32(m.ptr(e + 0x318) + 0x858 * wheel + 0x1010),
+        layered: None,
+        smooth: (m.u8(o + 0x22f) != 0).then(|| {
+            let v = o + 0x330 + 24 * wheel;
+            (m.f32(e + 0x6ec), (m.ptr(v)..m.ptr(v + 8)).step_by(8).map(|at| [m.f32(at), m.f32(at + 4)]).collect())
+        }),
+    }
+}
+
+/// Its answer into the object and the car (+0x8cae80's writes, but the smoothing vector when its length
+/// changes: CSP grows it, the caller's to do; true then).
+pub fn write(h: &mut Heap, o: usize, wheel: usize, out: &SlipOut) -> bool {
+    for (at, v) in [(0x390, out.out), (0x3b0, out.raw)] {
+        h.set_f32(o + at + 4 * wheel, v[0]);
+        h.set_f32(o + at + 0x10 + 4 * wheel, v[1]);
+    }
+    if let Some(mix) = out.mix {
+        let car = h.ptr(h.ptr(o) + 0x318);
+        h.set_f32(car + 0x858 * wheel + 0x100c, mix);
+    }
+    let Some(v) = &out.smooth else { return false };
+    let at = o + 0x330 + 24 * wheel;
+    let (b, e) = (h.ptr(at), h.ptr(at + 8));
+    if e - b != 8 * v.len() {
+        return true;
+    }
+    v.iter().flatten().enumerate().for_each(|(k, x)| h.set_f32(b + 4 * k, *x));
+    false
 }
 
 #[cfg(test)]

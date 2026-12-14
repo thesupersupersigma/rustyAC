@@ -12,6 +12,7 @@
 // the negated comparisons keep CSP's comiss branches: NaN goes the way they send it
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use super::heap::{Heap, Mem};
 use super::lut::{maxss, minss};
 use super::tyre_compound::Compound;
 use super::tyre_ext::Extended;
@@ -334,6 +335,91 @@ pub fn contact(ext: Option<(&Extended, &Compound)>, i: &ContactIn, s: &mut Wheel
         }
     }
     out
+}
+
+/// [`contact`]'s inputs on memory: the Tyre `t`, the record `e`, its object `o` (0: none) at the point
+/// `pos` with the normal `normal`. `i` holds what is not there: the hub's answers, the corrected D, the
+/// track's grip, the route, and the load curve's points.
+pub fn with_mem(m: &impl Mem, t: usize, e: usize, o: usize, i: ContactIn) -> (ContactIn, Wheel) {
+    let w = m.i32(t + 0x628) as usize;
+    let f = |at: usize| m.f32(t + at);
+    let x = |at: usize| if o == 0 { 0.0 } else { m.f32(o + at + 4 * w) };
+    let object = m.ptr(e + 0x308);
+    let v3 = |at: usize| [m.f32(at), m.f32(at + 4), m.f32(at + 8)];
+    let l = t + 0x660;
+    let input = ContactIn {
+        wheel: w,
+        dt: m.f32(e + 0x6ec),
+        object: (object != 0 && m.u8(object + 8) != 0 && w == 0).then(|| [m.f32(object + 0x358), m.f32(object + 0x35c)]),
+        t10: f(0x10),
+        t14: f(0x14),
+        t18: f(0x18),
+        t44: f(0x44),
+        t78: f(0x78),
+        t94: f(0x94),
+        ta8: f(0xa8),
+        t2fc: f(0x2fc),
+        t348: f(0x348),
+        t378: f(0x378),
+        t614: f(0x614),
+        t678: f(0x678),
+        t588: std::array::from_fn(|k| f(0x588 + 4 * k)),
+        external: (m.u8(t + 0x578) != 0).then(|| f(0x57c)),
+        car: m.ptr(t + 0x640) != 0,
+        curve: LoadCurve { scale: m.f32(l + 8), exponent: m.f32(l + 0xc), reference: m.f32(l + 0x18), ..i.curve },
+        e28: x(0x28),
+        e4d0: x(0x4d0),
+        e4e0: x(0x4e0),
+        e20f0: x(0x20f0),
+        e_velocity: if o == 0 { [0.0; 3] } else { v3(o + 12 * (0x2c8 + w)) },
+        ..i
+    };
+    let s = Wheel {
+        t50: f(0x50),
+        t2e8: f(0x2e8),
+        t2ec: f(0x2ec),
+        t318: f(0x318),
+        t338: f(0x338),
+        t33c: f(0x33c),
+        t340: f(0x340),
+        t5a4: m.u32(t + 0x5a4),
+        e158: x(0x158),
+        e290: x(0x290),
+        e2a0: x(0x2a0),
+        e2b0: x(0x2b0),
+        e5b0: x(0x5b0),
+        e5c0: x(0x5c0),
+        e660: x(0x660),
+        e690: x(0x690),
+        e6b0: x(0x6b0),
+        e200c: x(0x200c),
+    };
+    (input, s)
+}
+
+/// [`contact`]'s writes to the Tyre `t` and the object `o` (0: none)
+pub fn write(h: &mut Heap, t: usize, o: usize, s: &Wheel, out: &ContactOut) {
+    let w = h.i32(t + 0x628) as usize;
+    if out.cleared {
+        // the slip fields, zeroed inside
+        for at in [0x618, 0x61c, 0x604, 0x608, 0x5b4, 0x308, 0x300, 0x304, 0x314, 0x2f4, 0x2f8] {
+            h.set_f32(t + at, 0.0);
+        }
+    }
+    for (at, v) in [(0x50, s.t50), (0x2e8, s.t2e8), (0x2ec, s.t2ec), (0x318, s.t318), (0x338, s.t338), (0x33c, s.t33c), (0x340, s.t340)] {
+        h.set_f32(t + at, v);
+    }
+    h.set_u32(t + 0x5a4, s.t5a4);
+    if o == 0 {
+        return;
+    }
+    for (at, v) in [(0x158, s.e158), (0x290, s.e290), (0x2a0, s.e2a0), (0x2b0, s.e2b0), (0x5b0, s.e5b0), (0x5c0, s.e5c0), (0x660, s.e660), (0x690, s.e690), (0x6b0, s.e6b0), (0x200c, s.e200c)] {
+        h.set_f32(o + at + 4 * w, v);
+    }
+    if let Some(ring) = out.ring {
+        let k = (w << 7) + (h.u32(o + 0x2040) & 0x7f) as usize;
+        h.set_f32(o + 0x80c + 4 * k, ring);
+    }
 }
 
 #[cfg(test)]

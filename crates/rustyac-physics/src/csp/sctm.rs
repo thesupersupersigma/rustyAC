@@ -9,6 +9,7 @@
 // the negated comparisons keep CSP's comiss branches: NaN goes the way they send it
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use super::heap::Mem;
 use super::lut::lut_value;
 use super::lut::{maxss, minss};
 use super::tyre_contact::LoadCurve;
@@ -439,6 +440,160 @@ pub fn solve(mut i: SolveIn) -> Solved {
     let mz = o4a0 - fy * trail;
     let out = if i.zero { TyreModelOutput { mz, trail, nd_slip, ..TyreModelOutput::default() } } else { TyreModelOutput { fy, fx, mz, trail, nd_slip, dy, dx } };
     Solved { out, max_slip, state: Some(State { o2d0, o3d0, o3e0, o3e4, o4a0, o630, relax }) }
+}
+
+/// What [`solve_at`] needs that is not in memory as the images hold it.
+pub struct SolveEnv<'a> {
+    /// the compound's lookup table at a slot
+    pub lut: &'a dyn Fn(usize) -> Vec<[f32; 2]>,
+    /// an acs Curve's references and values, and CSP's thread-local scale when it names that curve, by address
+    pub curve: &'a dyn Fn(usize) -> (Vec<f32>, Vec<f32>, Option<f32>),
+    /// the 2D maps at cfg +0x278, +0x268, +0x218, +0x208 of the axle
+    pub maps: [Option<Map<'a>>; 4],
+    /// the surface's grip (+0x90) times the track's
+    pub surface: f32,
+    pub slip: &'a dyn Fn(f32, f32, f32) -> [f32; 2],
+}
+
+/// +0x68fd60 on memory: the SCTM at `model`, record `e`, the Tyre `t`. `seen` gets the inputs.
+pub fn solve_at(m: &impl Mem, env: &SolveEnv, [model, e, t]: [usize; 3], input: TyreModelInput, seen: &mut dyn FnMut(&SolveIn)) -> Solved {
+    let o = m.ptr(e + 0x210);
+    let c = m.ptr(o + 0x20);
+    let w = m.i32(t + 0x628) as usize;
+    let a = w / 2;
+    let tf = |at: usize| m.f32(t + at);
+    let mf = |at: usize| m.f32(model + at);
+    let ow = |at: usize| m.f32(o + at + 4 * w);
+    let cw = |at: usize| m.f32(c + at + 4 * a);
+    let words: Vec<f32> = (0..0x550 / 4).map(|k| m.f32(c + 4 * k)).collect();
+    let v = |n: usize| (env.lut)(24 * n);
+    let (v23, v29, v2b, v1f, v20, v568) = (v(0x23 + a), v(0x29 + a), v(0x2b + a), v(0x1f + 2 * a), v(0x20 + 2 * a), (env.lut)(0x568 + 24 * a));
+    let thermal = match m.ptr(c + 0xe8 + 8 * w) {
+        0 => None,
+        at => Some((m.f32(at + 0xd0), m.f32(at + 0x28), m.ptr(at + 0x320) != 0 || m.u8(at + 0xac) != 0)),
+    };
+    // a load curve: DY at +0x40 (scale +8, exponent +0xc), DX at +0xc0 (+0x10, +0x14)
+    let load = |h: usize, dx: bool| {
+        let (at, p) = if dx { (0xc0, 0x10) } else { (0x40, 8) };
+        let (references, values, _) = (env.curve)(h + at);
+        LoadCurve { scale: m.f32(h + p), exponent: m.f32(h + p + 4), reference: m.f32(h + 0x18), references, values }
+    };
+    let (dy, dx, rdy, rdx) = (load(model, false), load(model, true), load(t + 0x660, false), load(t + 0x660, true));
+    let (references, values, tagged) = (env.curve)(model + 0x148);
+    let camber = CamberIn {
+        x: 0.0,
+        a5: 0.0,
+        t348: tf(0x348),
+        g1: (env.lut)(0x2b8 + 24 * a),
+        g2: (env.lut)(0x288 + 24 * a),
+        g3: (env.lut)(0x238 + 24 * a),
+        spline: m.u8(model + 0x1c8) != 0,
+        references,
+        values,
+        tagged,
+        o34: mf(0x34),
+        o38: mf(0x38),
+        o1cc: mf(0x1cc),
+    };
+    let relax = RelaxIn {
+        on: m.u8(o + 0x22b) != 0 && m.u8(o + 0x22c) == 0,
+        angle: 0.0,
+        v: 0.0,
+        w5: 0.0,
+        w6: 0.0,
+        w8: 0.0,
+        second: false,
+        t78: tf(0x78),
+        t2ec: tf(0x2ec),
+        t678: tf(0x678),
+        t254: tf(0x254),
+        t614: tf(0x614),
+        b: [0x108, 0x120, 0x128].map(cw),
+        blend_dy: cw(0x18),
+        blend_dx: cw(0x10),
+    };
+    let shape = ShapeIn { x5: 0.0, s: 0.0, k8: 0.0, second: false, in24: mf(0x24), c: [0x1d0, 0x1d8, 0x1e0, 0x1e8, 0x1f0, 0x1f8, 0x200].map(cw) };
+    let o2048 = m.f32(o + 0x2048);
+    // +0x8cd610's two records at the object's row, read by the falloff alone
+    let record = |at: usize| {
+        let b = m.ptr(o + at) + 12 * (m.i32(o + 0x23c) as usize * 3 + a);
+        [0, 4, 8].map(|k| m.f32(b + k))
+    };
+    let zero = m.ptr(e + 0x300);
+    let i = SolveIn {
+        wheel: w as i32,
+        input,
+        fz0: mf(0x18),
+        max_slip: [mf(0x1c), mf(0x20)],
+        falloff_speed: mf(0x28),
+        speed_sensitivity: mf(0x2c),
+        camber_gain: mf(0x30),
+        pressure_cf_gain: mf(0x140),
+        brake_dx_mod: mf(0x144),
+        combined_factor: mf(0x1d0),
+        t2ec: tf(0x2ec),
+        t45c: tf(0x45c),
+        t60c: tf(0x60c),
+        t610: tf(0x610),
+        t4e4: tf(0x4e4),
+        t39c: tf(0x39c),
+        t2f8: tf(0x2f8),
+        ta0: tf(0xa0),
+        t348: tf(0x348),
+        ta4: tf(0xa4),
+        surface: env.surface,
+        debug: m.i32(e + 0xb0) == 0,
+        e6ec: m.f32(e + 0x6ec),
+        zero: zero != 0 && m.u8(zero + 8) != 0,
+        flag_a: m.u8(o + 0x22a) != 0,
+        count: m.i32(o + 0x238),
+        o2048,
+        o204c: m.f32(o + 0x204c),
+        o730: m.f32(o + 0x730),
+        o734: m.f32(o + 0x734),
+        o738: m.f32(o + 0x738),
+        o2e0: ow(0x2e0),
+        o2f0: ow(0x2f0),
+        o5a0: ow(0x5a0),
+        o73c: ow(0x73c),
+        o510: ow(0x510),
+        o520: ow(0x520),
+        o550: ow(0x550),
+        o560: ow(0x560),
+        cfg: &words,
+        v23: &v23,
+        v29: &v29,
+        v2b: &v2b,
+        v1f: &v1f,
+        v20: &v20,
+        v568: &v568,
+        e: thermal,
+        dy: &dy,
+        dx: &dx,
+        camber,
+        camber_maps: [env.maps[0], env.maps[1]],
+        falloff: if 0.0 >= o2048 { ([0.0; 3], [0.0; 3]) } else { (record(0x2050), record(0x2068)) },
+        relax,
+        relax_dy: &rdy,
+        relax_dx: &rdx,
+        map: MapIn { wheel: w as i32, x: tf(0x2ec), t2f4: tf(0x2f4), in18: mf(0x18), in28: mf(0x28), c4f0: cw(0x4f0), c4f8: cw(0x4f8), c1b0: cw(0x1b0), shape },
+        map218: env.maps[2],
+        map208: env.maps[3],
+        slip: env.slip,
+    };
+    seen(&i);
+    solve(i)
+}
+
+/// What the body writes besides its answer: (address, value) in the SCTM at `model` and the object `o`
+pub fn solve_writes(model: usize, o: usize, w: usize, s: &Solved) -> Vec<(usize, f32)> {
+    let mut v = vec![(model + 0x1c, s.max_slip[0]), (model + 0x20, s.max_slip[1])];
+    if let Some(s) = &s.state {
+        v.extend([(0x2d0, s.o2d0), (0x3d0, s.o3d0), (0x4a0, s.o4a0), (0x630, s.o630)].map(|(at, x)| (o + at + 4 * w, x)));
+        v.extend((0..6).map(|k| (o + 0x510 + 0x10 * k + 4 * w, s.relax[k])));
+        v.extend([(o + 0x3e0 + 8 * w, s.o3e0), (o + 0x3e4 + 8 * w, s.o3e4)]);
+    }
+    v
 }
 
 #[cfg(test)]

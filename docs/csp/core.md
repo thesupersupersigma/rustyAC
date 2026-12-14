@@ -4228,6 +4228,30 @@ Proof, kind `%` at +0x8cc4c0, the port on copies of the car, e, o, the compounds
 
 It is in csp's `kinds bdc_streetspec_s14_v4`, whose second run now drives wet.
 
+#### Piece 9 joined for VERSION below 10 (the BDC cars): 9 of 11
+
+`csp::tyre_force`: G5 / G6, acs's own addGroundContact and addTyreForces on the Tyre's image with CSP's hooks (getDY / getDX,
+getCorrectedD, solve, the dirt step with the wet grip), row 7 from VERSION 10 on. The join (kind `&`, end +0x6a511d; from
+VERSION 10 on the force call +0x6a4d88, where the driver stops: row 8 is not ported) also compares every force handed to the hub and
+the body, and the water trails. Found by it: the camber there is acs's (no record on the thread), acs's dirt step reads the surface through
+t+0x410 and not the mixed ground it is handed, row 7 stores the wear factor t+0x39c.
+
+| run (`re/scratch/taskC5l/r40/q9.sh`, `join40.sh 9`) | checks | differ |
+|---|---|---|
+| S14 3000 steps; the nine other BDC cars 300 each | 22,800 | 0 |
+| S14 wet, every path and branch forced, 3000 steps (2746 without a contact); wet alone 1000; Miata forced 300 | 17,200 | 0 |
+| VRC alpha, VRC lithium, RSS 3, tc_thermal, tc_tester, tc_cosmic, tc_all, up to the force call, as they drive | 8,400 | 0 |
+| piece 9 left out: S14, Miata, tc_cosmic as they drive; S14 forced | 4,800 | 1200, 1200, 1200, 1129 caught |
+| **open:** tc_cosmic and VRC alpha with every path forced | 2,400 | 360 and 330 |
+
+**Resume here:**
+1. The open row: without a contact, +0x8cae80 needs the layered thermals' grip answer +0x8eed90 (not ported, the driver takes 1 and says so); with
+   one, row 7's load and o+0x5c0 differ on the first forced steps (not looked into). No BDC car reaches either.
+2. The tilt of G5 never ran in a join (tilted 0): the pressure ratio word it leaves (the tilted x) is from the code alone.
+3. csp's case `join tyre step` still runs pieces 1..=8: raise it to 9 on S14 (`pieces=`, the end break, and `6a4d88&` for tc_cosmic).
+4. The sctm / contact / slip kinds still read their inputs in csp_oracle; `solve_at`, `tyre_contact::with_mem` and `tyre_slip::read_in` can replace that.
+5. Piece 10 (849 instructions), then 11, then the loop.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:

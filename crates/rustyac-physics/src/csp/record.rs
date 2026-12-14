@@ -136,6 +136,8 @@ pub struct CarFields {
     pub last_steer_position: f32,
     pub speed: f32,
     pub index: i32,
+    /// +0x3238, the car's id: its place in CSP's lists of water trails and held rays
+    pub id: u32,
     /// PhysicsEngine +0xb8 `allowTyreBlankets`, +0x100 the air's temperature
     pub allow_tyre_blankets: bool,
     pub air_temperature: f32,
@@ -180,7 +182,7 @@ pub fn link_car(heap: &mut Heap, e: usize, c: &CarImages) {
 /// The car's fields for this step; `state` the car's `CarPhysicsState::to_game_bytes` (the avatar
 /// holds it at +0x268: +0xd94 its tyre wear, +0xa60 its suspension damage, per wheel).
 pub fn put_car(heap: &mut Heap, c: &CarImages, f: &CarFields, state: &[u8]) {
-    for (at, v) in [(0x3d10, f.torque_mode_ex as u32), (0x3d94, f.sleeping_frames as u32), (0x3e28, f.frames_to_sleep as u32), (0x3e9c, f.index as u32)] {
+    for (at, v) in [(0x3d10, f.torque_mode_ex as u32), (0x3d94, f.sleeping_frames as u32), (0x3e28, f.frames_to_sleep as u32), (0x3e9c, f.index as u32), (0x3238, f.id)] {
         heap.set_u32(c.car + at, v);
     }
     heap.set_f32(c.car + 0x3e34, f.last_steer_position);

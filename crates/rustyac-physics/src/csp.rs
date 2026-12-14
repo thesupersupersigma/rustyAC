@@ -46,6 +46,7 @@ pub mod tyre_proc;
 pub mod tyre_rate;
 pub mod tyre_d;
 pub mod tyre_slip;
+pub mod tyre_force;
 pub mod tyre_forces;
 #[cfg(feature = "lua")]
 pub mod inipp_lua;

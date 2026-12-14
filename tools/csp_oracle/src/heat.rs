@@ -144,14 +144,14 @@ pub unsafe fn enter_cp(context: usize) {
         let t: Vec<f32> = vec::<[f32; 10]>(model + 8, 40).iter().map(|p| p[6]).collect();
         cp_temp(read(o + 0x238), &triples, &weights, &layers, &t)
     };
-    let port = port.ok_or_else(|| acs_model(model).get_current_cp_temp(read(context + 0x1b0)));
+    let port = port.ok_or_else(|| thermal_model(model).get_current_cp_temp(read(context + 0x1b0)));
     let ret = read::<usize>(rsp);
     OPEN.with(|o| o.borrow_mut().push((ret, model, Err(port))));
     crate::arm_return(ret, '+');
 }
 
 /// acs's TyreThermalModel as its getCurrentCPTemp reads it (the patches' T, the phase, +0xcc).
-unsafe fn acs_model(model: usize) -> VanillaTyreThermalModel {
+pub(crate) unsafe fn thermal_model(model: usize) -> VanillaTyreThermalModel {
     let patches = vec::<[f32; 10]>(model + 8, 40).iter().map(|p| TyreThermalPatch { t: p[6], ..Default::default() }).collect();
     VanillaTyreThermalModel { elements: read(model), stripes: read(model + 4), patches, phase: read(model + 0x20), camber_spread_k: read(model + 0xcc), ..Default::default() }
 }

@@ -121,6 +121,18 @@ pub struct VanillaTyre {
     pub local_mx: f32,
 }
 
+/// CSP's hooks inside `Tyre::addTyreForces`, in its order (`csp::tyre_force`); without them acs's own run.
+pub(crate) trait ForceHooks {
+    /// `getDY` / `getDX` at the load
+    fn d(&mut self, load: f32) -> (f32, f32);
+    /// `getCorrectedD(d, &status.wearMult)`
+    fn corrected_d(&mut self, t: &mut VanillaTyre, d: f32) -> f32;
+    /// `tyreModel->solve`, its answer thrown away; CSP's keeps values of its own
+    fn solve(&mut self, t: &mut VanillaTyre);
+    /// after `stepDirtyLevel`
+    fn dirty(&mut self, t: &mut VanillaTyre, hub: &mut dyn Suspension);
+}
+
 impl Default for VanillaTyre {
     fn default() -> VanillaTyre {
         VanillaTyre::new()
@@ -522,7 +534,7 @@ impl VanillaTyre {
                 let pos = self.contact_point;
                 self.add_ground_contact(&pos, &normal, hub);
                 if self.model_data.version < 10 {
-                    self.add_tyre_forces(&pos, &normal, &surface, dt, hub, car.as_deref());
+                    self.add_tyre_forces(&pos, &normal, &surface, dt, hub, car.as_deref(), None);
                 } else {
                     self.add_tyre_forces_v10(&pos, &normal, &surface, dt, hub, car.as_deref());
                 }
@@ -591,7 +603,7 @@ impl VanillaTyre {
 
     /// `Tyre::addGroundContact` @ 0x14027d980: tyre deflection, vertical load from the
     /// carcass spring and damper, pushed into the hub. PDB names: `pos`, `normal`.
-    fn add_ground_contact(&mut self, pos: &Vec3f, normal: &Vec3f, hub: &mut dyn Suspension) {
+    pub(crate) fn add_ground_contact(&mut self, pos: &Vec3f, normal: &Vec3f, hub: &mut dyn Suspension) {
         let dx = self.world_position.x - pos.x;
         let dy = self.world_position.y - pos.y;
         let dz = self.world_position.z - pos.z;
@@ -1005,9 +1017,9 @@ impl VanillaTyre {
     /// torque here: the force is applied a pneumatic trail ahead of the contact point.
     ///
     /// Not ported: the call of `tyreModel->solve` the game makes in the middle (its input is
-    /// partly uninitialised and its result is thrown away).
-    #[allow(clippy::neg_cmp_op_on_partial_ord)]
-    fn add_tyre_forces(
+    /// partly uninitialised and its result is thrown away); CSP's own solve keeps values, so `csp` runs it.
+    #[allow(clippy::neg_cmp_op_on_partial_ord, clippy::too_many_arguments)]
+    pub(crate) fn add_tyre_forces(
         &mut self,
         pos: &Vec3f,
         normal: &Vec3f,
@@ -1015,6 +1027,7 @@ impl VanillaTyre {
         dt: f32,
         hub: &mut dyn Suspension,
         car: Option<&dyn TyreCar>,
+        mut csp: Option<&mut dyn ForceHooks>,
     ) {
         let m = self.world_rotation.m;
         // the wheel's rolling direction (-z) and axle (x), projected on the ground plane
@@ -1074,8 +1087,11 @@ impl VanillaTyre {
 
         // the peak grip: load, camber, the direction of the slide, temperature, wear, speed
         let load = self.status.load;
-        let dy = self.get_dy(load) * self.ai_mult;
-        let dx = self.get_dx(load);
+        let (dy, dx) = match &mut csp {
+            Some(csp) => csp.d(load),
+            None => (self.get_dy(load), self.get_dx(load)),
+        };
+        let dy = dy * self.ai_mult;
         let camber = self.status.camber_rad;
         let camber_arg = if (camber > 0.0 && slide_y > 0.0) || (!(camber >= 0.0) && !(slide_y >= 0.0)) {
             camber.abs()
@@ -1094,7 +1110,11 @@ impl VanillaTyre {
         self.status.normalized_slide_x = normalized_slide_x;
         let (along, across) = (normalized_slide_x * d_x, normalized_slide_y * d_y);
         let d0 = sqrtf(along * along + across * across);
-        let mut d = self.get_corrected_d(d0, true) / (self.model_data.speed_sensitivity * total_slide + 1.0);
+        let corrected = match &mut csp {
+            Some(csp) => csp.corrected_d(self, d0),
+            None => self.get_corrected_d(d0, true),
+        };
+        let mut d = corrected / (self.model_data.speed_sensitivity * total_slide + 1.0);
         // riding on the rim
         if self.data.rim_radius > self.status.loaded_radius {
             d = 0.3;
@@ -1135,13 +1155,22 @@ impl VanillaTyre {
         self.status.fx = -((force * slide_x) * inverse);
         self.status.fy = -((force * slide_y) * inverse);
 
+        if let Some(csp) = &mut csp {
+            csp.solve(self);
+        }
+
         let dynamic_grip_level = match car {
             Some(car) => car.dynamic_grip_level(),
             None => 1.0,
         };
         self.status.fx = (dynamic_grip_level * grip_mod) * self.status.fx;
         self.status.fy = (dynamic_grip_level * grip_mod) * self.status.fy;
-        self.step_dirty_level(dt, (self.status.angular_velocity * self.status.effective_radius).abs(), surface_def);
+        // (it reads the surface through the tyre, which CSP's mixed ground is not)
+        let under = self.surface_def.unwrap_or(*surface_def);
+        self.step_dirty_level(dt, (self.status.angular_velocity * self.status.effective_radius).abs(), &under);
+        if let Some(csp) = &mut csp {
+            csp.dirty(self, hub);
+        }
         self.step_puncture(dt, self.total_hub_velocity, car);
 
         // the pneumatic trail: longest with no slip, gone at the limit and when standing

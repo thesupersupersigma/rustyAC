@@ -167,6 +167,24 @@ pub struct ContactOut<S> {
     pub damping: Option<[f32; 3]>,
 }
 
+/// G5's addTyreForces call (+0x6a4d88) and what the step holds then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ForceCall<S> {
+    pub v10: bool,
+    /// t+0x3f4, t+0x400
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+    /// the ground handed on (r14 or the mix) and t+0x410's, which the wet mix takes only from a grip of 0.3
+    pub ground: Ground<S>,
+    pub t410: Ground<S>,
+    /// the wheel's mix object as it is then
+    pub mix: Option<Mix>,
+    pub dt: f32,
+    /// xmm11: the tilted normal's x after [`tilt`], else CSP's abs mask (acs's function leaves a stack word
+    /// row 7 saved it in as the solve input's pressure ratio: docs/csp/core.md "C5l Resume 40")
+    pub tilted: Option<f32>,
+}
+
 /// A hub body frame change (`to_local` or `to_world`).
 pub type Frame<'a> = &'a dyn Fn([f32; 3]) -> [f32; 3];
 
@@ -185,8 +203,8 @@ pub struct ContactCalls<'a, S> {
     pub noise: &'a dyn Fn(&Mix, [f32; 3]) -> f32,
     /// row 7 (+0x6a70c0, `tyre_contact`) on t+0x3f4 and t+0x400; t+0x338 after it
     pub contact: &'a mut dyn FnMut([f32; 3], [f32; 3]) -> f32,
-    /// addTyreForces (`v10`, t+0x3f4, t+0x400, the ground, dt)
-    pub forces: &'a mut dyn FnMut(bool, [f32; 3], [f32; 3], Ground<S>, f32),
+    /// addTyreForces
+    pub forces: &'a mut dyn FnMut(&ForceCall<S>),
     /// the car body's velocity (slot +0x78) and mass (slot +0x28)
     pub body: (&'a dyn Fn() -> [f32; 3], &'a dyn Fn() -> f32),
 }
@@ -195,13 +213,15 @@ pub struct ContactCalls<'a, S> {
 pub fn contact<S: Copy>(i: &ContactIn<S>, n: [f32; 3], slot: &mut Option<Mix>, c: ContactCalls<S>) -> ContactOut<S> {
     let mut t410 = Ground::Surface(i.surface);
     let d = dot(n, i.up);
-    let mut n = if !(d > f32::from_bits(0x3f75_c28f)) && !(i.grid && !i.ext_b0) {
+    let tilts = !(d > f32::from_bits(0x3f75_c28f)) && !(i.grid && !i.ext_b0);
+    let mut n = if tilts {
         tilt(n, i.up, d)
     } else if let Some((to_local, to_world)) = c.hub_body {
         hub_turn(n, i.point, i.hub, to_local, to_world)
     } else {
         n
     };
+    let tilted = tilts.then_some(n[0]);
     let mut t3f4 = i.point;
     // ucomiss/je: 1 and NaN keep it
     if !(i.p[1] == 1.0 || i.p[1].is_nan()) {
@@ -258,7 +278,7 @@ pub fn contact<S: Copy>(i: &ContactIn<S>, n: [f32; 3], slot: &mut Option<Mix>, c
     }
     let t338 = (c.contact)(t3f4, t400);
     let rate = [((t338 - i.last338) / i.dt).abs(), i.last338, t338];
-    (c.forces)(i.v10, t3f4, t400, g, i.dt);
+    (c.forces)(&ForceCall { v10: i.v10, point: t3f4, normal: t400, ground: g, t410, mix: *slot, dt: i.dt, tilted });
     let damp = f(&bytes.expect("CSP reads the surface's damping"), 0xb4);
     let damping = (!(0.0 >= damp) && !i.hub_set).then(|| {
         let k = -((c.body.1)() * damp);

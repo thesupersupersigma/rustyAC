@@ -1377,11 +1377,12 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         }
     } else if step != usize::MAX && dump == '&' {
         // Task C5l Resume 36: the tyre step's driver joined, at the step's entry and a piece's end
-        match at - DLL_BASE.load(Ordering::Relaxed) {
+        match at.wrapping_sub(DLL_BASE.load(Ordering::Relaxed)) {
+            _ if join::force_call(context, at) => {}
             0x6a_05f0 => join::enter(context, step),
             0x6a_27f2 => join::force_hysteresis(context),
             0x6a_0e78 => join::force_hub(context, step),
-            _ => join::end(context, step),
+            rva => join::end(context, step, rva),
         }
     } else if step != usize::MAX && dump == '~' {
         // Task C5l Resume 30: row 10's +0x8c97a0 against csp::tyre_sectors

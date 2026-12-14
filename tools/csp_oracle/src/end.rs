@@ -308,7 +308,7 @@ unsafe fn port_g5(dll: usize, o: &Open, hits: &mut [bool; 22]) -> (Vec<u32>, Vec
                 contact_arg = Some([bits(p), bits(n)].concat());
                 read(tyre + 0x338)
             },
-            forces: &mut |v10, p, n, gr, dt| forces_arg = Some((v10, [bits(p), bits(n)].concat(), gr, dt.to_bits())),
+            forces: &mut |c| forces_arg = Some((c.v10, [bits(c.point), bits(c.normal)].concat(), c.ground, c.dt.to_bits())),
             body: (
                 &|| {
                     let f: extern "C" fn(usize, *mut f32) -> *mut f32 = std::mem::transmute(read::<usize>(read::<usize>(body) + 0x78));

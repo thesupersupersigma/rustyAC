@@ -10,6 +10,7 @@ use super::heap::{Heap, Mem};
 use super::tyre_cast::{cast, CastIn, Hit, Ray, Surface};
 use super::tyre_compound::Compound;
 use super::tyre_ext::Extended;
+use super::tyre_force::{self, EndEnv};
 use super::tyre_post::{self, post, Found, Post, PostIn};
 use super::tyre_proc::{process, single, track_ray, with_mem, Extra, Mix, ProcIn, ProcLocals, Relax, RelaxEntry, SingleIn, TrackHit};
 use super::{tyre_frame, tyre_grid, tyre_rate};
@@ -57,6 +58,8 @@ pub struct Env<'a> {
     pub track: &'a dyn Fn([f32; 3], [f32; 3], f32) -> TrackHit<u64>,
     /// the car body's worldToLocalNormal (car+0x118's slot +0x68)
     pub to_local: &'a dyn Fn([f32; 3]) -> [f32; 3],
+    /// piece 9's
+    pub end: EndEnv<'a>,
 }
 
 /// Where the dispatch (piece 4) sends the step.
@@ -137,6 +140,10 @@ pub struct Locals {
     pub mix: u64,
     /// o+0x2160's old vector, put back at the step's end (+0x6ab860's closure)
     pub put_back: Option<[f32; 3]>,
+    /// piece 9 stopped at the force call of VERSION 10 and above (not ported)
+    pub row8: bool,
+    /// piece 9 tilted the normal (the solve input's pressure ratio is its x then)
+    pub tilted: bool,
 }
 
 /// The two halves of a pointer local for [`Locals::stack`].
@@ -148,7 +155,8 @@ impl Locals {
     /// (rbp offset, width in bytes, bits) of the locals pieces 1..=`upto` leave, for csp_oracle's
     /// comparison with the game's stack (the first mesh and the registers are csp_oracle's to compare).
     /// Piece 6 reuses the slots of the rate and the profile's length (+0x6a2f20, +0x6a375c), piece 8
-    /// the table's (+0x6a4355), and no later piece reads them.
+    /// the table's (+0x6a4355), piece 9 the entry's and the angle's (its debug drawing), and no later piece
+    /// reads them.
     pub fn stack(&self, upto: usize) -> Vec<(isize, usize, u32)> {
         let mut v = [pointer(-0x60, self.e as u64), pointer(0x258, self.hub_set as u64)].concat();
         if (2..6).contains(&upto) {
@@ -189,12 +197,16 @@ impl Locals {
             v.push((0x110, 4, self.profile_len));
         }
         if upto >= 5 {
-            v.extend([pointer(0x18, self.entry), pointer(0x288, self.relax), pointer(0x1c8, self.n as i64 as u64)].concat());
+            v.extend([pointer(0x288, self.relax), pointer(0x1c8, self.n as i64 as u64)].concat());
+            if upto < 9 {
+                v.extend(pointer(0x18, self.entry));
+                v.push((0x1a0, 4, self.angle.to_bits()));
+            }
             if upto < 8 {
                 v.extend(pointer(0x1e0, self.table));
             }
             v.extend([(-0x6f, 1, self.slip as u32), (-0x70, 1, self.weighting as u32), (0x294, 4, self.grid_rays as u32)]);
-            v.extend([(0x190, 4, self.reach.to_bits()), (0x1a0, 4, self.angle.to_bits()), (0xa8, 4, self.count as u32)]);
+            v.extend([(0x190, 4, self.reach.to_bits()), (0xa8, 4, self.count as u32)]);
             for k in 0..3 {
                 v.push((-0x20 + 4 * k as isize, 4, self.point_sum[k].to_bits()));
                 v.push((0x270 + 4 * k as isize, 4, self.normal_sum[k].to_bits()));
@@ -204,7 +216,7 @@ impl Locals {
     }
 }
 
-fn unproven(once: &std::sync::Once, what: &str) {
+pub(super) fn unproven(once: &std::sync::Once, what: &str) {
     once.call_once(|| eprintln!("CSP tyre step: {what} (unproven: tyre_driver.rs)"));
 }
 
@@ -656,6 +668,11 @@ pub fn step(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, upto: usize) -
     }
     // 8: the post
     after_rays(h, env, t, w, &mut l);
+    if upto < 9 {
+        return l;
+    }
+    // 9: the contact and its forces, or none
+    l.row8 = !tyre_force::end(h, env, t, w, index, dt, &mut l);
     l
 }
 

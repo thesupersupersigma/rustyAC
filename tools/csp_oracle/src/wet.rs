@@ -54,7 +54,19 @@ unsafe fn avatar(dll: usize, e: usize) -> usize {
     read::<usize>(read::<usize>(dll + 0x282_13d8) + 8 * read::<i32>(e + 0xb0) as usize)
 }
 
-unsafe fn trail_words(dll: usize) -> Vec<u32> {
+/// The rain, the cars' places, the exponent's globals and its source
+pub(crate) type World = (f32, Vec<[f32; 3]>, [f32; 3], Option<[f32; 2]>);
+
+/// What the wet grip reads of CSP's world for record `e`
+pub(crate) unsafe fn world(dll: usize, e: usize) -> World {
+    let (b, end) = (read::<usize>(dll + 0x282_13d8), read::<usize>(dll + 0x282_13e0));
+    let cars = (b..end).step_by(8).map(|at| read::<[f32; 3]>(read::<usize>(read::<usize>(read::<usize>(at)) + 0x1168) + 0x1120)).collect();
+    let source = read::<usize>(avatar(dll, e) + 8);
+    let feel = [0x274_62a8, 0x274_62ac, 0x274_62b0].map(|at| read(dll + at));
+    (read(read::<usize>(dll + 0x282_1430) + 0x20), cars, feel, (source != 0).then(|| [read(source + 0x1c), read(source + 0x28)]))
+}
+
+pub(crate) unsafe fn trail_words(dll: usize) -> Vec<u32> {
     let (b, e) = (read::<usize>(dll + 0x281_77c0), read::<usize>(dll + 0x281_77c8));
     std::slice::from_raw_parts(b as *const u32, (e - b) / 4).to_vec()
 }
@@ -124,22 +136,18 @@ pub unsafe fn enter(dll: usize, context: usize, step: usize) {
             blocks.push((at, n));
         }
     }
-    let cars = {
-        let (b, e) = (read::<usize>(dll + 0x282_13d8), read::<usize>(dll + 0x282_13e0));
-        (b..e).step_by(8).map(|at| read::<[f32; 3]>(read::<usize>(read::<usize>(read::<usize>(at)) + 0x1168) + 0x1120)).collect::<Vec<_>>()
-    };
-    let source = read::<usize>(avatar(dll, e) + 8);
+    let (rain, cars, feel, avatar) = world(dll, e);
     let trails = RefCell::new(Trails(trail_words(dll)));
     let push = RefCell::new(None);
     let env = WetEnv {
         dy: &|load| d(&din(dll, t, false, load)),
         surface: &|at| read::<f32>(at + 0x90),
         grip: read(read::<usize>(read::<usize>(car + 0x138) + 0x198) + 0x128),
-        rain: read(read::<usize>(dll + 0x282_1430) + 0x20),
+        rain,
         cars: &cars,
         trails: &trails,
-        feel: [0x274_62a8, 0x274_62ac, 0x274_62b0].map(|at| read(dll + at)),
-        avatar: (source != 0).then(|| [read(source + 0x1c), read(source + 0x28)]),
+        feel,
+        avatar,
         push: &|f, at| *push.borrow_mut() = Some((f, at)),
     };
     let out = wet_grip(&mut heap, &env, o, t);
