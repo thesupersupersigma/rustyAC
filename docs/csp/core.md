@@ -4368,6 +4368,23 @@ The wasm32 check (rule 36) passes.
 **Resume here (stage B):** the loop at `RollingChassis::step_tyre` behind `--csp-core` (the order of the four wheels, o+0x248 and the
 debug page per car), the unproven list above, S14's row and the nine other BDC cars, then driving by hand.
 
+### C5l Resume 42 stage B: stopped before the loop (rule 32)
+
+The loop is more than the one session the prompt gives it. Nothing outside `csp/` calls `tyre_driver::step`, and every
+input the joins hand it is the game's: `join.rs` copies the Tyre (0x858), record e's blocks, e+0x1f8's filter object, the
+held table (+0x2856a60), the wheel's vectors (e+0x338/+0x358/+0x398/+0x3d8, o+0x2080, the thermal patches t+0x428, row 10's,
+the tread's sectors), the axle rows o+0x760 and the volume holder, and its `Env` asks the game for the rest. What the loop
+needs that no code builds yet from rustyAC's own car and track:
+
+| Part | What | Size |
+|---|---|---|
+| B1 | the per-car heap at the core's creation: the Tyre's whole 0x858 (`tyre_image`'s 151 members plus the links t+0x3a0, +0x5a8, +0x620, +0x628, +0x640, +0x648, the flags +0x5a4, +0x419, the patches t+0x428), e+0x1f8's object, the held table, the empty vectors, the axle rows (+0x8cd060's call on the first step), the volume holder; each block compared with the game's in `join.rs`'s `build` the way the car images are | one session |
+| B2 | the `Env` from rustyAC's track: CSP's 200-byte surface and its 48-byte table entry (+0x28173a0) built from `surfaces.ini` and CSP's keys, compared with the game's on Spa; the Embree hit's mesh to that surface; acs's track caster = the port's ray; the body's and the hub body's frames (+0x5f4420); the air (altitude, conditions, +0x1150ae0's height); the wet world (rain, other cars, trails, avatar) | one to one and a half |
+| B3 | the loop at `RollingChassis::step_tyre`: wheels 0..3 in order on one heap, the Tyre put in and taken back into the port's `VanillaTyre`, forces through `with_tyre_ports`' hub and car, the `unproven:` lines (the stage's item 2), the smoke run | a half to one |
+| B4 | S14's row to 4000 steps, the nine other BDC cars with `RUSTYAC_CSP_STRICT=1`, each difference to its piece | one to two (what the rows find) |
+
+About three and a half to five and a half sessions for the BDC cars to drive, against one. Not started: no code changed.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
