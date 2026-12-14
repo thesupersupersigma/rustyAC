@@ -4,11 +4,12 @@
 //! altitude, with the temperature of the air at the car's height above the road blended between
 //! road and ambient. CSP gives it to cars with its extended physics only (`[HEADER] VERSION =
 //! extended-…`); every other car keeps Vanilla's `1.2922 - 0.0041 T` (docs/csp/port_c4.md).
-//! The f32 operations are in CSP's order; the maths functions are CSP's own (they give
+//! The f32 operations are in CSP's order; the maths functions are CSP's own (`atanf` and `logf` give
 //! MSVCR120's bits on every input the law can reach, docs/csp/port_c4.md part C).
 
-use crate::math::{atanf, expf, fdtest_inf_or_nan, logf, powf, sqrtf};
+use crate::math::{atanf, fdtest_inf_or_nan, logf, sqrtf};
 use crate::vecmath::Vec3f;
+use rustyac_math::csp::{expf, powf};
 
 const EPS: f32 = 1.192_092_9e-7;
 const KELVIN: f32 = 273.15;
