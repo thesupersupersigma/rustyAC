@@ -98,8 +98,11 @@ pub fn asinf(x: f32) -> f32 {
 
 /// CSP's `powf` (+0x1db47a0): MSVCR120's FMA3 body, but an invalid power (negative `x`, non-integer
 /// `y`) is x86's default NaN, sign set, and of two NaNs `x`'s is kept, quieted (held on 2^32 random
-/// pairs by `CSP_ORACLE_MATHS=pow`).
+/// pairs by `CSP_ORACLE_MATHS=pow`). A quiet NaN to the power 0 is 1 (Task Q3).
 pub fn powf(x: f32, y: f32) -> f32 {
+    if x.is_nan() && x.to_bits() & 0x40_0000 != 0 && y.to_bits() << 1 == 0 {
+        return 1.0;
+    }
     if x.is_nan() && y.is_nan() {
         return f32::from_bits(x.to_bits() | 0x40_0000);
     }
@@ -344,6 +347,13 @@ mod tests {
         assert_eq!((pow(2.0, 10.0), pow(9.0, 0.5), pow(-2.0, 3.0), pow(0.0, -1.0), pow(1.5, 0.0)), (1024.0, 3.0, -8.0, f64::INFINITY, 1.0));
         assert_eq!((pow(10.0, -400.0), pow(10.0, 400.0), pow(2.0, -1074.0)), (0.0, f64::INFINITY, f64::from_bits(1)));
         assert!(pow(-2.0, 0.5).is_nan());
+    }
+
+    #[test]
+    fn powf_zero_power_of_nan() {
+        use super::powf;
+        assert_eq!((powf(f32::NAN, 0.0), powf(-f32::NAN, -0.0)), (1.0, 1.0));
+        assert!(powf(f32::NAN, 0.5).is_nan() && powf(f32::from_bits(0x7f80_0001), 0.0).is_nan());
     }
 
     #[test]
