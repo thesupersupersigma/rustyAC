@@ -4385,6 +4385,54 @@ needs that no code builds yet from rustyAC's own car and track:
 
 About three and a half to five and a half sessions for the BDC cars to drive, against one. Not started: no code changed.
 
+### C5l Resume 43: B1, the driver's memory from rustyAC's builders (B2 not started: IDA down)
+
+Item 0: Super's merge of `web` (Task Q3) had left `crates/rustyac-math/src/csp.rs` and `tools/csp_oracle/src/main.rs` in
+conflict; resolved in one commit (both tests kept; break letters with `'@' | '='`, master's `'!'` block before Q3's dispatch,
+`generic::finish()` on the report line). After it: `join tyre step` IDENTICAL (S14 natural and forced to piece 11, tc_cosmic
+forced to 8, 1200 checks each), `kinds bdc_streetspec_s14_v4` IDENTICAL (42 lines), `generic ports` IDENTICAL (12 ports).
+
+**The OWN join** (`CSP_ORACLE_JOIN_OWN=1`, `join.rs`): on the car's first step the driver's blocks come from
+`csp::record::build` (record e, the object, the compound entries, their vectors, thermal objects and layers) and are moved to
+the game's addresses (pointers into a built block rewritten); the Tyre gets only `tyre_image::put`'s member bytes; the axle
+rows o+0x760 come from `tyre_grid::table` (count o+0x74c, step o+0x758, the axle's Tyre width +0xc and radius +0x10); the held
+table (+0x2856a60 + 32 * car+0x3238) is built null. The heap is then kept from step to step: the game's copy is not made again,
+each step's driver output stays, so the comparison at step 300 is the drift. `RUSTYAC_CSP_STRICT=all` lists every byte read
+that no builder wrote, once, and goes on (`re/scratch/taskC5l/r43/inv.py` groups them).
+
+| Block | Bytes | Equal at the first step | Equal after 300 steps |
+|---|---|---|---|
+| record e | 0x6f0 | yes (426 written) | yes |
+| e+0x210's object | 0x22a8 | but o+0x778 / o+0x790 (+0x8cd060's two other tables, not ported, no piece reads them: left unwritten) | yes, with o+0x490..+0x49c and o+0x2040 the game's each step (below) |
+| compound entries, their vectors, thermal objects, layers | 0x5f8 each + vectors | yes | yes |
+| Tyre (members) | 0x858 (151 members) | yes | yes |
+| axle rows o+0x760 | 2 x 96 | yes | yes |
+| held table | 32 | yes (null) | yes |
+| car / physics / avatar links | `record::link_car` / `put_car` | yes | yes |
+
+Driver on these blocks: 1200 checks over 300 steps, **0 differ**, on BDC S14, 350Z and AE86. Two object fields are written by
+CSP outside the eleven joined pieces each step and are the game's in the OWN run, as rustyAC's loop (B3) must give them:
+o+0x2040 (the ring's step count, read by `tyre_contact.rs` for o+0x80c's ring slot; +1 a step) and o+0x490..+0x49c (one
+float a wheel, from step 2; their writer not found, IDA was down). Bytes read that no builder wrote (S14's last run), what
+B1 still has to build: record e's 47 (+0xb4 .. +0x478, outside `record::SET`), the object's 36 (the tread's o+0x38 + 24w and
+the relax vectors' o+0x2080 + 24w headers), each Tyre's +0x54, +0x5a4, +0x5a8, +0x620 (16 in the car block), and four 72-byte
+vectors' +0x18 / +0x1c every 0x28 (the wheels' vectors, still the game's copy). On S14 e+0x1f8 (filter), e+0x308 and e+0x310
+are null; the volume holder (k >= 10) and the empty vectors stay the game's copy: not built in this resume.
+
+Proof: `join tyre step` runs a fourth drive, `join_bdc_streetspec_s14_v4_own` (OWN, STRICT=all): 1200 checks 0 differ, every
+builder line differ 0 but the object's 32 bytes at +0x778, the held table line.
+
+**Speed (item 5)**, the join's wheel step timed in the release oracle on S14, 1200 wheel steps (a web proof run sharing the
+machine): whole step median 441 us (90% 485, 99% 700); of that the game's ray batch and track caster 66 us; **the port alone
+375 us** median (an earlier run with less load: 140 us whole). At 333 Hz (3 ms a physics step) four wheels are 1.5 ms: half
+the step for one car, about ten times real time for 20 cars (with the 140 us figure: 19 % and 3.7 times). Far over a few
+percent. Not profiled; the likely cost is `csp::heap`'s `Mem`: every member read is a binary search over all blocks plus a
+scan of the per-byte written flags. The fix for B3: a production `Mem` without the written flags (they stay under
+`RUSTYAC_CSP_STRICT`) and the wheel's blocks found once a step, not per read; profile first.
+
+**Resume here:** B2 (needs IDA: CSP's loader of the 48-byte surface entries +0x28173a0 and o+0x490's writer), then item 4,
+the whole step on B1 + B2 only, then B3 and B4.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
