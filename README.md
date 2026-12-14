@@ -86,7 +86,10 @@ Each task's proof is written up in [`docs/port/`](docs/port).
 ## Roadmap
 
 - **Vanilla** (v1.0, done): a complete 1:1 Assetto Corsa 1.16. Fixes for the known gaps above come in 1.0.x releases.
-- **CSP** (next): Custom Shaders Patch support, so CSP cars, tracks and physics work.
+- **CSP** (in progress): Custom Shaders Patch support, so CSP cars, tracks and physics work. In this order:
+  - **Physics** (now): CSP's physics core and its extended tyre model. The first CSP cars are close. The rest of CSP's car physics (suspension, engine, brakes) is a long road after that.
+  - **Online**: servers that need CSP, with AI traffic. Mostly done on the desktop version.
+  - **Look** (not started): CSP's shaders, lights, weather and its new menus.
 - **Enhanced** (after that): the same game with upgraded physics (tyres, aero, soft-body crash damage), plus some chaos (yes, tnt and lava).
 
 ---
