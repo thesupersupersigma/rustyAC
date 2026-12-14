@@ -66,7 +66,9 @@ wait
 # a program that hangs: over its limit, no CPU time, its PID said; and once its shell is gone, still held
 export PROOF_SHORT_LIMIT=3
 hang() { bash "$here/lock.sh" short "$1" timeout 150 python -c "import time; time.sleep(140)" > "$t/$1.txt" 2>&1 & }
-hang g1; hang g2; sleep 4
+hang g1; hang g2
+for _ in $(seq 60); do [ "$(cat "$PROOF_LOCK_DIR".short.?/owner 2> /dev/null | grep -cx 'g[12]')" = 2 ] && break; sleep 1; done
+sleep 4
 run s7 short 8
 has "a hung short run is named with its program's PID" 'over the limit of a short run; its programs: python[^ ]* \(PID [0-9]+\)' s7
 has "and as hung at the second look" 'no CPU time used since the last look' s7
