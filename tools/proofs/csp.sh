@@ -39,7 +39,8 @@
 #                  piece 10's thermal functions, C5l Resume 41)
 #   noblanket tc_thermal  the compound reset (C5l Resume 32): a change forced every 200 steps with tyre blankets off, kinds ~ and +
 #   join tyre step  the tyre step's driver (csp::tyre_driver, C5l) on the game's state, 300 steps: BDC S14 to piece 11 as it drives
-#                  and wet with every path forced, tc_cosmic to piece 8 with the branches no BDC car takes forced; locals and memory, 0 differ
+#                  and wet with every path forced, tc_cosmic to piece 8 with the branches no BDC car takes forced, BDC S14 on the
+#                  builders' blocks carried 300 steps (own, C5l Resume 43); locals and memory, 0 differ
 #   smoke          rustyAC's own CSP mode (Task C5i-a), on CSP's core (--csp-core): both proof cars driven at Spa, the drive replayed twice
 # Quick keys (tools/proofs/quick/csp.txt): the case names above.
 area=csp
@@ -600,9 +601,12 @@ elif keep "join tyre step"; then
     # breaks change its altitude and conditions and +0x6a582b makes a strut's kind 0 so the torque runs); tc_cosmic stays at 8: with the
     # hub lifted its no-contact path asks the layered thermals' grip (+0x8eed90), not ported
     bad=; said=
-    for run in bdc_streetspec_s14_v4:11 bdc_streetspec_s14_v4:11:forced tc_cosmic:8:forced; do
-        IFS=: read -r car pieces forced <<< "$run"
-        n=join_$car${forced:+_forced}; root=; data=; tr=$ac/content/tracks/spa
+    # own (C5l Resume 43, B1): the driver's blocks made by csp::record's builders and carried from step to step,
+    # the reads of bytes no builder made listed (RUSTYAC_CSP_STRICT=all), the builders' first step compared
+    for run in bdc_streetspec_s14_v4:11 bdc_streetspec_s14_v4:11:forced tc_cosmic:8:forced bdc_streetspec_s14_v4:11::own; do
+        IFS=: read -r car pieces forced own <<< "$run"
+        n=join_$car${forced:+_forced}${own:+_own}; root=; data=; tr=$ac/content/tracks/spa; strict=1
+        [ -z "$own" ] || strict=all
         b=6a05f0\&,6a449b\&; [ "$pieces" = 11 ] && b=6a05f0\&,6a5bda\&,6a4d88\&
         [ -z "$forced" ] || b=$b,6a0e78\&,6a27f2\&
         [ -z "$forced" ] || [ "$pieces" != 11 ] || b=$b,6a5483\&,6a549d\&,6a582b\&
@@ -611,7 +615,8 @@ elif keep "join tyre step"; then
         (
             [ -z "$forced" ] || export CSP_ORACLE_JOIN_FORCE=1 CSP_ORACLE_JOIN_PATH=1 CSP_ORACLE_JOIN_HYST=0.02
             [ -z "$forced" ] || [ "$pieces" != 11 ] || export CSP_ORACLE_JOIN_WET=1
-            CSP_ROOT=$root RUSTYAC_CSP_STRICT=1 CSP_ORACLE_JOIN=$pieces CSP_ORACLE_EXT="$(cygpath -wa "$out/runs")\\$n.ext.bin" CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=$b \
+            [ -z "$own" ] || export CSP_ORACLE_JOIN_OWN=1
+            CSP_ROOT=$root RUSTYAC_CSP_STRICT=$strict CSP_ORACLE_JOIN=$pieces CSP_ORACLE_EXT="$(cygpath -wa "$out/runs")\\$n.ext.bin" CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=$b \
                 oracle "$n" --car "$car" ${data:+--car-data "$data"} --track "$tr" --drive "$(cygpath -w "$(drive "$lap")")" --workers 0 --cars 1 --steps 300
         )
         t=$(tr -d '\r' < "$out/runs/$n.txt")
@@ -619,7 +624,10 @@ elif keep "join tyre step"; then
         echo "$t" | grep -q '^drove 300 steps' || bad="$bad; $n: $(why "$out/runs/$n.txt" 'error|panic|exit')"
         echo "$line" | grep -q ': 1200 checks .* 0 differ;' || bad="$bad; $n: ${line:-no join line}"
         [ -z "$forced" ] || ! echo "$line" | grep -qE '(caster|ray|grid|254|255|calls|contact|none|wet|forced|torque) 0[,;]' || bad="$bad; $n: a forced path never ran: $line"
-        said="$said${said:+; }$n pieces 1..=$pieces $(echo "$line" | grep -oE '[0-9]+ checks')"
+        # the builders' first step: equal but for +0x8cd060's two tables at o+0x778 (not ported, no piece reads them)
+        [ -z "$own" ] || [ "$(echo "$t" | sed -n '/^B1 builders (record::build)/,/^B1 builders at/p' | grep -E 'differ [1-9]' | grep -vc '^  obj: .* differ 32 +0x778 ')" = 0 ] || bad="$bad; $n: a builder's block differs"
+        [ -z "$own" ] || echo "$t" | grep -q '^  held table: .* differ 0$' || bad="$bad; $n: no held table line"
+        said="$said${said:+; }$n pieces 1..=$pieces $(echo "$line" | grep -oE '[0-9]+ checks')${own:+, $(echo "$t" | grep -ac 'read but never written') reads unbuilt}"
     done
     if [ -z "$bad" ]; then verdict "join tyre step" IDENTICAL "300 steps each: $said, 0 differ"
     else verdict "join tyre step" DIFFERENT "${bad#; }"; fi
