@@ -144,6 +144,12 @@ pub struct Locals {
     pub row8: bool,
     /// piece 9 tilted the normal (the solve input's pressure ratio is its x then)
     pub tilted: bool,
+    /// piece 10's outputs off the heap
+    pub finished: Option<tyre_force::Finished>,
+    /// piece 11's torque (also on the heap; CSP leaves it at rbp-0x20) and debug page values
+    pub torque: Option<[f32; 3]>,
+    pub debug_dot: Option<f32>,
+    pub debug_travel: Option<f32>,
 }
 
 /// The two halves of a pointer local for [`Locals::stack`].
@@ -208,7 +214,7 @@ impl Locals {
             v.extend([(-0x6f, 1, self.slip as u32), (-0x70, 1, self.weighting as u32), (0x294, 4, self.grid_rays as u32)]);
             v.extend([(0x190, 4, self.reach.to_bits()), (0xa8, 4, self.count as u32)]);
             for k in 0..3 {
-                v.push((-0x20 + 4 * k as isize, 4, self.point_sum[k].to_bits()));
+                v.push((-0x20 + 4 * k as isize, 4, self.torque.map_or(self.point_sum[k], |q| q[k]).to_bits()));
                 v.push((0x270 + 4 * k as isize, 4, self.normal_sum[k].to_bits()));
             }
         }
@@ -673,6 +679,17 @@ pub fn step(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, upto: usize) -
     }
     // 9: the contact and its forces, or none
     l.row8 = !tyre_force::end(h, env, t, w, index, dt, &mut l);
+    if upto < 10 || l.row8 {
+        return l;
+    }
+    // 10: G7 part 1, the thermal step and the rest
+    l.finished = Some(tyre_force::finish(h, env, t, e, dt, &l));
+    if upto < 11 {
+        return l;
+    }
+    // 11: G7 part 2, the spin torque
+    let out = tyre_force::torque(h, env, t, e, &l);
+    (l.torque, l.debug_dot, l.debug_travel) = (out.torque, out.debug_dot, out.debug_travel);
     l
 }
 

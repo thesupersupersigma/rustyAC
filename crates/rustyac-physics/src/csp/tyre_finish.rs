@@ -67,6 +67,21 @@ pub struct Wheel {
     pub t3a0: usize,
 }
 
+macro_rules! wheel_at {
+    ($($f:ident: $t:ty = $o:literal),*) => {
+        impl Wheel {
+            /// The fields of the Tyre at `t` (piece 10's join: its calls work on the heap)
+            pub fn load(m: &impl super::heap::Mem, t: usize) -> Wheel {
+                Wheel { $($f: { let mut b = [0; std::mem::size_of::<$t>()]; m.bytes(t + $o, &mut b); <$t>::from_le_bytes(b) }),* }
+            }
+            pub fn store(&self, h: &mut super::heap::Heap, t: usize) {
+                $(h.write(t + $o, &self.$f.to_le_bytes());)*
+            }
+        }
+    };
+}
+wheel_at!(t0: f32 = 0x0, t4: f32 = 0x4, t8: f32 = 0x8, t10: f32 = 0x10, t1c: f32 = 0x1c, t20: f32 = 0x20, t44: f32 = 0x44, t58: i32 = 0x58, t7c: f32 = 0x7c, t2f4: f32 = 0x2f4, t2fc: f32 = 0x2fc, t304: f32 = 0x304, t30c: u8 = 0x30c, t310: f32 = 0x310, t32c: f32 = 0x32c, t334: f32 = 0x334, t338: f32 = 0x338, t33c: f32 = 0x33c, t340: f32 = 0x340, t344: f32 = 0x344, t348: f32 = 0x348, t41c: f32 = 0x41c, t448: f32 = 0x448, t45c: f32 = 0x45c, t53c: f32 = 0x53c, t564: f32 = 0x564, t5a1: u8 = 0x5a1, t5b0: f32 = 0x5b0, t60c: f32 = 0x60c, t614: f32 = 0x614, t628: i32 = 0x628, t67c: f32 = 0x67c, t680: f32 = 0x680, t684: f32 = 0x684, t854: f32 = 0x854, t3a0: usize = 0x3a0);
+
 /// The extension's +0x308 object, CSP's tyre tester (+0x45f0f0: a car with data/tyre_tester.ini, offline
 /// races only; on while its +8 is set, which no ini does). It overrides wheel 0's speed and every wheel's
 /// pressure from its curves at its +0x10.
@@ -314,7 +329,7 @@ pub fn finish(t: &mut Wheel, i: &FinishIn, c: Calls) -> FinishOut {
 pub struct TorqueIn {
     /// t+0x640 and the extension (r12) both set
     pub has_car: bool,
-    /// r13: the wheel's object in the extension's +0x338 (made when the record's +0x2280 + wheel is set)
+    /// r13: rbp+0x258 at G7 (+0x6a4ec6 / +0x6a504a reload it), the hub the prologue swapped out of +0x3a0 (or 0)
     pub held: usize,
     /// the suspension's type (+0x36): 1 and 3 have no torque, 5 is cosmic
     pub kind: u8,

@@ -1393,6 +1393,8 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x6a_05f0 => join::enter(context, step),
             0x6a_27f2 => join::force_hysteresis(context),
             0x6a_0e78 => join::force_hub(context, step),
+            rva @ (0x6a_5483 | 0x6a_549d) => join::force_air(step, rva == 0x6a_5483),
+            0x6a_582b if join::upto() >= 11 => join::force_kind(context, step),
             rva => join::end(context, step, rva),
         }
     } else if step != usize::MAX && dump == '~' {

@@ -37,7 +37,7 @@ use rustyac_physics::csp::heap::{Heap, Mem};
 use rustyac_physics::csp::record::{self, CarFields, CarImages};
 use rustyac_physics::csp::tyre_d::d;
 use rustyac_physics::csp::tyre_driver::{self, Env};
-use rustyac_physics::csp::tyre_force::EndEnv;
+use rustyac_physics::csp::tyre_force::{EndEnv, FinishEnv};
 use rustyac_physics::csp::tyre_wet::Trails;
 use rustyac_physics::tyre::{Suspension, TorqueModeEx, TyreCar, VanillaTyre};
 use rustyac_physics::{curve::Curve, vecmath::{Mat44f, Vec3f}};
@@ -46,7 +46,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 /// The end break of pieces 1, 2, ... (docs/csp/core.md "C5l Resume 36")
-pub const END: [usize; 9] = [0x6a_0893, 0x6a_0cd7, 0x6a_1438, 0x6a_14c0, 0x6a_27f7, 0x6a_3972, 0x6a_39a8, 0x6a_449b, 0x6a_511d];
+pub const END: [usize; 11] = [0x6a_0893, 0x6a_0cd7, 0x6a_1438, 0x6a_14c0, 0x6a_27f7, 0x6a_3972, 0x6a_39a8, 0x6a_449b, 0x6a_511d, 0x6a_582b, 0x6a_5bda];
 /// the force call, where piece 9 stops for a tyre of VERSION 10 or more (row 8 is not ported)
 pub const FORCES: usize = 0x6a_4d88;
 
@@ -81,6 +81,9 @@ struct Tally {
     heights: [usize; 4],
     /// piece 9: contact, none, stopped at row 8, force calls, the normal tilted, water on the tyre
     ends: [usize; 6],
+    /// piece 10: G7's debug page written, the sectors' heat ran, its average, blankets on, the air forced;
+    /// piece 11: a torque (G7's r13, the swapped hub, is 0 on 4305: no CSP code sets t+0x5a4 bit 2)
+    finish: [usize; 6],
 }
 static TALLY: Mutex<Option<Tally>> = Mutex::new(None);
 
@@ -103,6 +106,7 @@ pub unsafe fn force_call(context: usize, at: usize) -> bool {
         match slot {
             0x18 => a.extend([(r(0xc0) as u8 != 0) as u32, (read::<u8>(rsp + 0x28) != 0) as u32]),
             0xc0 => a.extend(v(r(0xc0))),
+            0x20 => a.truncate(3),
             _ => {}
         }
         calls.push((slot, a));
@@ -136,11 +140,16 @@ impl Suspension for GameHub<'_> {
     fn add_force_at_pos(&mut self, force: &Vec3f, pos: &Vec3f, driven: bool, steer: bool) {
         self.1.borrow_mut().push((0x18, [&words(force)[..], &words(pos), &[driven as u32, steer as u32]].concat()));
     }
-    fn add_torque(&mut self, _torque: &Vec3f) {
-        unreachable!("no piece so far turns the hub");
+    fn add_torque(&mut self, torque: &Vec3f) {
+        self.1.borrow_mut().push((0x20, words(torque).to_vec()));
     }
     fn get_hub_angular_velocity(&mut self) -> Vec3f {
-        unreachable!("acs's addTyreForces does not ask");
+        let mut r = [0f32; 3];
+        unsafe {
+            let f: extern "C" fn(usize, *mut f32) -> usize = std::mem::transmute(read::<usize>(read::<usize>(self.0) + 0x38));
+            f(self.0, r.as_mut_ptr());
+        }
+        Vec3f::new(r[0], r[1], r[2])
     }
     fn add_local_force_and_torque(&mut self, force: &Vec3f, torque: &Vec3f, drive: &Vec3f) {
         self.1.borrow_mut().push((0xc0, [words(force), words(torque), words(drive)].concat()));
@@ -162,10 +171,10 @@ impl TyreCar for GameCar<'_> {
         TorqueModeEx::from_i32(unsafe { read(self.0 + 0x3d10) })
     }
     fn is_sleeping(&self) -> bool {
-        unreachable!("not in the force call")
+        unsafe { read::<i32>(self.0 + 0x3d94) > read::<i32>(self.0 + 0x3e28) }
     }
     fn get_speed(&self) -> f32 {
-        unreachable!("not in the force call")
+        unsafe { read(self.0 + 0x3e90) }
     }
     fn dynamic_grip_level(&self) -> f32 {
         unsafe { read(self.engine::<usize>(0x198) + 0x128) }
@@ -176,14 +185,15 @@ impl TyreCar for GameCar<'_> {
     fn mechanical_damage_rate(&self) -> f32 {
         self.engine(0x108)
     }
+    // piece 10's thermal step
     fn ambient_temperature(&self) -> f32 {
-        unreachable!("not in the force call")
+        self.engine(0x100)
     }
     fn road_temperature(&self) -> f32 {
-        unreachable!("not in the force call")
+        self.engine(0x104)
     }
     fn allow_tyre_blankets(&self) -> bool {
-        unreachable!("not in the force call")
+        self.engine::<u8>(0xb8) != 0
     }
     fn body_get_velocity(&mut self) -> Vec3f {
         let (body, mut r) = (self.body(), [0f32; 3]);
@@ -215,6 +225,11 @@ unsafe fn port_tyre(t: usize) -> VanillaTyre {
     let m = &mut tyre.model_data;
     (m.wear_curve, m.dy_load_curve, m.dx_load_curve, m.d_camber_curve) = (curve(t + 0xb0), curve(t + 0x138), curve(t + 0x1b8), curve(t + 0x260));
     tyre.thermal_model = crate::heat::thermal_model(t + 0x420);
+    // piece 10 runs acs's thermal step: buildTyre's links and the performance curve
+    let m = &mut tyre.thermal_model;
+    m.patches.clear();
+    m.build_tyre(None);
+    m.performance_curve = curve(t + 0x460);
     tyre
 }
 /// the builder's comparison with the game's car blocks, once
@@ -263,7 +278,7 @@ unsafe fn build(h: &mut Heap, e: usize, c: &CarImages) {
     }
 }
 
-fn upto() -> usize {
+pub fn upto() -> usize {
     std::env::var("CSP_ORACLE_JOIN").ok().and_then(|v| v.parse().ok()).unwrap_or(2).clamp(1, END.len())
 }
 
@@ -368,6 +383,55 @@ pub unsafe fn force_hub(context: usize, step: usize) {
 }
 
 /// At the cast's call: rbp+0x290, which the step leaves 0.
+/// piece 11's debug page values before the step (no float CSP writes there has these bits)
+const UNSET: u32 = 0xffff_dead;
+
+/// `CSP_ORACLE_JOIN_FORCE` at +0x6a582b (G7 part 2): a strut's or a multilink's kind (1, 3: no torque) made 0 on odd
+/// steps, so the torque, its debug dot and the hub's torque call run.
+pub unsafe fn force_kind(context: usize, step: usize) {
+    let t = read::<usize>(context + 0xf0);
+    if std::env::var_os("CSP_ORACLE_JOIN_FORCE").is_none() || step.is_multiple_of(2) || read::<usize>(t + 0x640) == 0 {
+        return;
+    }
+    let susp = read::<usize>(read::<usize>(read::<usize>(t + 0x640) + 0x2c88) + 8 * read::<i32>(t + 0x628) as usize);
+    if matches!(read::<u8>(susp + 0x36), 1 | 3) {
+        *KIND.lock().unwrap() = Some((susp + 0x36, read::<u8>(susp + 0x36)));
+        ((susp + 0x36) as *mut u8).write(0);
+    }
+}
+/// `force_kind`'s byte and its kind, put back as the end break starts: the port's pieces before 11 run then
+static KIND: Mutex<Option<(usize, u8)>> = Mutex::new(None);
+
+/// What `force_air` put in for this step's G7 call: the altitude it read, whether the conditions were taken away
+static AIR: Mutex<Option<(f32, bool)>> = Mutex::new(None);
+/// `CSP_ORACLE_JOIN_AIR=1` (breaks +0x6a5483 and +0x6a549d, around G7's call of +0xb102a0): by step % 4 the
+/// altitude global (+0x27fa4e0) NaN or 1500 m, or no conditions (+0x2814e40 null); put back at its return.
+pub unsafe fn force_air(step: usize, before: bool) {
+    let dll = crate::DLL_BASE.load(Ordering::Relaxed);
+    let (alt, conds) = (dll + 0x27f_a4e0, dll + 0x281_4e40);
+    let mut saved = AIR_SAVED.lock().unwrap();
+    if !before {
+        for (at, v) in saved.drain(..).rev() {
+            std::ptr::copy_nonoverlapping(v.as_ptr(), at as *mut u8, v.len());
+        }
+        return;
+    }
+    let mut put = |at: usize, v: &[u8]| {
+        saved.push((at, std::slice::from_raw_parts(at as *const u8, v.len()).to_vec()));
+        std::ptr::copy_nonoverlapping(v.as_ptr(), at as *mut u8, v.len());
+    };
+    match step % 4 {
+        1 => put(alt, &f32::NAN.to_le_bytes()),
+        2 => put(alt, &1500f32.to_le_bytes()),
+        3 => put(conds, &0usize.to_le_bytes()),
+        _ => return,
+    }
+    *AIR.lock().unwrap() = Some((read(alt), read::<usize>(conds) == 0));
+    AIR_FORCED.store(true, Ordering::Relaxed);
+}
+static AIR_FORCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static AIR_SAVED: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
+
 pub unsafe fn force_hysteresis(context: usize) {
     if let Ok(v) = std::env::var("CSP_ORACLE_JOIN_HYST") {
         ((read::<usize>(context + 0xa0) + 0x290) as *mut f32).write(v.parse().expect("CSP_ORACLE_JOIN_HYST"));
@@ -377,7 +441,7 @@ pub unsafe fn force_hysteresis(context: usize) {
 /// The blocks the driver may have made (the vectors, the held list, the mix slot's object): what the
 /// port's pointer holds against the game's, then the game's pointers on the heap, so the blocks that
 /// hold them compare as they are. Returns the differences and how many moved.
-unsafe fn follow(h: &mut Heap, e: usize, w: usize, held: usize, meshes: &[usize], l: &mut tyre_driver::Locals) -> (Vec<String>, usize) {
+unsafe fn follow(h: &mut Heap, e: usize, t: usize, w: usize, held: usize, meshes: &[usize], l: &mut tyre_driver::Locals) -> (Vec<String>, usize) {
     let obj = h.ptr(e + 0x210);
     let (mut bad, mut moves) = (Vec::new(), 0);
     // (the pointer's address on the heap, in the game, bytes held, its pointers, name)
@@ -400,6 +464,12 @@ unsafe fn follow(h: &mut Heap, e: usize, w: usize, held: usize, meshes: &[usize]
     }
     all.push((held + 8 * w, held + 8 * w, 1024, 1, "held list"));
     all.push((e + 0x338 + 8 * w, e + 0x338 + 8 * w, 200, 1, "mix"));
+    if upto() >= 10 {
+        // (the tread's sectors: made by the sectors' heat on a car's first step)
+        for (at, name) in [(t + 0x428, "thermal patches"), (obj + 0xf8 + 24 * w, "row 10 weights"), (obj + 0x98 + 24 * w, "row 10 triples"), (obj + 0x38 + 24 * w, "tread sectors")] {
+            all.push((at, at, h.ptr(at + 8) - h.ptr(at), 3, name));
+        }
+    }
     for (at, game_at, n, pointers, name) in all {
         let (p, g) = (h.ptr(at), read::<usize>(game_at));
         if p == 0 || g == 0 {
@@ -452,6 +522,12 @@ pub unsafe fn enter(context: usize, step: usize) {
         return;
     }
     let w = read::<i32>(t + 0x628) as usize;
+    if upto() >= 11 {
+        let page = std::mem::transmute::<usize, extern "C" fn() -> usize>(dll + 0x72_d200)();
+        for at in [0x184, 0x22d0] {
+            ((page + at + 4 * w) as *mut u32).write(UNSET);
+        }
+    }
     force(e, read::<usize>(e + 0x210), w, step, compounds);
     force_path(dll, t, e, step);
     if std::env::var_os("CSP_ORACLE_JOIN_WET").is_some() {
@@ -502,6 +578,10 @@ pub unsafe fn enter(context: usize, step: usize) {
     if read::<usize>(tread) != read::<usize>(tread + 8) {
         copy(&mut h, read::<usize>(tread), span(tread));
     }
+    // piece 10's: G7's volume holder of the axle (a curve, or none and a constant at +8)
+    if upto() >= 10 {
+        copy(&mut h, read::<usize>(read::<usize>(obj + 0x20) + 0x190 + 8 * (w / 2)), 0x10);
+    }
     let relax = obj + 0x2080 + 24 * w;
     let mut vectors = vec![(read::<usize>(relax), span(relax)), (read::<usize>(held + 8 * w), 1024), (read::<usize>(e + 0x338 + 8 * w), 200)];
     let mut lists = vec![(e + 0x358 + 16 * w, 28), (e + 0x398 + 16 * w, 24), (e + 0x3d8 + 16 * w, 4)];
@@ -512,6 +592,10 @@ pub unsafe fn enter(context: usize, step: usize) {
     }
     for at in (read::<usize>(relax)..read::<usize>(relax + 8)).step_by(32) {
         vectors.push((read(at + 8), span(at + 8)));
+    }
+    // piece 10's: the thermal patches, row 10's weights and triples
+    if upto() >= 10 {
+        vectors.extend([t + 0x428, obj + 0xf8 + 24 * w, obj + 0x98 + 24 * w].map(|v| (read::<usize>(v), span(v))));
     }
     for (at, n) in vectors {
         if at != 0 {
@@ -529,6 +613,9 @@ pub unsafe fn enter(context: usize, step: usize) {
         let (hub, body) = (read::<usize>(t + 0x3a0), read::<usize>(car + 0x118));
         let slot = |object: usize, at: usize| (at, read::<usize>(read::<usize>(object) + at));
         let mut fns = vec![slot(hub, 0x18), slot(hub, 0xc0), slot(body, 0xf8)];
+        if upto() >= 11 {
+            fns.push(slot(hub, 0x20));
+        }
         // row 7 on a cosmic suspension: [suspension+0x78]+8's slot +0x110
         let susp = read::<usize>(read::<usize>(car + 0x2c88) + 8 * w);
         if read::<u8>(susp + 0x36) == 5 && read::<u8>(read::<usize>(susp + 0x78)) != 0 {
@@ -541,6 +628,7 @@ pub unsafe fn enter(context: usize, step: usize) {
 
 pub unsafe fn end(context: usize, step: usize, at: usize) {
     let t = read::<usize>(context + 0xf0);
+    let forced_kind = KIND.lock().unwrap().take().map(|(at, kind)| ((at as *mut u8).write(kind), 0).1);
     // the force call ends piece 9 for a tyre of VERSION 10 or more alone
     if at == FORCES && read::<i32>(t + 0x58) < 10 {
         return;
@@ -575,6 +663,8 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
     let (to_local, to_world) = (turn(0x68), turn(0x60));
     let cosmic = |f: [f32; 3], at: [f32; 3]| mine.borrow_mut().push((0x110, [f, at].concat().into_iter().map(f32::to_bits).collect()));
     let susp = read::<usize>(read::<usize>(read::<usize>(t + 0x640) + 0x2c88) + 8 * read::<i32>(t + 0x628) as usize);
+    // piece 10's air: [[e+0x228]] (its +0x418 the place), the conditions, what CSP_ORACLE_JOIN_AIR forced
+    let (place, conds, air) = (read::<usize>(read::<usize>(e + 0x228)), read::<usize>(dll + 0x281_4e40), AIR.lock().unwrap().take());
     let (car, caster, casts) = (read::<usize>(t + 0x640), read::<usize>(t + 0x5a8), std::cell::Cell::new(0));
     let env = Env {
         extended,
@@ -628,11 +718,39 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
             trails: &trails,
             feel,
             avatar,
+            finish: FinishEnv {
+                brakes_limit: read::<u8>(dll + 0x280_3206) != 0,
+                altitude: air.map_or(read(dll + 0x27f_a4e0), |a| a.0),
+                conditions: (conds != 0 && !air.is_some_and(|a| a.1)).then(|| [read(conds + 0x100), read(conds + 0x104), read(conds + 0x164)]),
+                y: read(place + 0x41c),
+                height: &|| {
+                    let hook: extern "C" fn(usize, *const [f32; 3]) -> f32 = std::mem::transmute(dll + 0x115_0ae0);
+                    hook(read(read::<usize>(place + 0x320) + 0xf80), (place + 0x418) as *const [f32; 3])
+                },
+                volume: &|p| {
+                    let o = read::<usize>(e + 0x210);
+                    let holder = read::<usize>(read::<usize>(o + 0x20) + 0x190 + 8 * (read::<i32>(t + 0x628) / 2) as usize);
+                    let value: extern "C" fn(usize, *const [f32; 2]) -> f32 = std::mem::transmute(dll + 0x14a_6100);
+                    value(read(holder), &p)
+                },
+                tagged: &|c| crate::dload::tagged(dll, c),
+                kind: forced_kind.unwrap_or(read(susp + 0x36)),
+                axis: &|| {
+                    let f: extern "C" fn(usize, *mut f32, *mut f32) -> usize = std::mem::transmute(read::<usize>(read::<usize>(susp) + 0xa8));
+                    let (mut a, mut b) = ([0f32; 3], [0f32; 3]);
+                    f(susp, a.as_mut_ptr(), b.as_mut_ptr());
+                    b
+                },
+                travel: &|| {
+                    let f: extern "C" fn(usize) -> *const f32 = std::mem::transmute(read::<usize>(read::<usize>(susp) + 0x48));
+                    *f(susp)
+                },
+            },
         },
     };
     let mix_before = h.ptr(e + 0x338 + 8 * h.i32(t + 0x628) as usize);
     let mut l = tyre_driver::step(&mut h, &env, t, e, dt, k - skip() as usize);
-    let (vectors, moves) = follow(&mut h, e, read::<i32>(t + 0x628) as usize, held, &meshes, &mut l);
+    let (vectors, moves) = follow(&mut h, e, t, read::<i32>(t + 0x628) as usize, held, &meshes, &mut l);
     // getDY / getDX on a Tyre with +0x829 set: acs's Curve builds its cubic spline at its first reading
     // (`cubicSplineReady` +0x3c, `cSpline` +0x40..+0x80). The port's Curve holds the same cache off the
     // heap, so only on the step that sets the flag are the game's bytes taken
@@ -696,6 +814,35 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
         let (game, port) = (crate::wet::trail_words(dll), &trails.borrow().0);
         bad.extend((0..game.len()).filter(|&i| game[i] != port[i]).take(4).map(|i| format!("trail word {i:#x} {:#x}/{:#x}", game[i], port[i])));
     }
+    if k >= 10 && !l.row8 {
+        match l.finished {
+            Some(f) => {
+                let page = std::mem::transmute::<usize, extern "C" fn() -> usize>(dll + 0x72_d200)();
+                let w = read::<i32>(t + 0x628) as usize;
+                let mut want = vec![("slip", page + 0x194 + 4 * w, f.out.slip_deg)];
+                if let Some(d) = f.out.debug {
+                    want.extend([("+0x174", page + 0x174 + 4 * (w / 2), d[0]), ("+0x17c", page + 0x17c + 4 * (w / 2), d[1]), ("+0x2460", page + 0x2460 + 4 * w, d[2])]);
+                }
+                if let Some(s) = f.sectors {
+                    want.extend([("sum", page + 0xf8 + 4 * w, s.sum), ("weight", page + 0x118 + 4 * w, s.weight)]);
+                    want.extend(s.average.map(|a| ("average", page + 0x108 + 4 * w, a)));
+                }
+                bad.extend(want.iter().filter(|(_, at, v)| read::<u32>(*at) != v.to_bits()).map(|(n, at, v)| format!("debug page {n} (CSP/port) {:#x}/{:#x}", read::<u32>(*at), v.to_bits())));
+            }
+            None => bad.push("piece 10 did not run".into()),
+        }
+    }
+    if k >= 11 && !l.row8 {
+        let page = std::mem::transmute::<usize, extern "C" fn() -> usize>(dll + 0x72_d200)();
+        let w = read::<i32>(t + 0x628) as usize;
+        // (`enter` put UNSET there: a value the port does not write shows)
+        for (v, at, n) in [(l.debug_dot, 0x184, "dot"), (l.debug_travel, 0x22d0, "travel")] {
+            let csp = read::<u32>(page + at + 4 * w);
+            if csp != v.map_or(UNSET, f32::to_bits) {
+                bad.push(format!("debug page {n} (CSP/port) {csp:#x}/{:#x}", v.map_or(UNSET, f32::to_bits)));
+            }
+        }
+    }
     let locals = bad.len();
     bad.extend(vectors);
     for (at, n) in blocks {
@@ -725,6 +872,10 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
     if k >= 9 {
         [l.found, !l.found, l.row8, false, l.tilted, h.f32(t + 0x54) > 0.0].iter().enumerate().for_each(|(k, &r)| tally.ends[k] += r as usize);
         tally.ends[3] += calls.len();
+    }
+    if let (true, Some(f)) = (k >= 10, l.finished) {
+        let blanket = h.u8(t + 0x64c) != 0;
+        [f.out.debug.is_some(), f.sectors.is_some(), f.sectors.is_some_and(|s| s.average.is_some()), blanket, AIR_FORCED.swap(false, Ordering::Relaxed), k >= 11 && l.debug_dot.is_some()].iter().enumerate().for_each(|(k, &r)| tally.finish[k] += r as usize);
     }
     tally.moved += moves;
     tally.splines += splines;
@@ -767,6 +918,8 @@ pub fn finish() -> String {
         let caught = if upto() != 7 { caught } else { format!("{caught}, hit by either ray {}", t.paths[4]) };
         let caught = if upto() < 8 { caught } else { format!("{caught}; height 0 {}, 1 to 254 {}, 255 {}, track caster calls {}", t.heights[0], t.heights[1], t.heights[2], t.heights[3]) };
         let caught = if upto() < 9 { caught } else { format!("{caught}; contact {}, none {}, stopped at row 8 {}, force calls {}, tilted {}, wet {}", t.ends[0], t.ends[1], t.ends[2], t.ends[3], t.ends[4], t.ends[5]) };
+        let caught = if upto() < 10 { caught } else { format!("{caught}; G7 debug page {}, sectors' heat {}, its average {}, blankets on {}, air forced {}", t.finish[0], t.finish[1], t.finish[2], t.finish[3], t.finish[4]) };
+        let caught = if upto() < 11 { caught } else { format!("{caught}; torque {}", t.finish[5]) };
         format!("{caught}; WHEEL_CAR_CONTACTS (off) is the open part: its contact source is not ported; load-curve splines built {}; {}", t.splines, names.iter().zip(t.process).map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", "))
     };
     format!("{built}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())

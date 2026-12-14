@@ -21,7 +21,11 @@ use super::tyre_proc::{f, Mix};
 use super::tyre_slip::{self, slip_vel, SlipOut};
 use super::tyre_wet::{wet_grip, Trails, WetEnv};
 use crate::vecmath::{Mat44f, Vec3f};
-use crate::tyre::{ForceHooks, SurfaceDef, Suspension, TyreCar, TyreModelInput, VanillaTyre};
+use crate::tyre::{ForceHooks, SurfaceDef, Suspension, ThermalHooks, TyreCar, TyreModelInput, VanillaTyre, VanillaTyreThermalModel};
+use super::tyre_finish::{self, Calls, FinishIn, FinishOut, TorqueCalls, TorqueIn, TorqueOut, Wheel};
+use super::tyre_heat::{add_thermal_input, step_grip, HeatIn};
+use super::tyre_sectors::{sectors, SectorsIn};
+use super::tyre_therm::{self, SectorsDebug};
 use std::cell::{Cell, RefCell};
 
 /// What piece 9 reads or calls that is not on the heap.
@@ -43,6 +47,30 @@ pub struct EndEnv<'a> {
     pub trails: &'a RefCell<Trails>,
     pub feel: [f32; 3],
     pub avatar: Option<[f32; 2]>,
+    /// piece 10's: see [`FinishEnv`]
+    pub finish: FinishEnv<'a>,
+}
+
+/// What piece 10 (G7 part 1) reads or calls that is not on the heap.
+pub struct FinishEnv<'a> {
+    /// PhysicsEngine's brakes-limit byte (+0x2803206)
+    pub brakes_limit: bool,
+    /// +0xb102a0's inputs as G7 calls it (flag 1): the altitude global (+0x27fa4e0), the conditions'
+    /// ambient, road and wind (none: 20, 20, 0), the y of [[e+0x228]]+0x418 and the plane's height there
+    /// (+0x1150ae0; 0.5 without the object)
+    pub altitude: f32,
+    pub conditions: Option<[f32; 3]>,
+    pub y: f32,
+    pub height: &'a dyn Fn() -> f32,
+    /// +0x14a6100 on the volume holder's table at the point (not ported)
+    pub volume: &'a dyn Fn([f32; 2]) -> f32,
+    /// the thread's scale for a tagged curve (+0x5ad680), by the curve's address
+    pub tagged: &'a dyn Fn(usize) -> Option<f32>,
+    /// piece 11's: the wheel's suspension (the car's +0x2c88): its type (+0x36), vtable +0xa8's second
+    /// vector and +0x48's float (its matrix, angular velocity and torque are `hub`'s)
+    pub kind: u8,
+    pub axis: &'a dyn Fn() -> [f32; 3],
+    pub travel: &'a dyn Fn() -> f32,
 }
 
 fn v3(v: [f32; 3]) -> Vec3f {
@@ -461,4 +489,239 @@ pub fn end(h: &mut Heap, env: &Env, t: usize, w: usize, index: usize, dt: f32, l
         env.end.car.borrow_mut().body_add_force_at_local_pos(&v3(force), &Vec3f::default());
     }
     true
+}
+
+/// The thermal patches' temperature and input (+0x18, +0x1c of each 40 bytes at t+0x428) between the
+/// heap and the port's model (its links are the port's own: `buildTyre`'s).
+fn patches(h: &mut Heap, t: usize, m: &mut VanillaTyreThermalModel, out: bool) {
+    let p = h.ptr(t + 0x428);
+    assert_eq!((h.ptr(t + 0x430) - p) / 40, m.patches.len(), "the thermal patches");
+    for (k, x) in m.patches.iter_mut().enumerate() {
+        let at = p + 40 * k + 0x18;
+        if out {
+            h.set_f32(at, x.t);
+            h.set_f32(at + 4, x.input_t);
+        } else {
+            (x.t, x.input_t) = (h.f32(at), h.f32(at + 4));
+        }
+    }
+}
+
+/// MSVC's `_Calculate_growth`: half as much again, at least `want`
+fn growth(cap: usize, want: usize) -> usize {
+    (cap + cap / 2).max(want)
+}
+
+/// The `std::vector` at `v` (elements of `size` bytes) set to `data`: `assign(n, 0)` then written, or with
+/// `push` `clear` and a `push_back` each; MSVC's growth either way (row 10's two vectors).
+fn set_vector(h: &mut Heap, v: usize, data: &[u8], size: usize, push: bool) {
+    let n = data.len() / size;
+    let (mut begin, mut cap) = (h.ptr(v), (h.ptr(v + 16) - h.ptr(v)) / size);
+    if push {
+        for len in 0..n {
+            if len == cap {
+                cap = growth(cap, len + 1);
+                // (the elements are written once below)
+                begin = super::tyre_driver::moved(h, begin, cap * size, 0);
+            }
+        }
+    } else if n > cap {
+        cap = growth(cap, n);
+        if begin != 0 {
+            h.free(begin);
+        }
+        begin = h.alloc(cap * size);
+    }
+    if n > 0 {
+        h.write(begin, data);
+    }
+    h.set_ptr(v, begin);
+    h.set_ptr(v + 8, begin + n * size);
+    h.set_ptr(v + 16, begin + cap * size);
+}
+
+/// CSP's hooks in acs's stepThermalModel on a record with no thermal block (its +0x238 is 0: the BDC
+/// cars): addThermalInput's body (+0x6ae3f0); the step hook (+0x6adb60) runs acs's step, then puts the
+/// practical temperature (+0x6ad790: acs's without a block) at +0xc8 and the grip curve there at +0xc4;
+/// the blankets (+0x6a6fe0) set the temperature through setTemperature's hook (+0x6adcc0, mask 15).
+struct Thermal<'h, 'a> {
+    h: &'h mut Heap,
+    env: &'h Env<'a>,
+    car: &'h dyn TyreCar,
+    t: usize,
+    e: usize,
+    blocks: i32,
+}
+
+impl ThermalHooks for Thermal<'_, '_> {
+    fn add_input(&mut self, m: &mut VanillaTyreThermalModel, xpos: f32, pressure_rel: f32, temp: f32) {
+        let model = self.t + 0x420;
+        let mut code = [0; 2];
+        self.h.bytes(model + 0xde, &mut code);
+        let i = HeatIn { elements: m.elements, stripes: m.stripes, phase: m.phase, spread_k: m.camber_spread_k, car: self.h.ptr(model + 0xd0) != 0, road_code: u16::from_le_bytes(code), road: self.env.road, xpos, pressure: pressure_rel, temp };
+        let mut inputs: Vec<f32> = m.patches.iter().map(|p| p.input_t).collect();
+        add_thermal_input(&i, &mut inputs);
+        m.patches.iter_mut().zip(inputs).for_each(|(p, x)| p.input_t = x);
+    }
+    fn step(&mut self, m: &mut VanillaTyreThermalModel, dt: f32, angular_speed: f32, camber_rad: f32) {
+        if self.blocks != 0 {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            unproven(&ONCE, "CSP's thermal step with thermal blocks: acs's kept");
+        }
+        m.step(dt, angular_speed, camber_rad, Some(self.car));
+        let practical = m.get_practical_temp(camber_rad);
+        let c = &m.performance_curve;
+        m.thermal_mult_d = step_grip(practical, 0.0, c.references(), c.values(), (self.env.end.finish.tagged)(self.t + 0x460));
+        m.practical_temp = practical;
+    }
+    fn blankets(&mut self, t: &mut VanillaTyre) {
+        put(self.h, self.t, t);
+        let v = tyre_therm::blankets(self.h, self.t, self.e);
+        take(self.h, self.t, t);
+        if let Some(v) = v {
+            if self.blocks >= 1 {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                unproven(&ONCE, "the blankets' temperature on CSP's thermal objects");
+            }
+            t.thermal_model.set_temperature(v);
+        }
+    }
+}
+
+/// What piece 10 leaves besides the heap: G7's own outputs (its debug page values) and the sectors' heat's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Finished {
+    pub out: FinishOut,
+    pub sectors: Option<SectorsDebug>,
+}
+
+/// Piece 10 (+0x6a511d to +0x6a582b): G7 part 1 (`tyre_finish::finish`) on the heap's Tyre, every call the
+/// port's: acs's stepRotationMatrix, stepGrainBlister and stepFlatSpot on the port's tyre, row 10 into the
+/// record's vectors, the thermal step's body with acs's stepThermalModel under CSP's hooks ([`Thermal`])
+/// and the sectors' heat, the air's pressure. The record's torque is used up (+0x2270 0), the brake goes to +0x2120.
+pub fn finish(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, l: &Locals) -> Finished {
+    let (o, w) = (h.ptr(e + 0x210), h.i32(t + 0x628) as usize);
+    let f = &env.end.finish;
+    let i = tyre_finish::with_mem(h, t, e, FinishIn { cosmic: env.end.cosmic.is_some(), brakes_limit: f.brakes_limit, dt, locals: l.saved, ..FinishIn::default() });
+    let blocks = h.i32(o + 0x238);
+    let heap = RefCell::new(h);
+    let sectors_debug = Cell::new(None);
+    // a call of acs's on the port's tyre: the Tyre in and out through the image
+    let acs = |wh: &mut Wheel, f: &dyn Fn(&mut VanillaTyre, &dyn TyreCar)| {
+        let h = &mut **heap.borrow_mut();
+        wh.store(h, t);
+        let mut tyre = env.end.tyre.borrow_mut();
+        take(h, t, &mut tyre);
+        f(&mut tyre, &*env.end.car.borrow());
+        put(h, t, &mut tyre);
+        *wh = Wheel::load(h, t);
+    };
+    let mut wh = Wheel::load(*heap.borrow(), t);
+    macro_rules! not_ported {
+        ($what:expr) => {{
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            unproven(&ONCE, $what);
+        }};
+    }
+    let out = tyre_finish::finish(
+        &mut wh,
+        &i,
+        Calls {
+            cosmic_speed: &mut |_| not_ported!("the cosmic suspension's own wheel speed (+0x69e640's cosmic path)"),
+            override_curve: &|_, x| {
+                not_ported!("the tyre tester's curves (e+0x308)");
+                x
+            },
+            rotation: &mut |wh| acs(wh, &|t, car| t.step_rotation_matrix(dt, Some(car))),
+            tail: &mut |wh| {
+                let h = &mut **heap.borrow_mut();
+                wh.store(h, t);
+                let (_, weights, triples) = sectors(&SectorsIn { length: h.f32(o + 0x270 + 4 * w), radius: h.f32(t + 0x10), angle: h.f64(t + 0x440), n: h.i32(t + 0x420), m: h.i32(t + 0x424) });
+                set_vector(h, o + 0xf8 + 24 * w, &weights.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(), 4, false);
+                set_vector(h, o + 0x98 + 24 * w, &triples.iter().flatten().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>(), 12, true);
+                *wh = Wheel::load(h, t);
+            },
+            thermal: &mut |wh| {
+                let h = &mut **heap.borrow_mut();
+                wh.store(h, t);
+                tyre_therm::body(h, t, e, dt, &mut || env.hub, &mut |h, call| match call {
+                    tyre_therm::Call::Vanilla => {
+                        let mut tyre = env.end.tyre.borrow_mut();
+                        take(h, t, &mut tyre);
+                        patches(h, t, &mut tyre.thermal_model, false);
+                        let car = env.end.car.borrow();
+                        tyre.step_thermal_model(dt, Some(&*car), Some(&mut Thermal { h, env, car: &*car, t, e, blocks }));
+                        put(h, t, &mut tyre);
+                        patches(h, t, &mut tyre.thermal_model, true);
+                    }
+                    tyre_therm::Call::Sectors => {
+                        // getCurrentCPTemp's hook is acs's own with three thermal blocks or fewer
+                        if blocks > 3 {
+                            not_ported!("the weight's cp temperature on CSP's thermal layers");
+                        }
+                        sectors_debug.set(tyre_therm::sector_heat(h, o, t, dt, |h| tyre_therm::weight(h, o, t, || env.end.tyre.borrow().thermal_model.get_current_cp_temp(h.f32(t + 0x2f0)))));
+                    }
+                    _ => not_ported!("CSP's own thermal step (a record with thermal blocks)"),
+                });
+                *wh = Wheel::load(h, t);
+            },
+            air: &mut || {
+                let [ambient, road, wind] = f.conditions.unwrap_or([20.0, 20.0, 0.0]);
+                super::air::pressure(f.altitude, f.y, ambient, road, wind, (f.height)())
+            },
+            volume: &|p| {
+                not_ported!("the volume holder's table (+0x14a6100): the game's");
+                (f.volume)(p)
+            },
+            override_pressure: &|x| {
+                not_ported!("the tyre tester's pressure (e+0x308)");
+                x
+            },
+            grain: &mut |wh| acs(wh, &|t, car| t.step_grain_blister(dt, t.total_hub_velocity, Some(car))),
+            flat_spot: &mut |wh| acs(wh, &|t, car| t.step_flat_spot(dt, t.total_hub_velocity, Some(car))),
+        },
+    );
+    let h = heap.into_inner();
+    wh.store(h, t);
+    h.set_f32(o + 0x2270 + 4 * w, 0.0);
+    h.set_f32(o + 0x2120 + 4 * w, out.brake);
+    Finished { out, sectors: sectors_debug.get() }
+}
+
+/// Piece 11 (+0x6a582b to +0x6a5bda): G7 part 2 (`tyre_finish::torque`) on the heap's Tyre: the wheel's spin
+/// torque on its suspension (`hub.add_torque`, vtable +0x20) and into record e's +0x498 + 12·wheel. r13 here is
+/// rbp+0x258 (reloaded at +0x6a4ec6 / +0x6a504a): the hub the prologue swapped out, put back in the Tyre's +0x3a0. A cosmic suspension's calls are not ported.
+pub fn torque(h: &mut Heap, env: &Env, t: usize, e: usize, l: &Locals) -> TorqueOut {
+    let (car, w) = (h.ptr(t + 0x640), h.i32(t + 0x628) as usize);
+    let f = &env.end.finish;
+    let has_car = car != 0 && e != 0;
+    if has_car && f.kind == 5 {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        unproven(&ONCE, "G7 part 2 on a cosmic suspension");
+    }
+    let i = TorqueIn { has_car, held: l.hub_set, kind: f.kind, wheel_bodies: env.end.cosmic.is_some(), split: None, car_3e34: if car != 0 { h.f32(car + 0x3e34) } else { 0.0 }, debug: e != 0 && h.i32(e + 0xb0) == 0 };
+    let mut wh = Wheel::load(h, t);
+    let hub = &env.end.hub;
+    let out = tyre_finish::torque(
+        &mut wh,
+        &i,
+        TorqueCalls {
+            axis: &mut || (f.axis)(),
+            matrix: &mut || {
+                let m = hub.borrow_mut().get_hub_world_matrix().m[0];
+                [m[0], m[1], m[2]]
+            },
+            angular: &mut || a3(&hub.borrow_mut().get_hub_angular_velocity()),
+            apply: &mut |v| hub.borrow_mut().add_torque(&v3(v)),
+            split: &mut |_| {},
+            hub: &mut || 0.0,
+            angles: &mut || [0.0; 2],
+            travel: &mut || (f.travel)(),
+        },
+    );
+    wh.store(h, t);
+    if let Some(v) = out.torque {
+        h.write(e + 0x498 + 12 * w, &v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>());
+    }
+    out
 }

@@ -133,6 +133,16 @@ pub(crate) trait ForceHooks {
     fn dirty(&mut self, t: &mut VanillaTyre, hub: &mut dyn Suspension);
 }
 
+/// CSP's hooks inside `Tyre::stepThermalModel` (`csp::tyre_driver`, piece 10); without them acs's own run.
+pub(crate) trait ThermalHooks {
+    /// `thermalModel.addThermalInput(xpos, pressureRel, temp)` (CSP replaces its body)
+    fn add_input(&mut self, m: &mut VanillaTyreThermalModel, xpos: f32, pressure_rel: f32, temp: f32);
+    /// `thermalModel.step(dt, angularSpeed, camberRAD)` (CSP's hook runs acs's inside)
+    fn step(&mut self, m: &mut VanillaTyreThermalModel, dt: f32, angular_speed: f32, camber_rad: f32);
+    /// `stepTyreBlankets`
+    fn blankets(&mut self, t: &mut VanillaTyre);
+}
+
 impl Default for VanillaTyre {
     fn default() -> VanillaTyre {
         VanillaTyre::new()
@@ -593,7 +603,7 @@ impl VanillaTyre {
             self.status.slip_factor =
                 (self.total_hub_velocity * 0.1).abs() * self.status.slip_factor;
         }
-        self.step_thermal_model(dt, car.as_deref());
+        self.step_thermal_model(dt, car.as_deref(), None);
         self.status.pressure_dynamic = (self.thermal_model.core_temp - 26.0)
             * self.pressure_temperature_gain
             + self.status.pressure_static;
@@ -1414,7 +1424,7 @@ impl VanillaTyre {
 
     /// `Tyre::stepThermalModel` @ 0x140284ca0: heat from sliding and rolling into the
     /// thermal model, then its own step and the tyre blankets.
-    fn step_thermal_model(&mut self, dt: f32, car: Option<&dyn TyreCar>) {
+    pub(crate) fn step_thermal_model(&mut self, dt: f32, car: Option<&dyn TyreCar>, mut csp: Option<&mut dyn ThermalHooks>) {
         let dynamic_grip_level = match car {
             Some(car) => car.dynamic_grip_level(),
             None => 1.0,
@@ -1453,27 +1463,26 @@ impl VanillaTyre {
                     * 0.001
                     + self.status.thermal_input;
             }
-            self.thermal_model.add_thermal_input(
-                self.status.camber_rad,
-                pressure_dynamic / ideal_pressure - 1.0,
-                self.status.thermal_input,
-                car,
-            );
+            match &mut csp {
+                Some(csp) => csp.add_input(&mut self.thermal_model, self.status.camber_rad, pressure_dynamic / ideal_pressure - 1.0, self.status.thermal_input),
+                None => self.thermal_model.add_thermal_input(self.status.camber_rad, pressure_dynamic / ideal_pressure - 1.0, self.status.thermal_input, car),
+            }
             if version >= 5 {
                 self.thermal_model.add_thermal_core_input(
                     rolling_k * self.status.angular_velocity * self.status.load * 0.001,
                 );
             }
-            self.thermal_model.step(
-                dt,
-                self.status.angular_velocity,
-                self.status.camber_rad,
-                car,
-            );
+            match &mut csp {
+                Some(csp) => csp.step(&mut self.thermal_model, dt, self.status.angular_velocity, self.status.camber_rad),
+                None => self.thermal_model.step(dt, self.status.angular_velocity, self.status.camber_rad, car),
+            }
         }
         if let Some(car) = car {
             if car.allow_tyre_blankets() {
-                self.step_tyre_blankets(dt, car);
+                match csp {
+                    Some(csp) => csp.blankets(self),
+                    None => self.step_tyre_blankets(dt, car),
+                }
             }
         }
     }
@@ -1496,7 +1505,7 @@ impl VanillaTyre {
     }
 
     /// `Tyre::stepGrainBlister` @ 0x140284600. PDB names: `dt`, `hubVelocity`.
-    fn step_grain_blister(&mut self, dt: f32, hub_velocity: f32, car: Option<&dyn TyreCar>) {
+    pub(crate) fn step_grain_blister(&mut self, dt: f32, hub_velocity: f32, car: Option<&dyn TyreCar>) {
         let rate = match car {
             Some(car) if !(0.0 >= car.tyre_consumption_rate()) => car.tyre_consumption_rate(),
             _ => {
@@ -1577,7 +1586,7 @@ impl VanillaTyre {
 
     /// `Tyre::stepFlatSpot` @ 0x140284500: a (nearly) locked wheel sliding along grinds a
     /// flat spot. PDB names: `dt`, `hubVelocity`.
-    fn step_flat_spot(&mut self, dt: f32, hub_velocity: f32, car: Option<&dyn TyreCar>) {
+    pub(crate) fn step_flat_spot(&mut self, dt: f32, hub_velocity: f32, car: Option<&dyn TyreCar>) {
         let locked = !(self.status.angular_velocity.abs() > 0.3) || -0.98 > self.status.slip_ratio;
         let (Some(surface), Some(car)) = (self.surface_def, car) else {
             return;
