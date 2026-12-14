@@ -184,6 +184,11 @@ of the tables above is per row; this section is the plan that follows from it.
   2.27 times what the game runs (error paths, logs, debug panels, branches no car takes). It also misses calls
   made through function pointers (48 of Resume 28's 112 functions). **Calibrated = static / 2.27**: the planning
   number; static is the ceiling.
+  **Corrected by C5l Resume 40:** that inventory had a hole. Counted again over every function of the DLL, the same five
+  cars reach **34,406** instructions in the tyre and record steps, not 22,107, so the ratio is **1.46**, not 2.27: the
+  112,000 calibrated instructions below become about 175,000 and **75-94 sessions become 117-146**. The per-task numbers
+  keep the old ratio: multiply by 1.56. Rows 52 and 54a are not "no installed car" either: CSP's own drivetrain step and
+  wings run on every extended car ([core.md](core.md), "C5l Resume 40").
 
 ### The plan
 

@@ -3352,7 +3352,7 @@ through the track load take over 20 minutes), the `.` suffix (plain break at an 
 | +0x937520 | see csp_core.rs | 26 | 400 / 400 / 400 / 400 / 400 | csp_core.rs | core | done |
 | +0x9375a0 | see csp_core.rs | 26 | 1418 / 6772 / 3038 / 3026 / 2318 | csp_core.rs | core | done |
 | +0xb0fcc0 | see air.rs | 308 (3 chunks) | 400 / 1600 / 1600 / 400 / 1600 | air.rs | oracle main.rs | done |
-| +0xb102a0 | see tyre_finish.rs | 77 | 400 / 400 / 400 / 400 / 400 | tyre_finish.rs | - | done |
+| +0xb102a0 | the air's pressure (named in tyre_finish.rs, not ported: Resume 39) | 77 | 400 / 400 / 400 / 400 / 400 | - | - | port |
 | +0xb10410 | see air.rs | 82 | 0 / 400 / 400 / 0 / 400 | air.rs | oracle main.rs | done |
 | +0xf32f00 | row 10 tail (post-step state) | 29 | 600 / 600 / 600 / 600 / 600 | - | oracle main.rs | no port (script context getter) |
 | +0xf4c6f0 | profiler scope (QueryPerformanceCounter) | 82 (3 chunks) | 0 / 66 / 137 / 131 / 104 | - | - | no port |
@@ -4082,6 +4082,151 @@ Proofs: `run_all.sh --quick --changed` chose csp: 82 of 82 (the new case among t
 
 Rerun: `bash re/scratch/taskC5l/join39.sh <k> [car] [steps]` with `SKIP=1`, `FORCE=1`, `HYST=0.02`, `PATHS=1`; every car:
 `re/scratch/taskC5l/r39/q4.sh` (as they drive, the negative checks) and `q6.sh` (forced).
+
+### C5l Resume 40: the inventory without a candidate list, piece 9's unset inputs, the wet grip
+
+#### The inventory, closed
+
+Resume 28's inventory armed a list of candidates (the closure of the direct calls) and could only be as complete as that
+list. It missed twice over: the leaf hooks (Resume 39), everything called only from them, and every function whose address
+a crate merely names ("not ported yet" counted as ported). Now `csp_oracle` has a one-shot break, kind `!`: the first hit is
+kept and the break is gone. All **47,821** functions of the DLL below its CRT (C4b's index, leaves included, and the CRT's
+maths) are armed at step 0 and a 4000-step lap takes 10 seconds, so no list can leave anything out. A second run counts the
+hits of what ran by window (tyre step, record step, elsewhere). The breaks do not change the drive: the physics states are
+equal at every step (in 2 of 5 runs the hash of the car's raw words moved at one step; the next step's is equal again).
+
+What a car's tyre and record steps reach and no port covers, over 4000 steps of Spa (S14, BDC 350z, VRC alpha 2026, RSS 3
+2026, tc_thermal, tc_tester, tc_cosmic, tc_all; names from callers, callees and strings). Left out: functions under 25
+instructions, all inline in proven pieces or std glue, and the helpers the proven pieces hold inline (+0x69f590, +0x3086a0,
++0x924dc0, +0x14a9df0, +0x14a9e80).
+
+| rva | what | instructions | reached by | piece / task |
+|---|---|---|---|---|
+| +0x8cc4c0 | wet grip | 514 | all eight | 9b, **done in Resume 40** |
+| +0xb43d80 | a front wheel lays its water trail | 238 | all eight | 9b, **done** |
+| +0xb44200 | water cleared from a rear wheel | 229 | all eight | 9b, **done** |
+| +0xb439e0 | the trail list | 173 | all eight | 9b, **done** |
+| +0x6a69a0 | stepThermalModel's body (from +0x6a6940) | 323 | all eight | 10 |
+| +0x8c9f50 | heat per contact sector | 291 | all eight | 10 |
+| +0x8c9d00 | its weight | 113 | all eight | 10 |
+| +0xb102a0 | the air's pressure | 77 | all eight | 10 |
+| +0x6a6fe0 | stepTyreBlankets | 45 | all eight | 10 |
+| +0x6a84a0 | row 8's body (addTyreForcesV10) | 1964 | VRC, RSS 3, thermal, tester, cosmic, all | 9c |
+| +0x8cb850 | row 8's friction with the relaxation | 629 | all | 9c |
+| +0x69f870 | row 8's camber and grip part | 476 | VRC, RSS 3, thermal, tester, cosmic, all | 9c |
+| +0x8ca460 | 8cb850's curve (doubles) | 262 | all | 9c |
+| +0x5ad600 | spline curve clamp | 26 | VRC, cosmic | 9c |
+| +0x8f16b0 | its solver, one call a wheel | 3168 | VRC, thermal, cosmic, all | layered |
+| +0x8ef660 | layered thermal step | 1566 | VRC, thermal, cosmic, all | layered |
+| +0x8eed90 | the layered model's grip answer | 441 | VRC, cosmic, all | layered |
+| +0x8fb290 | 2D table value | 282 | all | layered |
+| +0x8ed5b0 | layer conduction | 205 | VRC, thermal, cosmic, all | layered |
+| +0x8edec0 | a layer's mean (from 8c9d00) | 138 | VRC, thermal, cosmic, all | layered |
+| +0x8f50e0 | the solver's inner step | 131 | VRC, thermal, cosmic, all | layered |
+| +0x8ed220 | layered inputs | 123 | VRC, thermal, cosmic, all | layered |
+| +0x8ed450 | layered inputs | 85 | VRC, thermal, cosmic, all | layered |
+| +0x305eb0 | vector fill | 81 | VRC, thermal, cosmic, all | layered |
+| +0x6ac0c0 | layer vector copy | 79 | VRC, thermal, cosmic, all | layered |
+| +0x8e5500 | table lookup of the solver | 63 | VRC, thermal, cosmic, all | layered |
+| +0x8f6740 | 2D table row | 62 | all | layered |
+| +0x8e5620 | the master curve from a loaded table | 56 | all | layered |
+| +0x2baa50 | its text key | 52 | all | layered |
+| +0x334d80 | vector assign | 52 | VRC, RSS 3, thermal, tester, cosmic, all | layered |
+| +0x334eb0 | vector assign | 49 | VRC, thermal, cosmic, all | layered |
+| +0x83f500 | vector assign | 48 | VRC, thermal, cosmic, all | layered |
+| +0x67e0d0 | engine air density (ported, kind `+`) | 45 | VRC, RSS 3, thermal, cosmic, all | layered |
+| +0x2caf80 | vector growth | 43 | VRC, thermal, cosmic, all | layered |
+| +0x8eecd0 | grip answer's lookup | 42 | VRC, cosmic, all | layered |
+| +0x801490 | grid size | 21 | VRC, thermal, cosmic, all | layered |
+| +0x83f440 | relaxation values reset | 50 | VRC, thermal, cosmic, all | G1, in the driver |
+| +0x8354b0 | engine maps, fuel flow | 539 | VRC, RSS 3, cosmic | C4b-3 |
+| +0x835270 | engine water temperature | 110 | RSS 3 | C4b-3 |
+| +0x890960 | COSMIC slot 24 | 415 | VRC | C8 |
+| +0x8874f0 | COSMIC step | 314 | VRC, cosmic | C8 |
+| +0x307e60 | matrix rotate | 213 | VRC | C8 |
+| +0x887a50 | COSMIC slot 3 | 113 | VRC, cosmic | C8 |
+| +0x887db0 | COSMIC slot 21 | 90 | VRC, cosmic | C8 |
+| +0x891110 | COSMIC wheel body | 69 | cosmic | C8 |
+| +0x307830 | matrix product | 69 | VRC | C8 |
+| +0x887c60 | COSMIC slot 4 | 68 | VRC | C8 |
+| +0x16c9460 | ODE joint row (COSMIC) | 58 | cosmic | C8 |
+| +0x935e10 | body force at a point | 49 | VRC, cosmic | C8 |
+| +0x84dc70 | pending suspension adjustment | 29 | VRC, RSS 3, cosmic, all | C8 |
+
+
+| instructions left by piece | S14 | 350z | VRC | RSS 3 | thermal | tester | cosmic | all |
+|---|---|---|---|---|---|---|---|---|
+| 9b | 1154 | 1154 | 1154 | 1154 | 1154 | 1154 | 1154 | 1154 |
+| 10 | 849 | 849 | 849 | 849 | 849 | 849 | 849 | 849 |
+| 9c | 0 | 0 | 2466 | 2440 | 2440 | 2440 | 2466 | 3331 |
+| layered | 0 | 0 | 6380 | 97 | 5897 | 52 | 6380 | 6832 |
+| G1 | 0 | 0 | 50 | 0 | 50 | 0 | 50 | 50 |
+| C4b-3 | 0 | 0 | 539 | 649 | 0 | 0 | 539 | 0 |
+| C8 | 0 | 0 | 1360 | 29 | 0 | 0 | 722 | 29 |
+**S14 and the BDC cars:** 849 instructions left (piece 10) once the wet grip is in; nothing of 9c, the layered thermals,
+C4b or C8 is reached. The layered thermals are 5900 to 6800 instructions, not Resume 39's 1774 (its solver +0x8f16b0 was
+the part nobody had seen): four to five sessions for the cars with them.
+
+**Outside the tyre step**, the three hooks Resume 39 named, on every extended car (CSP's car step
+calls the first and the last body itself; the F2004 only enters the throttle's first lines):
+
+| hook | body | task (`coverage.md`) |
+|---|---|---|
+| `TractionControl::step` +0x69c000 | +0x69c070, 139 | C4b-5 (row 56) |
+| `Engine::getThrottleResponseGas` +0x5bd020 | +0x5bd0a0, 243, and the pedal map +0x835e40, 244 | C4b-3 (row 51) |
+| `SetupManager::step` +0x1159f00 | +0x1159f70, 313 | C4b-5 (row 58) |
+
+They are not alone: S14 runs 3927 instructions outside the tyre step that the F2004 (whose csp rows are equal) never runs.
+CSP's own two-wheel drivetrain step (+0x5af6b0 with its callees, 1301; C4b-7, row 52), the wings (+0x6afcf0, +0x6b0120, 428;
+C4b-7, row 54a), the turbo hooks and the throttle (894; C4b-3), traction control and setup (452; C4b-5) and two functions no
+row has, called from the car step before the engine (+0x86b220, +0x86bce0, 719; beside the car controls' code of C8's
+row 5). C4b's plan calls rows 52 and 54a "no installed car": their keys, yes, but CSP runs its own versions on every
+extended car. Where those give other bits than acs's, the loop's row will differ outside the tyre.
+
+Rerun: `re/scratch/taskC5l/r40`: `all_brk.py`, `once.sh 4000 <car>...`, `win.py breaks`, `q1.sh`, `win.py table`, `doc40.py`.
+
+#### Piece 9's unset inputs: the same bits every time, and read by nobody on a BDC car
+
+acs's `Tyre::addTyreForces` sets six of the solve input's fields (load, slip angle, slip ratio, camber, speed, 1.0) and
+leaves six words of its frame as they are: tyre index +0x18, contact length +0x1c, grain +0x20, blister +0x24, pressure
+ratio +0x28 and the simple-model byte +0x2c.
+
+- **Where they come from.** The frame lies where the step's last call had its own: row 7 (+0x6a70c0, +0x48, then
+  +0x6a7190). Its prologue saves xmm12 and xmm11 at exactly those words, and nothing writes there again. The step holds
+  1.0 in xmm12 from +0x6a063b on (a `movss`, the other lanes 0) and CSP's abs mask in xmm11 (+0x6a1415, +0x6a3960, +0x6a397a), except
+  on G5's tilt (+0x6a44ed..+0x6a47a6, the normal more than acos 0.96 off the hub's up axis), which leaves the tilted
+  normal's x there with lanes of 0. So: index = the bits of 1.0, contact length = grain = blister = 0, pressure ratio = the
+  NaN 0x7fffffff (or the tilted x), simple model = 0xff (or 0).
+- **Two runs give the same bits:** 15,996 calls of S14's lap, twice, byte for byte; 79,706 calls of a 20,000-step lap and
+  4000 steps of each other BDC car: always `3f800000 0 0 0 7fffffff 7fffffff` (`CSP_ORACLE_SOLVE=unset_log`).
+- **Who reads the answers.** acs throws solve's output away. CSP's body stores values made from them in the extension's object:
+  o+0x3d0, +0x3e0, +0x3e4 (the pressure), +0x530, +0x540 (the blister). Their only readers in CSP's car code are the body
+  itself, in the same call, and row 8 (+0x6a84a0, +0x69f870, +0x8cb850), which a tyre of VERSION below 10 never runs.
+  Replacing the six words by zeros or by index 3, length 0.27, grain 40, blister 60, ratio 0.6 (`unset_zero`,
+  `unset_other`) leaves S14's 4000 steps equal.
+- **So:** nothing is masked or left out. The driver hands the port's solve these words by the rule above, and the join
+  compares o+0x3d0 .. +0x540 with the rest of memory.
+
+#### The wet grip
+
+`csp::tyre_wet` ports +0x8cc4c0, which CSP's stepDirtyLevel hook calls on every extended car, dry or not (byte e+0xb6): the
+grip from the water on the tyre, the tread left under the contact, speed, load, dust and road, on Fx, Fy, Dx and Dy; a push
+at the hub against the rolling; and, for a front wheel, the value at o+0x7d4. `Trails` is its list at +0x28177c0: each front wheel
+lays a trail of 16 points where it cleared the water, and a rear wheel on it stands in less. A CSP quirk, kept: the trail's
+"in use" byte is only set when wheel 3 lays one, and CSP only passes wheels 0 and 1, so no car's trail counts but the
+first's, which skips that test.
+
+Proof, kind `%` at +0x8cc4c0, the port on copies of the car, e, o, the compounds and the trails, every byte compared at the return:
+
+| run | calls | differ |
+|---|---|---|
+| S14 4000 steps, VRC alpha, tc_cosmic, tc_thermal, BDC Miata 2000, as they drive | 47,992 | 0 |
+| S14 with water 0.1 to 10 mm (`CSP_ORACLE_WET`), with rain, the bounds' refresh, the exponent's source, dust, no tread list, a jump, no load | 71,980 | 0 |
+| tc_cosmic and tc_thermal wet | 16,000 | 0 |
+| two cars on one another's trails (a stand-in for CSP's avatar list) | 31,984 | 0 |
+| byte e+0xb6 off | 7,996 | 0 |
+
+It is in csp's `kinds bdc_streetspec_s14_v4`, whose second run now drives wet.
 
 ### Left for the renderer phase (C5l)
 
