@@ -53,7 +53,7 @@ Which runs go beside which on this PC, whatever the checkout (`lock.sh`, its sel
 | kind | what | beside it |
 |---|---|---|
 | heavy | `run_all.sh` in any mode, an area's script, the render oracle (two at once make the game's side flaky), anything over 2 min or with many lanes | no other heavy run; up to two short ones |
-| short | one oracle or tool run of one lane that ends within 2 min (a `csp_oracle` break kind, a join, one case by hand) | one other short run and one heavy one, with 8 GB of memory free (alone: always) |
+| short | one oracle or tool run of one lane that ends within 2 min (a `csp_oracle` break kind, a join, one case by hand) | one other short run and one heavy one, with 10 GB of memory free (alone: always) |
 | quiet | the quiet list below | nothing |
 
 How a script asks:
@@ -89,7 +89,10 @@ Not on it: physics, fresh, csp, render, python, replays, shaders, dumps, yebis_s
 call logs or files on a clock of their own: load makes them slower, not different (csp's limit is 300 s a run, the
 longest takes about 90; launcher's controls window 300 s, about 10). gui has the same compare and a second try for a
 log that differed under load (`gui.sh`). sound compares call logs, its crashes are run again. ai_page and the other
-browser cases wait for a state, not a time, and the frame rate they print is in no verdict.
+browser cases wait for a state, not a time, and the frame rate they print is in no verdict. csp's `smoke` and ai_page's modes
+drive by the real clock, so the drive's length differs in every run, busy PC or not; what is compared is that drive's
+own replays. Measured (Task Q2, 2026-12-14): the csp quick list alone and beside 389 short `csp_oracle` runs, 83 of
+83 identical both times, the same lines but for `smoke`'s length.
 `tools/proof_tui` shows who has the lock in its last line.
 `--dry-run` only says which areas would run (and, with `--changed`, why: each changed file and
 the rule of `areas.map` it matched; a file no rule matches runs every area; a `Cargo.toml` or

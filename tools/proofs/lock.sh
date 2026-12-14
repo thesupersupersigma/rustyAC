@@ -14,9 +14,9 @@
 proof_lock_dir=${PROOF_LOCK_DIR:-${USERPROFILE:-$HOME}/.rustyac/proof.lock}
 proof_short_limit=${PROOF_SHORT_LIMIT:-120}
 # a short run beside another run starts with this much memory free (GB): lib.sh's 6 GB for the heavy
-# run's next big case (room), and 1 GB each for two short runs that start at the same moment (a
-# csp_oracle run's peak is 0.6 GB)
-proof_short_floor=${PROOF_SHORT_FLOOR:-8}
+# run's next big case (room), and 2 GB each for two short runs that start at the same moment (a
+# csp_oracle run's peak: 0.6 GB for a join, 2.1 GB for the largest case of csp.sh, Task Q2)
+proof_short_floor=${PROOF_SHORT_FLOOR:-10}
 
 proof_unlock() {
     [ -n "$proof_lock_mine" ] || return 0
