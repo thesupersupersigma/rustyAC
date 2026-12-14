@@ -37,6 +37,10 @@ use rustyac_physics::csp::heap::{Heap, Mem};
 use rustyac_physics::csp::record::{self, CarFields, CarImages};
 use rustyac_physics::csp::tyre_d::d;
 use rustyac_physics::csp::tyre_driver::{self, Env};
+use rustyac_physics::csp::tyre_compound::Compound;
+use rustyac_physics::csp::tyre_ext::Extended;
+use rustyac_physics::csp::tyre_image;
+use rustyac_physics::csp::tyre_grid;
 use rustyac_physics::csp::tyre_force::{EndEnv, FinishEnv};
 use rustyac_physics::csp::tyre_wet::Trails;
 use rustyac_physics::tyre::{Suspension, TorqueModeEx, TyreCar, VanillaTyre};
@@ -237,15 +241,161 @@ static BUILT: Mutex<Option<String>> = Mutex::new(None);
 /// what [`force_path`] changed in the game: (address, old bytes), put back at the end break
 static SAVED: Mutex<Vec<(usize, Vec<u8>)>> = Mutex::new(Vec::new());
 
+/// `CSP_ORACLE_JOIN_OWN=1` (C5l Resume 43, B1): the blocks the driver reads are the builders', only
+/// the Tyres' members (what the loop puts in from rustyAC's own tyre) are the game's
+fn own() -> bool {
+    std::env::var("CSP_ORACLE_JOIN_OWN").is_ok_and(|v| v == "1")
+}
+
+/// The Tyre's bytes `tyre_image::put` writes
+fn members() -> Vec<bool> {
+    let (mut a, mut b, mut t) = ([0u8; tyre_image::SIZE], [0xffu8; tyre_image::SIZE], VanillaTyre::new());
+    tyre_image::put(&mut t, &mut a);
+    tyre_image::put(&mut t, &mut b);
+    a.iter().zip(b).map(|(x, y)| *x == y).collect()
+}
+
+/// B1's comparisons: the first step's lines, the last step's, and that step
+static OWN_LINES: Mutex<(Vec<String>, Vec<String>, usize)> = Mutex::new((Vec::new(), Vec::new(), 0));
+
+/// B1 (C5l Resume 43): the builders' images (`record::build` on a heap of their own, from the loaders'
+/// port) put over the game's forgotten copies at the game's addresses, their pointers moved with
+/// them, and compared with the game's bytes each step (the first and the last step's lines kept).
+unsafe fn own_place(h: &mut Heap, e: usize, extended: &Extended, compounds: &[Compound]) {
+    let Some(rec) = crate::rate::RECORD.lock().unwrap().0.clone() else { return };
+    let mut b = Heap::default();
+    let i = record::build(&mut b, &rec, extended, compounds);
+    let obj = read::<usize>(e + 0x210);
+    let base = read::<usize>(obj + 8);
+    // (name, builder's address, game's, bytes, the game's bytes)
+    let mut pairs = vec![("e".to_string(), i.e, e, record::SIZE, record::SIZE), ("obj".into(), i.obj, obj, b.image(i.obj).len(), 0x22a8)];
+    let n = 0x5f8 * compounds.len();
+    pairs.push(("entries".into(), i.entries, base, n, read::<usize>(obj + 0x10) - base));
+    for (k, c) in compounds.iter().enumerate() {
+        let (be, ge) = (i.entries + 0x5f8 * k, base + 0x5f8 * k);
+        for (slot, data) in &c.vectors {
+            pairs.push((format!("entry {k} +{slot:#x}"), b.ptr(be + slot), read(ge + slot), data.len(), span(ge + slot)));
+        }
+        for (w, t) in c.thermal.iter().enumerate() {
+            let (bt, gt) = (b.ptr(be + 0xe8 + 8 * w), read::<usize>(ge + 0xe8 + 8 * w));
+            pairs.push((format!("entry {k} thermal {w}"), bt, gt, t.bytes.len(), t.bytes.len()));
+            pairs.push((format!("entry {k} thermal {w} layers"), b.ptr(bt + 0xe8), read(gt + 0xe8), 4 * t.layers.len(), 4 * read::<u32>(gt + 0xe8 + 12) as usize));
+            for (slot, data) in &t.vectors {
+                pairs.push((format!("entry {k} thermal {w} +{slot:#x}"), b.ptr(bt + slot), read(gt + slot), data.len(), span(gt + slot)));
+            }
+        }
+    }
+    // a builder's pointer into one of its blocks (or one past a vector's end) is the game's block's
+    let moved = |v: usize| pairs.iter().find(|p| p.1 != 0 && p.2 != 0 && (p.1..=p.1 + p.3).contains(&v)).map(|p| p.2 + v - p.1);
+    let mut lines = Vec::new();
+    for (name, ba, ga, n, gn) in &pairs {
+        if *ba == 0 || *ga == 0 || n != gn {
+            lines.push(format!("  {name}: builder {n} bytes, game {gn} (at {ga:#x})"));
+            continue;
+        }
+        let (img, w) = (&b.image(*ba)[..*n], &b.written(*ba)[..*n]);
+        let mut out = img.to_vec();
+        for o in (0..n.saturating_sub(7)).step_by(8).filter(|&o| w[o..o + 8].iter().all(|&x| x)) {
+            if let Some(g) = moved(u64::from_le_bytes(img[o..o + 8].try_into().unwrap()) as usize) {
+                out[o..o + 8].copy_from_slice(&(g as u64).to_le_bytes());
+            }
+        }
+        let game = std::slice::from_raw_parts(*ga as *const u8, *n);
+        let differ: Vec<usize> = (0..*n).filter(|&k| w[k] && out[k] != game[k]).collect();
+        let at: Vec<String> = differ.iter().take(8).map(|k| format!("+{k:#x}")).collect();
+        lines.push(format!("  {name}: {n} bytes, built {}, differ {} {}", w.iter().filter(|&&x| x).count(), differ.len(), at.join(" ")));
+        if h.holds(*ga, *n) {
+            for k in (0..*n).filter(|&k| w[k]) {
+                h.write(ga + k, &out[k..k + 1]);
+            }
+        }
+    }
+    // the axle tables (o+0x760, +0x8cd060 on the car's first step): tyre_grid::table from Tyres 0 and 2,
+    // in the game's blocks (their pointers the game's: the builder's allocation)
+    // +0x8cd060's two other tables (o+0x778, o+0x790): not ported, no piece reads them
+    h.forget(obj + 0x778, 0x30);
+    let rows = read::<usize>(obj + 0x760);
+    if rows != 0 && h.holds(rows, 48) {
+        let car = read::<usize>(e + 0x318);
+        h.write(obj + 0x760, std::slice::from_raw_parts((obj + 0x760) as *const u8, 24));
+        h.write(rows, std::slice::from_raw_parts(rows as *const u8, 48));
+        for axle in 0..2 {
+            let t = car + 0xb28 + 0x858 * 2 * axle;
+            let table = tyre_grid::table(h.i32(obj + 0x74c), h.f32(obj + 0x758), read(t + 0xc), read(t + 0x10));
+            let bytes: Vec<u8> = table.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+            let at = read::<usize>(rows + 24 * axle);
+            let game = std::slice::from_raw_parts(at as *const u8, bytes.len());
+            lines.push(format!("  axle {axle} rows: {} bytes, built {}, differ {}", bytes.len(), bytes.len(), (0..bytes.len()).filter(|&k| bytes[k] != game[k]).count()));
+            if !h.holds(at, bytes.len()) {
+                h.copy(at, game);
+            }
+            h.write(at, &bytes);
+        }
+    }
+    let mut l = OWN_LINES.lock().unwrap();
+    if l.0.is_empty() {
+        l.0 = lines;
+    }
+    *OWN_PAIRS.lock().unwrap() = pairs.into_iter().filter(|p| p.1 != 0 && p.2 != 0 && p.3 == p.4).map(|p| (p.0, p.2, p.3)).collect();
+}
+
+/// The builders' blocks (name, the game's address, bytes) placed on the car's first step
+static OWN_PAIRS: Mutex<Vec<(String, usize, usize)>> = Mutex::new(Vec::new());
+
+/// The bytes the heap holds written in each of the builders' blocks against the game's now.
+unsafe fn own_compare(h: &Heap, step: usize) {
+    let mut lines = Vec::new();
+    for (name, at, n) in OWN_PAIRS.lock().unwrap().iter() {
+        if !h.holds(*at, *n) {
+            lines.push(format!("  {name}: not on the heap"));
+            continue;
+        }
+        let (img, w, game) = (&h.image(*at)[..*n], &h.written(*at)[..*n], std::slice::from_raw_parts(*at as *const u8, *n));
+        let differ: Vec<usize> = (0..*n).filter(|&k| w[k] && img[k] != game[k]).collect();
+        let mut first: Vec<String> = differ.iter().map(|k| format!("+{:#x}", k & !3)).collect();
+        first.dedup();
+        lines.push(format!("  {name}: {n} bytes, written {}, differ {} {}", w.iter().filter(|&&x| x).count(), differ.len(), first.join(" ")));
+    }
+    let mut l = OWN_LINES.lock().unwrap();
+    (l.1, l.2) = (lines, step);
+}
+
+/// The driver's step, nanoseconds each, and of that the game's ray batch and track caster
+static TIME: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+static CALLED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// `f`, its time added to [`CALLED`]
+fn timed<T>(f: impl FnOnce() -> T) -> T {
+    let clock = std::time::Instant::now();
+    let r = f();
+    CALLED.fetch_add(clock.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    r
+}
+
+/// OWN's heap of the car (record e, the heap), from one wheel's step to the next
+static OWN_HEAP: Mutex<Option<(usize, Heap)>> = Mutex::new(None);
+
+/// A copy of the game's block at `at` on the heap; OWN after the car's first step: only a block the
+/// heap does not hold yet (one the game made since), and that one unwritten (no builder made it)
+unsafe fn fresh(h: &mut Heap, at: usize, n: usize, first: bool) {
+    if !own() || first || !h.holds(at, n) {
+        h.copy(at, std::slice::from_raw_parts(at as *const u8, n));
+        if own() && !first {
+            h.forget(at, n);
+        }
+    }
+}
+
 fn skip() -> bool {
     std::env::var("CSP_ORACLE_JOIN_SKIP").is_ok_and(|v| v == "1")
 }
 
 /// The builder's car blocks over the game's copies, compared with them (the bytes it writes and
 /// record e's four links), then the game's four Tyres put in.
-unsafe fn build(h: &mut Heap, e: usize, c: &CarImages) {
+unsafe fn build(h: &mut Heap, e: usize, c: &CarImages, first: bool) {
     let sizes = [(c.car, 0x3ea0), (c.physics, 0x108), (c.avatar, 0x12a8)];
-    for (at, n) in sizes {
+    // OWN: after the first step the car's blocks hold what the driver wrote (the Tyres' own bytes)
+    for (at, n) in sizes.into_iter().filter(|_| first || !own()) {
         h.forget(at, n);
     }
     record::link_car(h, e, c);
@@ -273,8 +423,15 @@ unsafe fn build(h: &mut Heap, e: usize, c: &CarImages) {
         bad.extend((0x308..0x328).step_by(8).filter(|&at| h.ptr(e + at) != read::<usize>(e + at)).map(|at| format!("e+{at:#x}")));
         *built = Some(format!("car images (record::link_car / put_car at the game's addresses): bytes written {}, e links 4, differ {}\n", counts.join(", "), if bad.is_empty() { "none".into() } else { bad.join(" ") }));
     }
+    let mask = members();
     for w in 0..4 {
-        h.write(c.tyre(w), std::slice::from_raw_parts(c.tyre(w) as *const u8, 0x858));
+        let tyre = std::slice::from_raw_parts(c.tyre(w) as *const u8, 0x858);
+        if !own() {
+            h.write(c.tyre(w), tyre);
+        }
+        for i in (0..0x858).filter(|&i| own() && mask[i]) {
+            h.write(c.tyre(w) + i, &tyre[i..i + 1]);
+        }
     }
 }
 
@@ -490,6 +647,12 @@ unsafe fn follow(h: &mut Heap, e: usize, t: usize, w: usize, held: usize, meshes
             bad.push(format!("{name} {g:#x}: +{i:#x} of {n:#x}"));
         }
         moves += (p != g) as usize;
+        if own() && p != g {
+            // OWN: the driver's block goes where the game's is, so the next step reads it there
+            let mine = h.image(p)[..n].to_vec();
+            fresh(h, g, n, false);
+            h.write(g, &mine);
+        }
         for k in 0..pointers {
             let v = h.ptr(at + 8 * k);
             h.set_ptr(at + 8 * k, v - p + g);
@@ -516,7 +679,7 @@ pub unsafe fn enter(context: usize, step: usize) {
     let index = if car == 0 { -1 } else { read::<i32>(car + 0x3e9c) };
     let e = std::mem::transmute::<usize, extern "C" fn(i32) -> usize>(dll + 0xf2_f660)(index);
     let mut port = crate::rate::PORT.lock().unwrap();
-    let (Some((_, compounds)), true, true) = (port.as_mut(), e != 0, car != 0) else { return };
+    let (Some((extended, compounds)), true, true) = (port.as_mut(), e != 0, car != 0) else { return };
     if upto() >= 5 && !crate::rays::ready(dll) {
         TALLY.lock().unwrap().get_or_insert_with(Tally::default).early += 1;
         return;
@@ -534,11 +697,14 @@ pub unsafe fn enter(context: usize, step: usize) {
         // 0.1 to 10 mm of water on the tyre
         ((t + 0x54) as *mut f32).write([0.0001, 0.0004, 0.0015, 0.01][step / 8 % 4]);
     }
-    let mut h = Heap::default();
+    // OWN: the car's heap goes on from the step before (its blocks at the game's addresses)
+    let kept = OWN_HEAP.lock().unwrap().take().filter(|k| own() && k.0 == e);
+    let first = kept.is_none();
+    let mut h = kept.map_or_else(Heap::default, |k| k.1);
     let mut blocks = Vec::new();
     let mut copy = |h: &mut Heap, at: usize, n: usize| {
         if at != 0 && !blocks.iter().any(|&(a, _)| a == at) {
-            h.copy(at, std::slice::from_raw_parts(at as *const u8, n));
+            fresh(h, at, n, first);
             blocks.push((at, n));
         }
     };
@@ -560,8 +726,12 @@ pub unsafe fn enter(context: usize, step: usize) {
     copy(&mut h, read::<usize>(e + 0x308), 0x10);
     copy(&mut h, read::<usize>(e + 0x310), 0x548);
     let (physics, avatar) = (read::<usize>(car + 0x138), read::<usize>(e + 0x320));
+    if own() && first {
+        let at = |o: usize| read::<usize>(e + o);
+        println!("OWN blocks: car {car:#x} e {e:#x} obj {obj:#x} entries {base:#x} filter {:#x} physics {physics:#x} avatar {avatar:#x} e+0x308 {:#x} e+0x310 {:#x} rows {:#x}", at(0x1f8), at(0x308), at(0x310), read::<usize>(obj + 0x760));
+    }
     if physics != 0 && avatar != 0 {
-        build(&mut h, e, &CarImages { car, physics, avatar });
+        build(&mut h, e, &CarImages { car, physics, avatar }, first);
     }
     // piece 5's: the axle rows, the car's held lists, and (not in `blocks`: `follow` compares them) the
     // wheel's vectors and its held list
@@ -597,10 +767,31 @@ pub unsafe fn enter(context: usize, step: usize) {
     if upto() >= 10 {
         vectors.extend([t + 0x428, obj + 0xf8 + 24 * w, obj + 0x98 + 24 * w].map(|v| (read::<usize>(v), span(v))));
     }
-    for (at, n) in vectors {
+    for &(at, n) in &vectors {
         if at != 0 {
-            h.copy(at, std::slice::from_raw_parts(at as *const u8, n));
+            fresh(&mut h, at, n, first);
         }
+    }
+    if own() && !first {
+        // written by CSP outside the joined pieces each step (the four wheels' +0x490, the ring's count
+        // +0x2040): the game's, as rustyAC's loop must give them
+        for (at, n) in [(obj + 0x490, 16), (obj + 0x2040, 4)] {
+            h.write(at, std::slice::from_raw_parts(at as *const u8, n));
+        }
+    }
+    if own() && first {
+        // what the builders must make: every copy but the car's blocks
+        for &(at, n) in blocks.iter().chain(&vectors).filter(|&&(at, n)| at != 0 && n != 0 && ![car, physics, avatar].contains(&at)) {
+            h.forget(at, n);
+        }
+        own_place(&mut h, e, extended, compounds);
+        if physics != 0 && avatar != 0 {
+            record::link_car(&mut h, e, &CarImages { car, physics, avatar });
+        }
+        // the car's held lists (CSP's global): null until the cast's hysteresis makes them
+        let game: Vec<u8> = std::slice::from_raw_parts(held as *const u8, 32).to_vec();
+        h.write(held, &[0; 32]);
+        OWN_LINES.lock().unwrap().0.push(format!("  held table: 32 bytes, built 32 (null), differ {}", game.iter().filter(|&&x| x != 0).count()));
     }
     let road = read::<f32>(read::<usize>(dll + 0x281_4e40) + 0x104);
     let rays = read::<u32>(dll + 0x280_31fc);
@@ -674,7 +865,7 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
         shift,
         hub,
         grid,
-        batch: &|rays| crate::rays::port_batch(dll, rays),
+        batch: &|rays| timed(|| crate::rays::port_batch(dll, rays)),
         surface: &|mesh| crate::rays::surface(dll, meshes[mesh as usize]),
         sine_normal,
         noise_on,
@@ -686,7 +877,7 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
         contacts: read::<u8>(dll + 0x280_3226) != 0,
         surface_at: &|mesh| crate::rayproc::surface(meshes[mesh as usize]) as u64,
         sinks: &|s| read::<u8>(crate::post::entry(dll, s as usize) + 18) != 0,
-        track: &|o, d, len| {
+        track: &|o, d, len| timed(|| {
             casts.set(casts.get() + 1);
             // acs's own caster: surface, point, normal, hit
             let mut r = [0u32; 12];
@@ -694,7 +885,7 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
             f(caster, o.as_ptr(), d.as_ptr(), r.as_mut_ptr(), len);
             let v = |k: usize| [r[k], r[k + 1], r[k + 2]].map(f32::from_bits);
             (r[8] as u8 != 0).then(|| (r[0] as u64 | (r[1] as u64) << 32, v(2), v(5)))
-        },
+        }),
         to_local: &|v| {
             let body = read::<usize>(car + 0x118);
             let f: extern "C" fn(usize, *mut f32, *const f32) -> *mut f32 = std::mem::transmute(read::<usize>(read::<usize>(body) + 0x68));
@@ -749,7 +940,10 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
         },
     };
     let mix_before = h.ptr(e + 0x338 + 8 * h.i32(t + 0x628) as usize);
+    let clock = std::time::Instant::now();
     let mut l = tyre_driver::step(&mut h, &env, t, e, dt, k - skip() as usize);
+    let took = clock.elapsed().as_nanos() as u64;
+    TIME.lock().unwrap().push((took, CALLED.swap(0, Ordering::Relaxed)));
     let (vectors, moves) = follow(&mut h, e, t, read::<i32>(t + 0x628) as usize, held, &meshes, &mut l);
     // getDY / getDX on a Tyre with +0x829 set: acs's Curve builds its cubic spline at its first reading
     // (`cubicSplineReady` +0x3c, `cSpline` +0x40..+0x80). The port's Curve holds the same cache off the
@@ -848,8 +1042,9 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
     for (at, n) in blocks {
         let g = std::slice::from_raw_parts(at as *const u8, n);
         // the raw image: the builder's blocks hold bytes it never wrote (the guard is for the driver's reads)
-        let p = &h.image(at)[..n];
-        let diff: Vec<String> = (0..n).step_by(4).filter(|&i| g[i..(i + 4).min(n)] != p[i..(i + 4).min(n)]).take(6).map(|i| if i + 4 > n { format!("+{i:#x}") } else { format!("+{i:#x} {:x}/{:x}", u32::from_le_bytes(g[i..i + 4].try_into().unwrap()), u32::from_le_bytes(p[i..i + 4].try_into().unwrap())) }).collect();
+        let (p, w) = (&h.image(at)[..n], &h.written(at)[..n]);
+        // OWN: only the bytes on the heap (the driver's, the builders' and rustyAC's), not the game's own
+        let diff: Vec<String> = (0..n).step_by(4).filter(|&i| g[i..(i + 4).min(n)] != p[i..(i + 4).min(n)] && (!own() || w[i..(i + 4).min(n)].contains(&true))).take(6).map(|i| if i + 4 > n { format!("+{i:#x}") } else { format!("+{i:#x} {:x}/{:x}", u32::from_le_bytes(g[i..i + 4].try_into().unwrap()), u32::from_le_bytes(p[i..i + 4].try_into().unwrap())) }).collect();
         if !diff.is_empty() {
             bad.push(format!("block {at:#x}: {}", diff.join(" ")));
         }
@@ -899,6 +1094,10 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
             tally.lines.push(format!("  step {step} wheel {}: {}", read::<i32>(t + 0x628), bad.join("; ")));
         }
     }
+    if own() {
+        own_compare(&h, step);
+        *OWN_HEAP.lock().unwrap() = Some((e, h));
+    }
 }
 
 pub fn finish() -> String {
@@ -922,5 +1121,15 @@ pub fn finish() -> String {
         let caught = if upto() < 11 { caught } else { format!("{caught}; torque {}", t.finish[5]) };
         format!("{caught}; WHEEL_CAR_CONTACTS (off) is the open part: its contact source is not ported; load-curve splines built {}; {}", t.splines, names.iter().zip(t.process).map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", "))
     };
-    format!("{built}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())
+    let o = OWN_LINES.lock().unwrap();
+    let own = if o.0.is_empty() { String::new() } else { format!("B1 builders (record::build) against the game, first step:\n{}\nB1 builders at step {}:\n{}\n", o.0.join("\n"), o.2, o.1.join("\n")) };
+    let time = TIME.lock().unwrap();
+    let mut line = format!("driver step time a wheel over {}:", time.len());
+    for (name, mut ns) in [("whole", time.iter().map(|t| t.0).collect::<Vec<_>>()), ("the game's ray batch and track caster", time.iter().map(|t| t.1).collect()), ("the port alone", time.iter().map(|t| t.0 - t.1).collect())] {
+        ns.sort_unstable();
+        let at = |q: usize| ns.get(ns.len() * q / 100).map_or(0.0, |&v| v as f64 / 1e3);
+        line += &format!(" {name} median {:.1} us, 90% {:.1} us, 99% {:.1} us, longest {:.1} us;", at(50), at(90), at(99), ns.last().map_or(0.0, |&v| v as f64 / 1e3));
+    }
+    let own = format!("{own}{line}\n");
+    format!("{built}{own}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())
 }

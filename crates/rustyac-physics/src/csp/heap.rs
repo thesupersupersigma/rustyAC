@@ -103,6 +103,11 @@ impl Heap {
     pub fn set_ptr(&mut self, at: usize, v: usize) {
         self.write(at, &(v as u64).to_le_bytes())
     }
+    /// Whether `n` bytes at `at` are in one block.
+    pub fn holds(&self, at: usize, n: usize) -> bool {
+        let i = self.blocks.partition_point(|(a, _, _)| *a <= at);
+        i > 0 && at + n <= self.blocks[i - 1].0 + self.blocks[i - 1].1.len()
+    }
     /// The block that starts at `at`.
     pub fn image(&self, at: usize) -> &[u8] {
         let (i, o) = self.block(at, 0);
@@ -121,6 +126,16 @@ impl Mem for Heap {
         out.copy_from_slice(&self.blocks[i].1[o..o + out.len()]);
         if let Some(k) = self.blocks[i].2[o..o + out.len()].iter().position(|w| !w) {
             let line = format!("csp::heap: byte {:#x} (+{:#x} in the image at {:#x}) read but never written", at + k, o + k, self.blocks[i].0);
+            // csp_oracle's inventory (C5l Resume 43): every such read once, the run goes on
+            if std::env::var_os("RUSTYAC_CSP_STRICT").is_some_and(|v| v == "all") {
+                static SEEN: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+                let mut seen = SEEN.lock().unwrap();
+                if !seen.contains(&(at + k)) {
+                    seen.push(at + k);
+                    println!("{line} ({} bytes read)", out.len());
+                }
+                return;
+            }
             if strict() {
                 panic!("{line}");
             }

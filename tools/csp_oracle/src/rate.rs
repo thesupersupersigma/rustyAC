@@ -15,7 +15,7 @@ use std::sync::Mutex;
 
 pub(crate) static PORT: Mutex<Option<(Extended, Vec<Compound>)>> = Mutex::new(None);
 /// the port's record e (csp::record::image) and the line its comparison gave, once
-static RECORD: Mutex<(Option<Vec<u8>>, Option<String>)> = Mutex::new((None, None));
+pub(crate) static RECORD: Mutex<(Option<Vec<u8>>, Option<String>)> = Mutex::new((None, None));
 static OPEN: Mutex<Vec<(usize, RateIn, usize)>> = Mutex::new(Vec::new());
 struct Tally {
     checks: usize,
@@ -33,7 +33,7 @@ pub fn set(extended: Extended, compounds: Vec<Compound>, record: Vec<u8>) {
 /// Record e at the first block against `csp::record::image` over the bytes it fills.
 unsafe fn record_compare(e: usize) {
     let mut r = RECORD.lock().unwrap();
-    let Some(port) = r.0.take() else { return };
+    let (None, Some(port)) = (&r.1, r.0.clone()) else { return };
     let game = std::slice::from_raw_parts(e as *const u8, record::SIZE);
     let (mut n, mut bad) = (0, Vec::new());
     for (at, len) in record::SET {
