@@ -274,7 +274,7 @@ fn upto() -> usize {
 /// 3 eight elements in blocks of eight (moved). The game's old blocks leak; the new ones are the process
 /// heap's, from 0x1000 bytes on with MSVC's header (the block's start 8 bytes before the data, which is
 /// 32-aligned), so CSP's `free` takes them.
-unsafe fn force(e: usize, obj: usize, w: usize, step: usize) {
+unsafe fn force(e: usize, obj: usize, w: usize, step: usize, compounds: &mut [rustyac_physics::csp::tyre_compound::Compound]) {
     let block = |from: usize, keep: usize, n: usize| {
         let raw = Vec::leak(vec![0u64; n.div_ceil(8) + 5]).as_mut_ptr() as usize;
         let at = if n < 0x1000 { raw } else { (raw + 39) & !31 };
@@ -291,7 +291,11 @@ unsafe fn force(e: usize, obj: usize, w: usize, step: usize) {
         return;
     }
     let bit = |k: usize| (step >> k & 1) as u8;
-    ((read::<usize>(obj + 0x20) + 0x170) as *mut [f32; 2]).write([bit(2) as f32; 2]);
+    let entry = read::<usize>(obj + 0x20);
+    ((entry + 0x170) as *mut [f32; 2]).write([bit(2) as f32; 2]);
+    // row 7 (piece 9) reads it from the loaders' compound, not the heap
+    let z = (bit(2) as f32).to_le_bytes();
+    compounds[(entry - read::<usize>(obj + 8)) / 0x5f8].bytes[0x170..0x178].copy_from_slice(&[z, z].concat());
     ((obj + 0x7a9) as *mut [u8; 2]).write([bit(3), bit(4)]);
     let (r, h, x) = (read::<usize>(rays), read::<usize>(hits), read::<usize>(relax));
     match step % 4 {
@@ -441,14 +445,14 @@ pub unsafe fn enter(context: usize, step: usize) {
     let car = read::<usize>(t + 0x640);
     let index = if car == 0 { -1 } else { read::<i32>(car + 0x3e9c) };
     let e = std::mem::transmute::<usize, extern "C" fn(i32) -> usize>(dll + 0xf2_f660)(index);
-    let port = crate::rate::PORT.lock().unwrap();
-    let (Some((_, compounds)), true, true) = (port.as_ref(), e != 0, car != 0) else { return };
+    let mut port = crate::rate::PORT.lock().unwrap();
+    let (Some((_, compounds)), true, true) = (port.as_mut(), e != 0, car != 0) else { return };
     if upto() >= 5 && !crate::rays::ready(dll) {
         TALLY.lock().unwrap().get_or_insert_with(Tally::default).early += 1;
         return;
     }
     let w = read::<i32>(t + 0x628) as usize;
-    force(e, read::<usize>(e + 0x210), w, step);
+    force(e, read::<usize>(e + 0x210), w, step, compounds);
     force_path(dll, t, e, step);
     if std::env::var_os("CSP_ORACLE_JOIN_WET").is_some() {
         // 0.1 to 10 mm of water on the tyre
