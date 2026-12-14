@@ -116,6 +116,18 @@ pub fn air_density(altitude: f32, y: f32, ambient: f32, road: f32, wind: f32, he
     (if p > EPS { p } else { EPS } * 3.483_610_6) * inv
 }
 
+/// `dwrite+0xb102a0`: the air's pressure (kPa) for the tyres' (Task C5l Resume 41): [`air_density`]'s
+/// law, its temperature divided by, not multiplied by its inverse.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+pub fn pressure(altitude: f32, y: f32, ambient: f32, road: f32, wind: f32, height: f32) -> f32 {
+    let h = if altitude.is_nan() { 0.0 } else { altitude + y };
+    let t = near_ground_temperature(road, ambient, wind.abs(), height);
+    let x = 1.0 - (h * 0.0065) / (t + KELVIN);
+    let x = if x > 0.0 { x } else { 0.0 };
+    let p = powf(x, 5.255_777) * 101.325;
+    if p > EPS { p } else { EPS }
+}
+
 /// `dwrite+0x1150520`: the plane (normal, distance) through the four tyres' contact points
 /// (front left, front right, rear left, rear right); flat at the first one's height when the
 /// four make no plane.

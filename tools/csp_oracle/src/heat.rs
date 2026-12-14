@@ -23,6 +23,11 @@ thread_local!(static OPEN_PRAC: RefCell<Vec<OpenPrac>> = const { RefCell::new(Ve
 // the last getCurrentCPTemp hook answer (CSP's), the cp input +0x6ad790's short branches take
 thread_local!(static LAST_CP: Cell<f32> = const { Cell::new(f32::NAN) });
 
+/// The cp hook's last answer (+0x6ad300), for therm.rs's weight
+pub(crate) fn last_cp() -> f32 {
+    LAST_CP.get()
+}
+
 #[derive(Default)]
 struct Prac {
     /// a forced count's address and the count to put back

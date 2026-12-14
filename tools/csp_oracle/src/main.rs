@@ -50,6 +50,7 @@ mod dload;
 mod row8;
 mod sctm;
 mod sectors;
+mod therm;
 mod heat;
 mod hub;
 mod engine_air;
@@ -1363,7 +1364,13 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         match at - DLL_BASE.load(Ordering::Relaxed) {
             0x6a_e3f0 => heat::enter(context),
             0x6a_d300 => heat::enter_cp(context),
-            0x6a_dcc0 => heat::enter_set(context),
+            0x6a_dcc0 => {
+                therm::set_temperature(context);
+                heat::enter_set(context)
+            }
+            // Resume 41: piece 10's thermal functions against csp::tyre_therm
+            rva @ (0x6a_69a0 | 0x6a_6fe0 | 0x8c_9f50 | 0x8c_9d00 | 0xb1_02a0) => therm::enter(DLL_BASE.load(Ordering::Relaxed), context, rva, step),
+            rva if therm::site(context, rva) => {}
             0x6a_d790 => heat::enter_prac(context),
             0x6a_db60 => heat::enter_step(context),
             0x118_a080 => hub::enter(context),
@@ -1373,7 +1380,11 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x5b_e163 => engine_air::branch(context, GetCurrentThreadId()),
             0x5b_e1d6 => engine_air::store(context, step, GetCurrentThreadId()),
             _ if hub::leave_vec(step, at) => {}
-            _ => heat::leave(context, step, at),
+            _ => {
+                // the blankets' return is setTemperature's too (a tail call)
+                therm::leave(DLL_BASE.load(Ordering::Relaxed), context, step, at);
+                heat::leave(context, step, at)
+            }
         }
     } else if step != usize::MAX && dump == '&' {
         // Task C5l Resume 36: the tyre step's driver joined, at the step's entry and a piece's end
@@ -2926,7 +2937,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &wet::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &hub::finish() + &engine_air::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish() + &join::finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &wet::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &therm::finish() + &hub::finish() + &engine_air::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish() + &join::finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     ONCE.lock().unwrap().iter().for_each(|(rva, step)| BREAK_LOG.lock().unwrap().push_str(&format!("once {rva:x} {}\n", *step as isize)));
@@ -3274,6 +3285,46 @@ unsafe fn maths(dll: usize) {
     let (expf, atanf, logf) = (f(0x1db_8350), f(0x1dc_7150), f(0x1dc_9b50));
     let powf: extern "C" fn(f32, f32) -> f32 = std::mem::transmute(dll + 0x1db_47a0);
     println!("maths: MXCSR {csr:#06x}, expf(1) {} atanf(1) {} logf(2) {} powf(2, 3) {}", expf(1.0), atanf(1.0), logf(2.0), powf(2.0, 3.0));
+    // Task C5l Resume 41: CSP_ORACLE_MATHS=exp: CSP's double exp (+0x1dc3410, the heat weight +0x8c9d00) against
+    // rustyac_math::csp::exp on 2^32 inputs, half any bits, half within the weight's range (|x| < 2^11)
+    if std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("exp") {
+        let exp: extern "C" fn(f64) -> f64 = std::mem::transmute(dll + 0x1dc_3410);
+        let parts: Vec<(u64, Vec<String>)> = std::thread::scope(|scope| {
+            let chunks: Vec<_> = (0..16u64)
+                .map(|part| {
+                    scope.spawn(move || {
+                        std::arch::asm!("ldmxcsr [{}]", in(reg) &csr, options(nostack, preserves_flags, readonly));
+                        let (mut a, mut list) = (0u64, Vec::new());
+                        let mut s = 0x6a09_e667_f3bc_c909u64 ^ (part + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                        for i in 0..1u64 << 28 {
+                            s ^= s << 13;
+                            s ^= s >> 7;
+                            s ^= s << 17;
+                            let x = if i & 1 == 0 { f64::from_bits(s) } else { f64::from_bits((s & 0x800f_ffff_ffff_ffff) | ((0x3c0 + (s >> 52 & 0x4f)) << 52)) };
+                            let (want, got) = (exp(x).to_bits(), rustyac_math::csp::exp(x).to_bits());
+                            if got != want {
+                                a += 1;
+                                if list.len() < 3 {
+                                    list.push(format!("exp({:#x}): csp {want:#x} port {got:#x}", x.to_bits()));
+                                }
+                            }
+                        }
+                        (a, list)
+                    })
+                })
+                .collect();
+            chunks.into_iter().map(|c| c.join().unwrap()).collect()
+        });
+        let edge = [0.0, -0.0, 1.0, 709.78, 709.79, -744.0, -744.5, -745.2, 1e-9, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::from_bits(0x7ff0_0000_0000_0001)];
+        let mut a = edge.iter().filter(|&&x| exp(x).to_bits() != rustyac_math::csp::exp(x).to_bits()).count() as u64;
+        let mut list = Vec::new();
+        for (x, l) in parts {
+            a += x;
+            list.extend(l);
+        }
+        println!("maths exp: 2^32 random inputs and {} edge ones, {a} differ from the port {list:?}", edge.len());
+        return;
+    }
     // CSP_ORACLE_MATHS=pow: CSP's double pow (+0x1dc3b70, row 7's sidewall law) against rustyac_math::csp::pow
     // and the UCRT (Rust std) on every pair of 40 edge values and 2^32 random pairs (four kinds of random)
     if std::env::var("CSP_ORACLE_MATHS").as_deref() == Ok("pow") {

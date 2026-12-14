@@ -221,7 +221,7 @@ pub(super) fn unproven(once: &std::sync::Once, what: &str) {
 }
 
 /// A block of `size` bytes in place of the one at `old` (null: none), its first `keep` bytes kept.
-fn moved(h: &mut Heap, old: usize, size: usize, keep: usize) -> usize {
+pub(super) fn moved(h: &mut Heap, old: usize, size: usize, keep: usize) -> usize {
     let new = h.alloc(size);
     if old != 0 {
         let mut b = vec![0; keep];

@@ -38,6 +38,7 @@ pub mod tyre_end;
 pub mod tyre_finish;
 pub mod tyre_sectors;
 pub mod tyre_heat;
+pub mod tyre_therm;
 pub mod tyre_image;
 pub mod tyre_step;
 pub mod tyre_driver;
