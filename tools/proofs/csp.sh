@@ -35,7 +35,8 @@
 #   configs        every installed car's and track's CSP configs as rustyAC's loader finds, orders and flattens them
 #                  (csp::config, inipp_flat --configs) against the ConfigsCache the game wrote (cache/csp_configs,
 #                  Task C6a-2c, csp_configs.py); entries from an older CSP install are skipped, counted
-#   kinds bdc_streetspec_s14_v4  every in-process break kind (C5l) on BDC S14's lap, 300 steps, 0 differ at every call
+#   kinds bdc_streetspec_s14_v4  every in-process break kind (C5l) on BDC S14's lap, 300 steps, 0 differ at every call (the third run:
+#                  piece 10's thermal functions, C5l Resume 41)
 #   noblanket tc_thermal  the compound reset (C5l Resume 32): a change forced every 200 steps with tyre blankets off, kinds ~ and +
 #   join tyre step  the tyre step's driver (csp::tyre_driver, C5l) on the game's state, 300 steps: BDC S14 to piece 9 as it drives
 #                  and wet with every path forced, tc_cosmic to piece 8 with the branches no BDC car takes forced; locals and memory, 0 differ
@@ -554,8 +555,9 @@ done
 if keep "kinds bdc_streetspec_s14_v4"; then
     tape=$(drive "$lap"); r=$out/runs/kinds; bad=
     for brk in 6a0893T,6a0cd7T,6a0cdaF,6a0fbaF,6a1438F,6a1495Y,6a27f2Y,6a3ad5Y,6a2838Y,91aac0B,6a5c50C,6aabf0D,6aad30D,69ee20D,8cae80D,6a3f27Q,6a4109Q,6a449bQ,6a27f7E,6a2c40E,6a3972E,6a3974E,6a14baE,6a1475E,6a3a30E,6a3e3dE,6a3adaE,6a3bf5E,6a3ecaE,6a3ecdE,6a3993E,6a39a0E,6a39a8E,6a449eX,6a4b1cX,6a4b21X,6a4cecX,6a4d88X,6a4f60X,6a5045X,6a511dX,68fc60Z,8cdbe0Z,8cd610Z,68f390Z,68f640Z,8cd7a0Z,68f820Z,690f70^,68fd60^,69061d^,690622^,8c97a0~,6a0711~,6a089b~,6ae3f0+,6ad300+,6adcc0+,6ad790+,6adb60+,118a080+,118a13d+,934f90+,5be163+,5be1d6+,587cc0f,58dc23M,58df1dM \
-               6a511dJ,6a5365J,6a536aJ,6a53cdJ,6a53f2J,6a5417J,6a5429J,6a542fJ,6a5470J,6a5475J,6a547eJ,6a5483J,6a549dJ,6a5568J,6a556dJ,6a55f9J,6a5626J,6a562cJ,6a563eJ,6a5644J,6a582bJ,6a58b8J,6a58c8J,6a58d5J,6a59a9J,6a5a4eJ,6a5a9aJ,6a5a89J,6a5ad7J,6a5b1fJ,6a5babJ,6a5bdaJ,18d41e0P,6a65e0%,6a65fa%,6a66d7%,8cc4c0%,8cce3e%; do
-        n=kinds_${brk%%[A-Z]*}; mkdir -p "$out/runs/$n"
+               6a511dJ,6a5365J,6a536aJ,6a53cdJ,6a53f2J,6a5417J,6a5429J,6a542fJ,6a5470J,6a5475J,6a547eJ,6a5483J,6a549dJ,6a5568J,6a556dJ,6a55f9J,6a5626J,6a562cJ,6a563eJ,6a5644J,6a582bJ,6a58b8J,6a58c8J,6a58d5J,6a59a9J,6a5a4eJ,6a5a9aJ,6a5a89J,6a5ad7J,6a5b1fJ,6a5babJ,6a5bdaJ,18d41e0P,6a65e0%,6a65fa%,6a66d7%,8cc4c0%,8cce3e% \
+               6a69a0+,6a6fe0+,8c9f50+,8c9d00+,b102a0+,6ad300+,6adcc0+,6a6e60+,6a6e80+,6a6f37+,6a6f57+,6a6d7c+,6a6da5+,6a6dc2+,6a6c5c+,6a6d21+,6a6d55+,6a6e9c+,6a6e25+,6a6eaf+,6a6f70+; do
+        n=kinds_${brk%%[A-Z+]*}; mkdir -p "$out/runs/$n"
         CSP_ORACLE_WET=water,rain CSP_ORACLE_EXT="$(cygpath -wa "$out/runs/$n")\ext.bin" CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=$brk oracle "$n" --car bdc_streetspec_s14_v4 \
             --track "$ac/content/tracks/spa" --drive "$(cygpath -w "$tape")" --workers 0 --cars 1 --steps 300
         tr -d '\r' < "$out/runs/$n.txt" | grep -q '^drove 300 steps' || bad="$bad${bad:+; }$n: $(why "$out/runs/$n.txt" 'error|panic|exit')"
@@ -563,7 +565,7 @@ if keep "kinds bdc_streetspec_s14_v4"; then
         bad="$bad$(tr -d '\r' < "$out/runs/$n.txt" | grep -E '[1-9][0-9]* (differ|wrong)|differ (0x|[1-9]|\+)|FAILED|never ran|panicked' | head -n 3 | sed "s/^/; $n: /")"
     done
     lines=$(cat "$out/runs/"kinds_*.txt | tr -d '\r' | grep -cE ' 0 differ|\(0 wrong')
-    if [ -z "$bad" ]; then verdict "kinds bdc_streetspec_s14_v4" IDENTICAL "300 steps, two runs, $lines lines of 0 differ"
+    if [ -z "$bad" ]; then verdict "kinds bdc_streetspec_s14_v4" IDENTICAL "300 steps, three runs, $lines lines of 0 differ"
     else verdict "kinds bdc_streetspec_s14_v4" DIFFERENT "${bad#; }"; fi
 fi
 
