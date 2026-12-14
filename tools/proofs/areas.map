@@ -54,6 +54,7 @@ tools/proofs/prebuil*         none
 tools/proofs/python.sh        python
 tools/proofs/areas*           none
 tools/proofs/lock_crates.py   none
+tools/proofs/lock_test.sh     none
 tools/proofs/same_rec.py      fresh
 tools/proofs/csp*             csp
 tools/proofs/black_check.py   render

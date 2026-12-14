@@ -354,6 +354,7 @@ fi
 for a in $areas; do
     [ "$(cat "$out/rows/$a.where" 2> /dev/null)" != VM ] || continue  # the VM ran its own again, alone
     grep -q '^ERROR ' "$out/$a/cases.log" 2> /dev/null || continue
+    proof_quiet_on  # no short run beside it either
     sed -nE 's/^ERROR ([^|]*[^ |]) *(\|.*)?$/\1/p' "$out/$a/cases.log" | sed 's/[][\.*^$+?(){}|/]/\\&/g' > "$out/rows/$a.rerun"
     echo "running the $(grep -c '' "$out/rows/$a.rerun") ERROR cases of $a again, alone"
     PROOF_OUT=$out/rerun PROOF_QUICK=1 PROOF_QUICK_RE=$out/rows/$a.rerun bash "$here/$a.sh" > "$out/rerun_$a.log" 2>&1
@@ -366,6 +367,7 @@ for a in $areas; do
     row "$a" "PROOF $a cases=$((i + d + e)) identical=$i different=$d errors=$e skipped=$k expected=$x" "$(cat "$out/rows/$a.secs")"
     rm -f "$out/rows/$a.bad"; [ $((d + e)) = 0 ] || : > "$out/rows/$a.bad"
 done
+proof_quiet_off
 
 secs=$(( $(date +%s) - start_all ))
 table=$out/table.md

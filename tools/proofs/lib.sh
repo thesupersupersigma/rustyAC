@@ -9,9 +9,11 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 # in Windows form (C:/...) for the programs no MSYS path conversion reaches
 repo_w=$(cd "$repo" && { pwd -W 2>/dev/null || pwd; })
 # an area run alone waits for the proof run of any checkout (inside run_all.sh: nothing to do);
-# before the rm below, so that a waiting run deletes nothing of the running one
+# before the rm below, so that a waiting run deletes nothing of the running one; PROOF_SHORT=1: as a
+# short run (one case by hand, PROOF_QUICK_RE, that ends within 2 min), into target/proofs/short<slot>
 . "$repo/tools/proofs/lock.sh"
-proof_lock "$repo" "$area alone"
+proof_lock "$repo" "$area alone" ${PROOF_SHORT:+short}
+[ -z "$proof_short_slot" ] || PROOF_OUT=${PROOF_OUT:-$repo/target/proofs/short$proof_short_slot}
 ac=${AC_ROOT:-"C:/Program Files (x86)/Steam/steamapps/common/assettocorsa"}
 # RUSTYAC_PREBUILT=1: the programs of tools/proofs/prebuild.sh, no cargo, dotnet or git
 . "$repo/tools/proofs/prebuilt/env.sh"
