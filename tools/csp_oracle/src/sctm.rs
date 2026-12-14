@@ -308,7 +308,8 @@ pub fn finish() -> String {
 // Keys: debug (ext+0xb0 flipped), flag_a (o+0x22a), relax_on, power (SCTM combined factor 2.5), map_const
 // (cfg+0x208/+0x218), zero (ext+0x300's byte), airborne (load 0), count (o+0x238 = 1, e's +0xac; crashes
 // +0x8cae80 on a car without the count's data, tc_thermal), falloff
-// (o+0x2048 = 0.5 when its records hold the row).
+// (o+0x2048 = 0.5 when its records hold the row), unset_log / unset_zero / unset_other (the six inputs acs's
+// Tyre::addTyreForces leaves unset).
 
 // The detour's return address, the port's choice, whether the body ran
 thread_local!(static DETOUR: std::cell::Cell<Option<(usize, bool, bool)>> = const { std::cell::Cell::new(None) });
@@ -389,6 +390,20 @@ pub unsafe fn solve_enter(context: usize) {
                 force(&mut saved, ext + 0x300, *MADE.get_or_init(|| Box::leak(Box::new([0u64, 1])).as_ptr() as usize) as u64);
             }
             "airborne" => force_f32(&mut saved, input, 0.0),
+            // Task C5l Resume 40: the six words acs's addTyreForces never sets (tyre index, contact length, grain,
+            // blister, pressure ratio, the simple-model byte): logged to unset.txt, or replaced by one of two sets
+            "unset_log" => {
+                use std::io::Write;
+                static FILE: Mutex<Option<std::io::BufWriter<std::fs::File>>> = Mutex::new(None);
+                let mut file = FILE.lock().unwrap();
+                let file = file.get_or_insert_with(|| std::io::BufWriter::new(std::fs::File::create("unset.txt").expect("unset.txt can be created")));
+                let words: Vec<String> = (6..12).map(|k| format!("{:08x}", read::<u32>(input + 4 * k))).collect();
+                writeln!(file, "{w} {}", words.join(" ")).and_then(|()| file.flush()).expect("unset.txt can be written");
+            }
+            "unset_zero" | "unset_other" => {
+                let other: [f32; 6] = [f32::from_bits(3), 0.27, 40.0, 60.0, 0.6, f32::from_bits(1)];
+                (0..6).for_each(|k| force_f32(&mut saved, input + 0x18 + 4 * k, if key == "unset_zero" { 0.0 } else { other[k] }));
+            }
             "count" if read::<usize>(c + 0xe8 + 8 * w) != 0 => {
                 force_f32(&mut saved, o + 0x238, f32::from_bits(1));
                 force_byte(&mut saved, read::<usize>(c + 0xe8 + 8 * w) + 0xac, 1);

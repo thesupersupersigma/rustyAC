@@ -29,6 +29,7 @@ mod join;
 mod track;
 mod port;
 mod rays;
+mod wet;
 mod wrappers;
 // Task C5c: rustyac-ode's f64 functions against CSP's ODE (--ode)
 mod btl;
@@ -1037,6 +1038,9 @@ unsafe extern "system" fn fault_places(pointers: *const *const usize) -> i32 {
 static BREAKS: Mutex<Vec<(usize, u8, char)>> = Mutex::new(Vec::new());
 static BREAK_LOG: Mutex<String> = Mutex::new(String::new());
 static BREAK_STEP: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// Task C5l Resume 40: the first hit of each `!` break (rva, step), then that break is gone: every function
+/// of the DLL can be armed for a whole lap. Never grows in the handler: the allocator may run CSP code.
+static ONCE: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
 pub(crate) const SETUP: usize = usize::MAX - 1;
 thread_local!(static REARM: Cell<usize> = const { Cell::new(0) });
 thread_local!(static TAIL: Cell<[u32; 3]> = const { Cell::new([0; 3]) });
@@ -1083,12 +1087,14 @@ unsafe fn arm_breaks(dll: usize) {
         let (rva, dump) = match rva.chars().last() {
             // Task C5l Resume 28: `.` = a plain break at an rva whose last digit is a kind letter
             Some('.') => (&rva[..rva.len() - 1], ' '),
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W' | 'Z' | '%' | '^' | '~' | '+' | '&')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W' | 'Z' | '%' | '^' | '~' | '+' | '&' | '!')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
         added.push((address, read::<u8>(address), dump));
     }
+    let mut once = Vec::with_capacity(2 * added.len());
+    std::mem::swap(&mut *ONCE.lock().unwrap(), &mut once);
     let mut table = BREAKS.lock().unwrap().clone();
     table.extend_from_slice(&added);
     let count = table.len();
@@ -1213,6 +1219,16 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         _ => return 0,
     };
     let step = BREAK_STEP.load(Ordering::Relaxed);
+    if dump == '!' {
+        let mut once = ONCE.lock().unwrap();
+        if once.len() < once.capacity() {
+            once.push((at - DLL_BASE.load(Ordering::Relaxed), step));
+        }
+        drop(once);
+        set_byte(at, original);
+        *((context + 0xf8) as *mut usize) = at;
+        return -1;
+    }
     if step != usize::MAX && (dump == 'p' || dump == 'o') {
         // Task C5g: the wrapper call recorder, no text line
         if dump == 'p' {
@@ -1317,7 +1333,12 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
             0x6a_8380 | 0x69_ed60 | 0x69_ec90 => row8::enter(dll, context, at - dll),
             0x6a_65e0 => row8::dirty_enter(dll, context),
             0x6a_65fa => row8::dirty_snap('a'),
-            0x6a_66d7 => row8::dirty_snap('w'),
+            0x6a_66d7 => {
+                wet::leave(dll, step);
+                row8::dirty_snap('w');
+            }
+            0x8c_c4c0 => wet::enter(dll, context, step),
+            0x8c_ce3e => wet::push(context),
             _ => row8::leave(context, step, at),
         }
     } else if step != usize::MAX && dump == 'Z' {
@@ -2904,9 +2925,10 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &hub::finish() + &engine_air::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish() + &join::finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &wet::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &hub::finish() + &engine_air::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish() + &join::finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
+    ONCE.lock().unwrap().iter().for_each(|(rva, step)| BREAK_LOG.lock().unwrap().push_str(&format!("once {rva:x} {}\n", *step as isize)));
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {
         std::fs::write("breaks.txt", &*BREAK_LOG.lock().unwrap()).expect("breaks.txt can be written");
     }
