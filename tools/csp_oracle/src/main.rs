@@ -51,6 +51,7 @@ mod sctm;
 mod sectors;
 mod heat;
 mod hub;
+mod generic;
 mod engine_air;
 mod inipp;
 use self::inipp as inipp_csp;
@@ -1083,7 +1084,7 @@ unsafe fn arm_breaks(dll: usize) {
         let (rva, dump) = match rva.chars().last() {
             // Task C5l Resume 28: `.` = a plain break at an rva whose last digit is a kind letter
             Some('.') => (&rva[..rva.len() - 1], ' '),
-            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W' | 'Z' | '%' | '^' | '~' | '+' | '&')) => (&rva[..rva.len() - 1], kind),
+            Some(kind @ ('f' | 'p' | 'q' | 'c' | 't' | 'r' | 'j' | 'h' | 'd' | 'm' | 'g' | 'b' | 'i' | 'w' | 'l' | 'a' | 'z' | 'e' | 'y' | 'n' | 'v' | 'U' | 'V' | 'G' | 'R' | 'I' | 'O' | 'S' | 'K' | 'T' | 'F' | 'Y' | 'P' | 'B' | 'L' | 'N' | 'C' | 'A' | 'H' | 'D' | 'M' | 'Q' | 'E' | 'X' | 'J' | 'W' | 'Z' | '%' | '^' | '~' | '+' | '&' | '@' | '=')) => (&rva[..rva.len() - 1], kind),
             _ => (rva, ' '),
         };
         let address = dll + usize::from_str_radix(rva.trim_start_matches("0x"), 16).expect("CSP_ORACLE_BREAK takes hex offsets");
@@ -1213,7 +1214,14 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         _ => return 0,
     };
     let step = BREAK_STEP.load(Ordering::Relaxed);
-    if step != usize::MAX && (dump == 'p' || dump == 'o') {
+    if step != usize::MAX && dump == '=' {
+        generic::cover(context, at, original);
+        return -1;
+    }
+    if step != usize::MAX && dump == '@' {
+        // Task Q3: any function with a port in csp::ram::PORTS
+        generic::hit(context, at, step);
+    } else if step != usize::MAX && (dump == 'p' || dump == 'o') {
         // Task C5g: the wrapper call recorder, no text line
         if dump == 'p' {
             wrappers::enter(context, at - DLL_BASE.load(Ordering::Relaxed), step, GetCurrentThreadId());
@@ -2904,7 +2912,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     BREAK_STEP.store(usize::MAX, Ordering::Relaxed);
     island::save();
     script_tape::save();
-    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &hub::finish() + &engine_air::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish() + &join::finish();
+    let btl = btl::finish() + &btl::ttl_finish() + &space::finish() + &reduce::finish() + &joints::finish() + &collision::finish() + &port::finish() + &rays::finish() + &rays::tyre_finish() + &hit::finish() + &rate::finish() + &frame::finish() + &grid::finish() + &contact::finish() + &dload::finish() + &row8::finish() + &sctm::finish() + &sctm::solve_finish() + &sectors::finish() + &heat::finish() + &hub::finish() + &engine_air::finish() + &dload::finish_corrected() + &dload::finish_slip() + &collider::finish() + &post::finish() + &end::finish() + &finish::finish_report() + &finish::torque_report() + &rayproc::finish() + &rayproc::alt_finish() + &join::finish() + &generic::finish();
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {
