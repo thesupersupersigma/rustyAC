@@ -54,6 +54,23 @@ pub fn io_thrown(path: &str, e: &std::io::Error) -> Thrown {
     }
 }
 
+/// Tests only (Task B6): `RUSTYAC_TEST_SLOW_ANSWER=<request>:<ms>` holds that request's answer back,
+/// as a slow disk or a cold cache does.
+#[cfg(not(target_arch = "wasm32"))]
+fn slow_answer_for_tests(host: &str) {
+    static SLOW: std::sync::OnceLock<Option<(String, u64)>> = std::sync::OnceLock::new();
+    let slow = SLOW.get_or_init(|| {
+        let v = std::env::var("RUSTYAC_TEST_SLOW_ANSWER").ok()?;
+        let (name, ms) = v.split_once(':')?;
+        Some((net::to_lower(name), ms.parse().ok()?))
+    });
+    if let Some((name, ms)) = slow {
+        if name == host {
+            std::thread::sleep(std::time::Duration::from_millis(*ms));
+        }
+    }
+}
+
 fn dir_missing(path: &str) -> Thrown {
     Thrown::Other(format!("Could not find a part of the path '{}'.", net::full_path(path)))
 }
@@ -273,6 +290,8 @@ impl Bridge {
             return (job(), Vec::new());
         }
         let (host, path, params) = Bridge::params(url, post);
+        #[cfg(not(target_arch = "wasm32"))]
+        slow_answer_for_tests(&host);
         let mut events = Vec::new();
         let answer = match self.handle(&host, &path, &params, &mut events) {
             Some(Ok(a)) => a,

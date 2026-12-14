@@ -536,6 +536,7 @@ both win over Assetto Corsa's own controls.ini.
 | `RUSTYAC_PROOF_RUN` | Set by the proof scripts: rustyac.exe then refuses to start without `--cfg-dir` and `--documents`, and never asks Steam. **checks** |
 | `RUSTYAC_AUDIO_VERBOSE` | More lines from the sound engine. **checks** |
 | `RUSTYAC_GAME_FILES` | A file in the launcher's `game_files.txt` form (`root=`, `extra=` lines): the game reads its files from that folder or zip (no `root=`, as the Windows launcher writes it: the install the game finds itself) with the extra cars and tracks laid over it. The launcher sets it when the choice needs it. The Windows launcher reads its extras from it too when it is set (a proof's own file; else `%APPDATA%\rustyAC\game_files.txt`, never in a proof run, Task W5). Without it (and without `AC_ROOT`, or with `AC_ROOT` inside the pack), a tester's pack beside the program, `rustyAC-test-pack.zip`, is the game's files, unasked and unchecked (`docs/platforms.md` 13.6). |
+| `RUSTYAC_TEST_SLOW_ANSWER` | `<request>:<ms>` (`listspecialevents:6000`): the launcher answers that request this much later, as a slow disk does. **checks** |
 | `RUSTYAC_DISPLAY_MODES` | The launcher's list of display sizes, fixed (`1920x1080,1280x720`). **checks** |
 | `RUSTYAC_ROW_DUMP`, `RUSTYAC_ALSO` | What a replay that differs from its recording prints. **checks** |
 | `CSP_CORE_TRACE` | A file: on CSP's core (`--csp --csp-core`, and `csp_oracle`'s port) every force, torque, body, joint and world step of CSP's core as one line, to compare with CSP's own (Task C5i-b). **checks** |
