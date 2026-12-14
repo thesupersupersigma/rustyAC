@@ -25,7 +25,7 @@ Decisions that follow from the map (a short list for the owner):
    **not ported yet** (e.g. CSP's double-precision core, CSP-6) is not a reason for statistics:
    whole-car proofs wait for it.
 4. **Superseded (2026-11-17):** the VRC cars' scrambled physics scripts and CSP's obfuscated Lua are
-   **in scope**: with the author's permission, rustyAC may decrypt the player's own files in memory at
+   **in scope**: rustyAC may decrypt the player's own files in memory at
    run time (never written anywhere) and run the scripts in its own Lua host. Other mod makers'
    encrypted content (e.g. `urd_darche_992_23`) stays out of scope.
 

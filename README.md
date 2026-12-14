@@ -117,7 +117,7 @@ GPL-3.0-or-later for the game and the physics, MIT OR Apache-2.0 for the small s
 
 ## Contributing and community
 
-Pull requests are welcome. Questions, bugs and ideas: the **[rustyAC Discord](https://discord.gg/trvtVNWzaf)**, or GitHub issues.
+Pull requests are welcome: the rules are in [CONTRIBUTING.md](CONTRIBUTING.md). Questions, bugs and ideas: the **[rustyAC Discord](https://discord.gg/trvtVNWzaf)**, or GitHub issues.
 
 rustyAC is a hobby project, so updates come in bursts. Much of the code is written with AI help (Claude), and every port is checked against the original game rather than trusted.
 
