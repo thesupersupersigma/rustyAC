@@ -151,7 +151,7 @@ fn rate(x: f32, v: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
 }
 
 /// +0x7f71e0: one RK4 step of `rate` from `x` over `h`
-fn rk4(x: f32, v: f32, h: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
+pub(crate) fn rk4(x: f32, v: f32, h: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
     let k1 = rate(x, v, a, b, c, d);
     let hh = h * 0.5;
     let k2 = rate(hh * k1 + x, v, a, b, c, d);

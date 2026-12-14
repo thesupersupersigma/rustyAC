@@ -86,7 +86,6 @@ pub(crate) fn lut_value(v: &[[f32; 2]], x: f32, cubic: bool, extrapolate: bool) 
 }
 
 /// sub_1814A23C0: {min, max} of the points; one point at x 0 spans x 0..1.
-#[cfg_attr(not(feature = "lua"), allow(dead_code))]
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub(crate) fn bounds(v: &[[f32; 2]]) -> ([f32; 2], [f32; 2]) {
     let Some(&first) = v.first() else { return ([0.0; 2], [0.0; 2]) };
@@ -94,10 +93,17 @@ pub(crate) fn bounds(v: &[[f32; 2]]) -> ([f32; 2], [f32; 2]) {
     if v.len() == 1 && first[0] == 0.0 {
         max[0] = 1.0;
     }
-    for p in &v[1..] {
+    // CSP takes four points a round, the last three of each the other way round: which NaN wins
+    let rounds = (v.len() - 1) / 4 * 4;
+    for (i, p) in v[1..].iter().enumerate() {
         for k in 0..2 {
-            min[k] = minss(p[k], min[k]);
-            max[k] = maxss(p[k], max[k]);
+            if i < rounds && i % 4 != 0 {
+                min[k] = minss(min[k], p[k]);
+                max[k] = maxss(max[k], p[k]);
+            } else {
+                min[k] = minss(p[k], min[k]);
+                max[k] = maxss(p[k], max[k]);
+            }
         }
     }
     (min, max)

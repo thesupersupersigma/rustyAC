@@ -625,6 +625,24 @@ elif keep "join tyre step"; then
     else verdict "join tyre step" DIFFERENT "${bad#; }"; fi
 fi
 
+# generic: every port of csp::ram::PORTS by its address (csp_oracle kind @, generic.rs, Task Q3), tc_cosmic's calls
+# and 2 forced ones before each; a new port: its address here when a car of the test root reaches it
+tc=$(cygpath -m "$PWD/ignored/testcars/root")
+if keep "generic ports" && [ ! -d "$tc/content/cars/tc_cosmic/data" ]; then skip "generic ports" "no test car (python tools/csp_oracle/testcars.py)"
+elif keep "generic ports"; then
+    n=generic; ports="8290c0 8291b0 8200c0 820300 14a2070 4c3c90 2cc330 811200 88b710 934e80 8473b0 888d30"
+    CSP_ROOT=$tc CSP_ORACLE_FUZZ=2 CSP_ORACLE_RECORD=1 CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=$(printf '%s@,' $ports | sed 's/,$//') oracle $n --car tc_cosmic \
+        --car-data "$tc/content/cars/tc_cosmic/data" --track "$tc/content/tracks/spa" --drive "$(cygpath -w "$(drive "$lap")")" --workers 0 --cars 1 --steps 300
+    t=$(tr -d '\r' < "$out/runs/$n.txt")
+    # every port's line: 0 differ, natural and forced; no call without its port (a forced one may make up a method)
+    bad=$(echo "$t" | grep -aE '^generic .*, [1-9][0-9]* differ(;| [(])|FAILED|^  not checkable yet.*port \(|panicked' | head -n 3 | paste -sd ';')
+    echo "$t" | grep -q '^drove 300 steps' || bad="${bad:+$bad; }$(why "$out/runs/$n.txt" 'error|panic|exit')"
+    ran=$(echo "$t" | grep -acE '^generic .* 0 differ; [0-9]+ forced, 0 differ')
+    [ "$ran" = "$(echo $ports | wc -w)" ] || bad="${bad:+$bad; }$ran of $(echo $ports | wc -w) ports ran"
+    if [ -z "$bad" ]; then verdict "generic ports" IDENTICAL "300 steps, $ran ports, natural and forced, 0 differ"
+    else verdict "generic ports" DIFFERENT "$bad"; fi
+fi
+
 # strut: a car CSP's core cannot build yet (Task C5i-c: abarth500, a strut suspension) drives the lap's
 # first 1000 steps in CSP mode on Vanilla's physics with CSP's data, and says so
 if keep "strut abarth500"; then
