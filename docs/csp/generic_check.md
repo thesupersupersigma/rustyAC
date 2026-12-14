@@ -7,14 +7,14 @@ bytes after every pointer the port got or read. `CSP_ORACLE_FUZZ=n` adds n force
 flags, small integers, pointers; unread floats scrambled). Kind `=` (`tools/csp_oracle/blocks.py`) lists the
 blocks nothing reached.
 
-## Resume here
+## State: done
 
 | Step | State |
 |---|---|
 | Checker, reference pieces (rate, lut_pair, shape) | done: 0 differ; three ports broken on purpose all caught |
 | Ports: dampers, bump-stop list, brake cooling, anti-roll bars | done, table below |
 | `csp` proof case `generic ports` (tc_cosmic, 300 steps, 12 ports, natural and forced) | IDENTICAL, in every quick csp run |
-| `run_all.sh --quick --changed` | **not run** |
+| `run_all.sh --quick --changed` | 14 areas, 277 of 277 identical (2026-12-14, 1h05m) |
 | The plan's sessions task by task | done, "What it would change in the plan" |
 
 ## The ports
