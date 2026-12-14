@@ -4309,6 +4309,65 @@ caller logic above; the "INFINITE TIRE THERMAL INPUT" log line.
 2. Piece 11 (G7 part 2, `tyre_finish::torque`) and its join (a half).
 3. The loop behind `--csp-core`, S14's row and the nine other BDC cars (one). About two and a half sessions for the BDC cars.
 
+### C5l Resume 42: pieces 10 and 11 joined, 11 of 11
+
+The tyre step's driver (`csp::tyre_driver::step`) now runs all eleven pieces on the heap: piece 10 (`tyre_force::finish`, G7 part 1,
++0x6a511d..+0x6a582b) and piece 11 (`tyre_force::torque`, G7 part 2, ..+0x6a5bda). Vanilla's port is not rewritten: acs's own
+calls run on the port's `VanillaTyre` with the heap's Tyre carried in and out, and Vanilla's results are unchanged (its callers pass
+no hooks).
+
+**What crosses for piece 10.** G7 itself works on a `tyre_finish::Wheel` (36 Tyre fields, `Wheel::load` / `Wheel::store` at the
+heap's Tyre). Around each call it makes into acs:
+
+| Call (site) | Heap → port | Port → heap |
+|---|---|---|
+| stepRotationMatrix (+0x6a5429), stepGrainBlister (+0x6a5626), stepFlatSpot (+0x6a563e) | `Wheel::store`, then `tyre_image::take`: `csp::tyre_image`'s 151 members (the thermal model's scalars +0x420..+0x4f8 among them) | `tyre_image::put` of the 151, then `Wheel::load` |
+| the thermal step's body (+0x6a547e → +0x6a69a0, `tyre_therm::body` on the heap) calling acs's stepThermalModel | the 151, and each thermal patch's `t` and `input_t` (+0x18, +0x1c of the 40 bytes at t+0x428; the links are the port's own `buildTyre`) | the 151 and the two per patch |
+| its sectors' heat (+0x8c9f50, `tyre_therm::sector_heat` with `weight`) | nothing: it runs on the heap | o+0x38's vector (grown on a car's first step), o+0x28, o+0x244, o+0x248, the debug page |
+| row 10 (+0x6a5470 → +0x8c97a0, `csp::tyre_sectors::sectors`) | the contact length o+0x270, radius, angle, n, m | o+0xf8's weights (`assign(n, 0)`) and o+0x98's triples (`clear`, `push_back` each), MSVC's growth either way |
+| the air's pressure (+0xb102a0) | the altitude global, the conditions, y and the plane height (the game's, `FinishEnv`) | its answer into G7 |
+| G7's own writes | | o+0x2270 + 4w = 0, o+0x2120 + 4w = the brake, the debug page (slip +0x194, +0x174/+0x17c per axle, +0x2460) |
+
+acs's stepThermalModel runs with CSP's hooks (`tyre::ThermalHooks`, `tyre_force::Thermal`) where CSP hooks it: addThermalInput's body
+(`tyre_heat::add_thermal_input`), the step hook (+0x6adb60: acs's step, then the practical temperature into +0xc8 and its grip curve
+into +0xc4 through `tyre_heat::step_grip`) and the blankets (`tyre_therm::blankets`, then setTemperature). A record with thermal blocks
+(o+0x238 ≠ 0) is CSP's own thermal step: `unproven:` once. Also left `unproven:` (once each): the cosmic suspension's wheel speed, the
+tyre tester's curves and pressure (e+0x308), the volume holder's table +0x14a6100 (the game's, asked through `FinishEnv::volume`).
+
+**Piece 11.** r13 at G7 is rbp+0x258 (reloaded at +0x6a4ec6 and +0x6a504a), the hub the prologue swapped out of t+0x3a0: 0 on 4305
+(no CSP code sets t+0x5a4 bit 2), so `TorqueIn::held` is `Locals::hub_set`, not the mix slot. The torque goes to the hub (vtable +0x20,
+`Suspension::add_torque`) and e+0x498 + 12w, and CSP leaves it at rbp-0x20 (`Locals::torque`). A cosmic suspension: `unproven:`.
+
+**The join.** `END` has +0x6a582b and +0x6a5bda. `enter` copies the volume holder (`[o+0x20]+0x190+8·axle`, a static in CSP's data);
+`follow` follows the thermal patches, row 10's two vectors and the tread's sectors; the port's Tyre gets `buildTyre`'s patch links and
+the performance curve. Checked besides the heap: the debug page (G7's slip, its per-axle and +0x2460 values, the sectors' sum, weight
+and average, piece 11's dot +0x184 and travel +0x22d0). `enter` puts 0xffffdead in piece 11's two, so a value CSP writes and the port
+does not shows. The `GameCar` answers the thermal step's questions from the game (ambient +0x100 and road +0x104 of PhysicsEngine,
+blankets +0xb8, speed car+0x3e90, sleeping car+0x3d94 > +0x3e28).
+
+Forcing (`CSP_ORACLE_JOIN_FORCE`, breaks `6a5483&,6a549d&` and `6a582b&`): by step % 4 the altitude global +0x27fa4e0 NaN, 1500 m, or
+no conditions (+0x2814e40 null), put back at +0x6a549d; on odd steps a strut's or multilink's kind (+0x36: 1, 3 have no torque, every
+BDC car) made 0 at +0x6a582b so the torque, its dot and the hub's torque call run. The kind goes back as the end break starts (the
+port's earlier pieces read the suspension then) and only piece 11 gets the 0. The flag-0 altitude global (+0x27fa488) and the
+height's default 0.5 (no object) are not reachable from G7.
+
+| Run (steps) | checks | differ |
+|---|---|---|
+| S14 3000 as it drives | 12,000 | 0 |
+| 350z, AE86, Altezza, Aristo, E36, Miata, R32, RX-7, S13, 300 each as they drive | 10,800 | 0 |
+| the same nine forced (paths, hysteresis 0.02, wet, air, kind), 300 each: air forced 900, torque 600 each | 10,800 | 0 |
+| S14 forced 1000: air forced 3000, torque 2000 | 4,000 | 0 |
+| VRC alpha 2026, RSS 3, tc_thermal, tc_tester, tc_cosmic, tc_all, 300 each (VERSION 10: they stop at row 8's force call, G7 not reached) | 7,200 | 0 |
+
+Negative checks (`CSP_ORACLE_JOIN_SKIP=1`): piece 10 left out on S14 and Miata: 1200 of 1200 differ (the thermal patches, the Tyre's thermal members, the record's vectors);
+piece 11 left out: 1200 of 1200 differ (the debug page's travel, still 0xffffdead on the port's side).
+
+csp's case `join tyre step` runs S14 to piece 11 as it drives and forced (wet, paths, hysteresis, air, kind), and tc_cosmic to 8.
+The wasm32 check (rule 36) passes.
+
+**Resume here (stage B):** the loop at `RollingChassis::step_tyre` behind `--csp-core` (the order of the four wheels, o+0x248 and the
+debug page per car), the unproven list above, S14's row and the nine other BDC cars, then driving by hand.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
