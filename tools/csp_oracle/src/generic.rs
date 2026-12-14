@@ -55,12 +55,20 @@ const WINDOW: usize = 0x400;
 /// Committed memory a program may read (with `write`: data it may write, never code, whose pages the breaks
 /// leave writable) at `at`.
 fn mapped(at: usize, write: bool) -> bool {
-    let mut info = [0usize; 6];
-    let known = unsafe { VirtualQuery(at as *const c_void, &mut info, 48) } != 0;
-    // MEMORY_BASIC_INFORMATION: State at +0x20, Protect at +0x24
-    let (state, protect) = (info[4] as u32, (info[4] >> 32) as u32);
-    known && state == 0x1000 && protect & 0x101 == 0 && (!write || protect & 0x0c != 0)
+    let (read, writable) = PAGES.with(|p| {
+        *p.borrow_mut().entry(at >> 12).or_insert_with(|| {
+            let mut info = [0usize; 6];
+            let known = unsafe { VirtualQuery(at as *const c_void, &mut info, 48) } != 0;
+            // MEMORY_BASIC_INFORMATION: State at +0x20, Protect at +0x24
+            let (state, protect) = (info[4] as u32, (info[4] >> 32) as u32);
+            let read = known && state == 0x1000 && protect & 0x101 == 0;
+            (read, read && protect & 0x0c != 0)
+        })
+    });
+    if write { writable } else { read }
 }
+// `mapped`'s answers by page, forgotten at every hit: CSP's own code may map and unmap between two
+thread_local!(static PAGES: RefCell<std::collections::HashMap<usize, (bool, bool)>> = RefCell::default());
 
 /// The live blocks of the process heap (CSP's, acs's and the oracle's own), (start, end) in order.
 /// Walked, never probed: `HeapValidate` on an address that is no block faults inside ntdll, and the
@@ -447,6 +455,7 @@ pub unsafe fn hit(context: usize, at: usize, step: usize) {
     if FORCING.get() {
         return;
     }
+    PAGES.with(|p| p.borrow_mut().clear());
     let g = regs(context);
     // more than one at a tail call's return
     while let Some(o) = OPEN.with(|o| {
@@ -542,7 +551,7 @@ fn other(v: f64, peer: f64) -> f64 {
 /// 8 KB of floats between 0 and 2, for a pointer that was null.
 fn made_up() -> usize {
     static BLOCK: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
-    BLOCK.get_or_init(|| (0..2048).map(|_| random() as u16 as f32 / 32768.0).collect()).as_ptr() as usize
+    BLOCK.get_or_init(|| (0..2048).map(|_| random() as u32 as f32 / 2_147_483_648.0).collect()).as_ptr() as usize
 }
 
 unsafe fn force(port: &Port, g: &Regs, natural: &Case, step: usize) {
@@ -559,6 +568,7 @@ unsafe fn force(port: &Port, g: &Regs, natural: &Case, step: usize) {
             Kind::Ptr => read::<usize>(at) == 0 || random().is_multiple_of(16),
             _ => true,
         }).map(|(&a, &k)| (a, k)).collect();
+        let switches: Vec<(usize, Kind)> = targets.iter().copied().filter(|t| !matches!(t.1, Kind::F32 | Kind::F64)).collect();
         let mut g = *g;
         let mut saved: Vec<(usize, Vec<u8>)> = Vec::new();
         let keep = |at: usize, k: Kind| (at, std::slice::from_raw_parts(at as *const u8, k.size()).to_vec());
@@ -584,7 +594,11 @@ unsafe fn force(port: &Port, g: &Regs, natural: &Case, step: usize) {
         if !targets.is_empty() {
             let some = 1 + random() as usize % [1, 3, 8, targets.len()][random() as usize % 4].min(targets.len());
             for _ in 0..some {
-                let pick = || targets[random() as usize % targets.len()];
+                // every other time no float: the curves' points would crowd out the flags, kinds and pointers
+                let pick = || match switches.len() {
+                    n if n > 0 && random().is_multiple_of(2) => switches[random() as usize % n],
+                    _ => targets[random() as usize % targets.len()],
+                };
                 let (t, peer) = (pick(), value(pick()));
                 // the pointer before this one (a vector's begin: an empty one), if the port read it
                 let pointer = |at: usize| if inputs.get(&(at - 8)) == Some(&Kind::Ptr) { at - 8 } else { at };

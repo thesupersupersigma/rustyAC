@@ -4,7 +4,7 @@
 //! (+0x8290c0), written on CSP's own object by address (csp::ram) and proven by csp_oracle's checker.
 
 use super::lut::{bounds, lut_value, maxss, minss};
-use super::ram::{pairs, Port, Ram, Regs, Ret, Unported};
+use super::ram::{pairs, unproven, Port, Ram, Regs, Ret, Unported};
 use super::tyre_contact::rk4;
 
 pub const PORTS: &[Port] = &[Port { rva: 0x82_90c0, name: "damper hysteresis", ends: &[], run: |m, g| {
@@ -75,7 +75,12 @@ fn force(m: &mut dyn Ram, g: &Regs) -> Result<Ret, Unported> {
     if speed > 0.0 && m.u32(d + 0xf4) == 1 && m.u32(d + 0x104) == 1 {
         // the blow-off: a line by the setting (+0xcc) caps the bump side's curve
         let at = m.f32(d + 0xcc);
-        let [k, c] = [0x90, 0x78].map(|o| lut_value(&pairs(m, d + o), at, false, false));
+        let lines = [0x90, 0x78].map(|o| pairs(m, d + o));
+        if !lines[0].is_empty() {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            unproven(&ONCE, "a damper's blow-off curve");
+        }
+        let [k, c] = lines.map(|l| lut_value(&l, at, false, false));
         f = minss(k * v + c, f);
     }
     // no kind: CSP's plain 0, not -0

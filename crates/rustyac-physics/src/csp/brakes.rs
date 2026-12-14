@@ -4,9 +4,10 @@
 //! +0x811200, called by its BrakeSystem step), written by address (csp::ram).
 
 use super::air::{air_density, plane_height};
-use super::ram::{virtual_call, Port, Ram, Regs, Ret, Unported};
+use super::ram::{unproven, virtual_call, Port, Ram, Regs, Ret, Unported};
 use crate::vecmath::Vec3f;
 use rustyac_math::csp::{expf, powf};
+use std::sync::Once;
 
 pub const PORTS: &[Port] = &[
     Port { rva: 0x81_1200, name: "brake cooling", ends: &[], run: cool },
@@ -96,12 +97,17 @@ fn cool(m: &mut dyn Ram, g: &Regs) -> Result<Ret, Unported> {
     }
     let index = m.u32(car + 0x3e9c) as usize;
     // what the car ahead leaves of the air, by car
-    let share = if index < 0x100 { m.f32(g.dll + 0x26b_9f90 + 4 * index) } else { 1.0 };
+    let share = if index < 0x100 {
+        m.f32(g.dll + 0x26b_9f90 + 4 * index)
+    } else {
+        static ONCE: Once = Once::new();
+        unproven(&ONCE, "brake cooling of car 256 on");
+        1.0
+    };
     let record = m.ptr(e + 0x228);
     let density = if record != 0 {
         density(m, g.dll, m.ptr(record))?
     } else {
-        // unproven: a car without CSP's record
         let engine = m.ptr(g.dll + 0x281_4e40);
         let t = if engine != 0 { m.f32(engine + 0x100) } else { 20.0 };
         f32::from_bits(0x3fa5_66cf) - t * f32::from_bits(0x3b86_594b)

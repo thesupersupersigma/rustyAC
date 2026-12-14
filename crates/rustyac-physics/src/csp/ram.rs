@@ -131,6 +131,11 @@ pub fn virtual_call(m: &mut dyn Ram, g: &Regs, object: usize, slot: usize, rest:
     (port.run)(m, &called)
 }
 
+/// A branch no car and no forced case has run yet: its one log line, the first time.
+pub fn unproven(once: &std::sync::Once, what: &str) {
+    once.call_once(|| eprintln!("CSP physics: {what} (unproven)"));
+}
+
 /// A `std::vector` of points at `at`.
 pub fn pairs(m: &dyn Ram, at: usize) -> Vec<[f32; 2]> {
     let begin = m.ptr(at);

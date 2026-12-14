@@ -4,7 +4,7 @@
 //! MSVC's `std::vector<std::vector<(f32, f32)>>` putting a copy of a curve into a full list) and what it
 //! calls, written by address (csp::ram).
 
-use super::ram::{Port, Ram, Regs, Ret, Unported};
+use super::ram::{unproven, Port, Ram, Regs, Ret, Unported};
 
 pub const PORTS: &[Port] = &[
     Port { rva: 0x82_00c0, name: "bump-stop list growth", ends: &[], run: grow },
@@ -87,6 +87,10 @@ fn grow(m: &mut dyn Ram, g: &Regs) -> Result<Ret, Unported> {
     let block = m.new_block(V * capacity);
     let new = block + (at - begin);
     copy(m, new, curve);
+    if at != end {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        unproven(&ONCE, "a bump-stop curve put before another");
+    }
     moved(m, begin, at, block);
     moved(m, at, end, new + V);
     change(m, list, block, count + 1, capacity);

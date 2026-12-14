@@ -5,7 +5,7 @@
 
 use super::lut::lut_value;
 use super::lut2d::{build2d, get2d};
-use super::ram::{pairs, virtual_call, Port, Ram, Regs, Ret, Unported, ACS};
+use super::ram::{pairs, unproven, virtual_call, Port, Ram, Regs, Ret, Unported, ACS};
 
 pub const PORTS: &[Port] = &[
     Port { rva: 0x84_73b0, name: "anti-roll bars", ends: &[], run: bars },
@@ -20,6 +20,8 @@ fn map(m: &dyn Ram, holder: usize, key: [f32; 2]) -> f32 {
     if table == 0 {
         return m.f32(holder + 8);
     }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    unproven(&ONCE, "an anti-roll bar's stiffness from a 2D table");
     let values = m.ptr(table + 0x38);
     let values: Vec<f32> = (values..m.ptr(table + 0x40)).step_by(4).map(|p| m.f32(p)).collect();
     get2d(&build2d(&pairs(m, table + 0x20), &values), [0x50, 0x54].map(|o| m.f32(table + o)), key)
