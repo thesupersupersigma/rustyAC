@@ -62,9 +62,10 @@ pub fn mime(ext: &str) -> &'static str {
     }
 }
 
-/// The shipped required-files lists: `required/` beside the program.
+/// The shipped required-files lists: `required/` beside the program (the macOS app's
+/// `Contents/Resources`).
 pub fn shipped_lists() -> Option<Lists> {
-    let folder = std::env::current_exe().ok()?.parent()?.join("required");
+    let folder = rustyac_content::install::shipped_folder()?.join("required");
     Lists::load(&folder).ok()
 }
 

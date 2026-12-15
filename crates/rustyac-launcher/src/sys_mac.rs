@@ -6,6 +6,7 @@
 
 use std::sync::Mutex;
 
+use objc2::runtime::NSObjectProtocol;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
 use objc2_foundation::{NSDateFormatter, NSUUID};
@@ -31,8 +32,9 @@ fn screens() -> Vec<Screen> {
         .iter()
         .map(|s| {
             let (size, scale) = (s.frame().size, s.backingScaleFactor());
-            // (0 for a screen that does not say)
-            let hz = s.maximumFramesPerSecond() as f32;
+            // (0 for a screen that does not say, and before macOS 12, which has no such call: the
+            // app runs from 10.13, Info.plist's LSMinimumSystemVersion)
+            let hz = if s.respondsToSelector(objc2::sel!(maximumFramesPerSecond)) { s.maximumFramesPerSecond() as f32 } else { 0.0 };
             ((size.width, size.height), ((size.width * scale).round() as i32, (size.height * scale).round() as i32, hz))
         })
         .collect();
@@ -85,8 +87,8 @@ impl Host for Unix {
     }
 
     fn player_id(&self) -> String {
-        // rustyac's own rule (it sits beside the launcher, so rustyac_net.ini is the same file)
-        match rustyac_game::identity::resolve(None, true, rustyac_content::install::ac_root().as_deref(), None, &std::env::current_exe().ok().and_then(|exe| exe.parent().map(|f| f.to_path_buf())).unwrap_or_default()) {
+        // rustyac's own rule, in rustyAC's own folder (the game's too, so rustyac_net.ini is the same file)
+        match rustyac_game::identity::resolve(None, true, rustyac_content::install::ac_root().as_deref(), None, &rustyac_content::install::own_folder().unwrap_or_default()) {
             Ok(id) => id.guid,
             // what the launcher answers without Steam: a new GUID each time
             Err(_) => NSUUID::UUID().UUIDString().to_string().to_lowercase(),

@@ -6,7 +6,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 const USAGE: &str = "rustyac-launcher [options]: Assetto Corsa's launcher, with the game's own theme
-  --docs <folder>        the player's folder (default: the folder of this exe, rustyac.exe's)
+  --docs <folder>        the player's folder (default: the folder of this exe, rustyac.exe's;
+                         the macOS app: ~/Library/Application Support/rustyAC)
   --ac-root <folder>     Assetto Corsa's folder (default: AC_ROOT, else Steam's)
   --game <exe>           what Drive starts (default: rustyac.exe beside this exe)
   --game-arg <arg>       one more argument for it (again for more)
@@ -38,7 +39,8 @@ fn main() {
     use std::path::PathBuf;
 
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from)).unwrap_or_default();
-    let mut docs = exe_dir.clone();
+    // rustyAC's own folder: beside the program, `~/Library/Application Support/rustyAC` for the macOS app
+    let mut docs = rustyac_content::install::own_folder().unwrap_or_else(|| exe_dir.clone());
     let mut ac_root = None;
     let mut game = exe_dir.join(if cfg!(windows) { "rustyac.exe" } else { "rustyac" });
     let mut game_args = Vec::new();

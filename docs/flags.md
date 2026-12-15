@@ -277,7 +277,7 @@ game does. Set them in the launcher or in Content Manager.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--cfg-dir <folder>` | `cfg` beside rustyac.exe | Where rustyAC keeps its own settings. The folder above it holds the rest of rustyAC's own files (setups, replays, ghosts, telemetry, results, screenshots) unless their own options name other folders. |
+| `--cfg-dir <folder>` | `cfg` beside rustyac.exe (the macOS app: `~/Library/Application Support/rustyAC/cfg`) | Where rustyAC keeps its own settings. The folder above it holds the rest of rustyAC's own files (setups, replays, ghosts, telemetry, results, screenshots) unless their own options name other folders. |
 | `--documents <folder>` | `Documents\Assetto Corsa` | That folder instead of Assetto Corsa's Documents folder (its cfg, setups, replays). The launcher names its own. |
 
 ### Checks and developer tools
@@ -333,7 +333,7 @@ Assetto Corsa's launcher (its own pages, in a window), with rustyAC behind the D
 
 | Option | Default | What it does |
 |---|---|---|
-| `--docs <folder>` | the launcher's own folder | The player's folder: where the launcher keeps its settings, setups and personal bests. |
+| `--docs <folder>` | the launcher's own folder (the macOS app: `~/Library/Application Support/rustyAC`) | The player's folder: where the launcher keeps its settings, setups and personal bests. |
 | `--ac-root <folder>` | `AC_ROOT`, else Steam's install | Assetto Corsa's folder. |
 | `--game <exe>` | `rustyac.exe` beside the launcher | The program Drive starts. |
 | `--game-arg <arg>` | | One more option handed to the game. Repeat it for more. |
@@ -507,7 +507,7 @@ For the project's tests (**checks**):
 
 ## cfg\rustyac.ini
 
-rustyAC's own settings file, in the folder of `--cfg-dir` (default: `cfg` beside rustyac.exe).
+rustyAC's own settings file, in the folder of `--cfg-dir` (default: `cfg` beside rustyac.exe; the macOS app: `~/Library/Application Support/rustyAC/cfg`).
 You make it yourself; two keys are read.
 
 | Key | Default | What it does |
