@@ -342,12 +342,12 @@ Assetto Corsa's launcher (its own pages, in a window), with rustyAC behind the D
 | `--import-pbs [<folder>]` | | Copies the personal bests of an Assetto Corsa Documents folder into the launcher's own where they beat yours, then stops. |
 | `--log <file>` | | Writes the launcher's log to this file. |
 | `--script <file>` | | Runs a list of clicks and checks instead of waiting for you. **checks** |
-| `--offscreen <w>x<h>` | | With `--script`: no window on screen. **checks** |
+| `--offscreen <w>x<h>` | | With `--script`: no window on screen (macOS: a borderless window off every screen, never the active app; the page's loads reach 127.0.0.1 only). **checks** |
 | `--lobby <host:port>` | Kunos' lobby | Another server list for the online page. **checks** |
 | `--transcript <requests> <out>` | | Answers a recorded list of the pages' requests into a file, without a window. **checks** |
 | `--pure-ini` | | Reads and writes ini files with rustyAC's own code only. **checks** |
 | `--fixed-host` | | With `--transcript`: fixed answers for what depends on the PC. **checks** |
-| `--choose-files` | | Linux: shows the game-files chooser (the game's folder or zip, extra cars and tracks) even when a choice is remembered. |
+| `--choose-files` | | Linux and macOS: shows the game-files chooser (the game's folder or zip, extra cars and tracks) even when a choice is remembered. |
 | `--help`, `-h` | | Prints the list of options. |
 
 What the game prints while you drive is kept in `logs\rustyac_log.txt` of the player folder (`--docs`; each start writes it anew). It names the graphics card and its driver, every Direct3D call that failed, and why a session was drawn in the simple view: the file to send with a report. **not AC**

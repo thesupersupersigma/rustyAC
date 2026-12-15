@@ -25,15 +25,15 @@ const USAGE: &str = "rustyac-launcher [options]: Assetto Corsa's launcher, with 
   --pure-ini             ini files through rustyAC's pure copy of the Win32 calls, as in the browser
   --fixed-host           with --transcript: the same screen, times and player everywhere, as the
                          transcript example does in wasm
-  --choose-files         (Linux) the game-files chooser even when a choice is remembered
+  --choose-files         (Linux, macOS) the game-files chooser even when a choice is remembered
   --help, -h             print this text";
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn main() {
     use rustyac_launcher::ini::IniFile;
     #[cfg(windows)]
     use rustyac_launcher::sys::Windows as SysHost;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     use rustyac_launcher::sys::Unix as SysHost;
     use std::path::PathBuf;
 
@@ -104,7 +104,7 @@ fn main() {
     // off Windows the player chooses the game's files (remembered): unless AC_ROOT or --ac-root
     // names them, or a check or a transcript runs (a check with a tester's pack beside the program
     // uses the pack)
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if ac_root.is_none() && std::env::var_os("AC_ROOT").is_none() && transcript.is_none() && (script.is_none() || rustyac_content::imports::test_pack().is_some()) {
         match rustyac_launcher::shell::choose_game_files(choose) {
             Ok(Some(root)) => ac_root = Some(root),
@@ -150,9 +150,9 @@ fn main() {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn main() {
-    eprintln!("{USAGE}\nrustyac-launcher runs on Windows and Linux so far (macOS: Task M1).");
+    eprintln!("{USAGE}\nrustyac-launcher runs on Windows, Linux and macOS.");
 }
 
 #[cfg(test)]
