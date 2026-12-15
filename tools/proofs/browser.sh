@@ -107,6 +107,9 @@ scale_case() {
     s=$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(r.script??r.error??null))' "$out/scale_$2.json" 2>&1 | tail -n 1)
     case "$r $s" in ok*'"after":"50","canvas":[1280,720],"frames":20,"bad":0}') verdict "$1" IDENTICAL "$r $s" ;; *) verdict "$1" DIFFERENT "$r $s" ;; esac
 }
+# (the scale cases wait 3 s by the clock and the round trips have limits of 60 to 120 s a step: no short
+# run beside them, README.md's quiet list)
+proof_quiet_on
 keep "Full mode at render scale 50 %" && scale_case "Full mode at render scale 50 %" 50  # (full run only: the next case ends at 50 % too)
 scale_case "Full mode's render scale 100 % to 50 % mid-drive" 100
 # the way back to AC's launcher (Task W1): 3 drives with sound left by AC's Exit (FMOD's late mix
@@ -114,6 +117,7 @@ scale_case "Full mode's render scale 100 % to 50 % mid-drive" 100
 python tools/proofs/roundtrip_flow.py "$out/roundtrip_flow.json" 3 3 ks_ferrari_f2004@spa
 node web/check.mjs --url "http://127.0.0.1:8139/?" --flow "$out/roundtrip_flow.json" --profile "$out/chrome_profile_roundtrip" --port 9341 --timeout 1800 \
     --flags "--enable-features=Vulkan" > "$out/roundtrip.json" 2> "$out/roundtrip.err"
+proof_quiet_off
 while IFS='|' read -r name v what; do verdict "$name" "$v" "$what"; done < <(node tools/proofs/roundtrip_verdicts.mjs < "$out/roundtrip.json" | tr -d '\r')
 # partial imports (Task W5), over the test pack and over the install: both layouts, one car, a zip,
 # the file list, the theme's lists, drives, and a DLC's model without the DLC

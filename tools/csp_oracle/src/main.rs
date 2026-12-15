@@ -15,8 +15,8 @@
 //! its TLS, unwind tables and place in the module list are as in the game; its entry point is
 //! caught before it runs and every static import is pointed at a counting thunk, with the host's
 //! own answer where one is needed: the main module is `acs.exe`, Documents is the run folder,
-//! the clock is fixed, network DLLs do not load, and writes outside the run folder and
-//! `<ac root>\cache` are refused. Exit codes: 6 a device or window was asked for, 7 a message
+//! the clock is fixed, network DLLs do not load, `<ac root>\cache` is an empty `cache` folder of
+//! the run, and writes outside the run folder are refused. Exit codes: 6 a device or window was asked for, 7 a message
 //! box, 8 CSP ended the process, 3 / 4 / 5 as car_oracle (crash, unbound game import, game exit).
 
 #[path = "../../car_oracle/src/acs.rs"]
@@ -118,6 +118,10 @@ extern "system" {
     fn RemoveDirectoryW(name: *const u16) -> i32;
     fn SetFileAttributesW(name: *const u16, attributes: u32) -> i32;
     fn MoveFileW(from: *const u16, to: *const u16) -> i32;
+    fn GetFileAttributesW(name: *const u16) -> u32;
+    fn GetFileAttributesExW(name: *const u16, level: i32, out: *mut c_void) -> i32;
+    fn FindFirstFileW(name: *const u16, data: *mut c_void) -> Handle;
+    fn FindFirstFileExW(name: *const u16, level: i32, data: *mut c_void, search: i32, filter: *mut c_void, flags: u32) -> Handle;
     fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
     fn ReplaceFileW(replaced: *const u16, replacement: *const u16, backup: *const u16, flags: u32, exclude: *mut c_void, reserved: *mut c_void) -> i32;
     fn CopyFileW(from: *const u16, to: *const u16, fail_if_exists: i32) -> i32;
@@ -356,28 +360,6 @@ impl PhysicsThread {
     }
 }
 
-/// Every file under `folder` (recursively) modified after `now`.
-fn future_files(folder: &std::path::Path, now: std::time::SystemTime) -> Vec<String> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            found.extend(future_files(&path, now));
-        } else if entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t > now) {
-            found.push(path.display().to_string());
-        }
-    }
-    found
-}
-
-#[test]
-fn future_files_recurse_and_compare() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let all = future_files(&src, std::time::UNIX_EPOCH);
-    assert!(all.iter().any(|f| f.ends_with("main.rs")) && all.len() > 1);
-    assert!(future_files(&src, std::time::SystemTime::now() + std::time::Duration::from_secs(86400)).is_empty());
-}
-
 fn stop(code: u32, why: &str) -> ! {
     say(&format!("STOP ({code}): {why}"));
     let _ = std::io::stdout().flush();
@@ -415,16 +397,38 @@ fn full_path(path: &str) -> String {
     full.strip_prefix(r"\\?\").unwrap_or(&full).to_string()
 }
 
-/// The write guard: only the run folder and the AC root's own `cache` folder may change. The AC
-/// root made by `fakeac_csp.ps1` has links into the real install, so nothing else under it may.
+/// The write guard: only the run folder may change. The AC root made by `fakeac_csp.ps1` has links
+/// into the real install.
 fn allowed(path: &str) -> bool {
-    if path.is_empty() {
-        return false;
+    !path.is_empty() && inside(&full_path(path), &host().run).is_some()
+}
+
+/// The rest of a full path inside `folder` (empty: the folder itself).
+fn inside<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let rest = path.get(folder.len()..)?;
+    (path[..folder.len()].eq_ignore_ascii_case(folder) && (rest.is_empty() || rest.starts_with('\\'))).then_some(rest)
+}
+
+#[test]
+fn inside_is_the_folder_or_below_it() {
+    assert_eq!(inside(r"C:\ac\Cache\a.bin", r"c:\AC\cache"), Some(r"\a.bin"));
+    assert_eq!(inside(r"C:\ac\cache", r"C:\ac\cache"), Some(""));
+    assert_eq!(inside(r"C:\ac\cache2\a.bin", r"C:\ac\cache"), None);
+    assert_eq!(inside(r"C:\ac", r"C:\ac\cache"), None);
+}
+
+/// A name under `<ac root>\cache`, which every checkout's runs share, in the run's own `cache` folder
+/// instead, any other name as it is: CSP rewrites its AI caches at every load and crashes on one dated
+/// after its start (C5l Resume 10), which another run beside this one makes (Task Q2).
+struct OwnCache(Option<Vec<u16>>, *const u16);
+impl OwnCache {
+    unsafe fn of(name: *const u16) -> Self {
+        let path = full_path(&from_wide(name));
+        Self(inside(&path, &format!("{}\\cache", host().root)).map(|rest| wide(&format!("{}\\cache{rest}", host().run))), name)
     }
-    let path = full_path(path).to_lowercase();
-    [host().run.to_lowercase(), format!("{}\\cache", host().root.to_lowercase())]
-        .iter()
-        .any(|folder| path == *folder || path.starts_with(&format!("{folder}\\")))
+    fn name(&self) -> *const u16 {
+        self.0.as_ref().map_or(self.1, |own| own.as_ptr())
+    }
 }
 
 fn guard(what: &str, path: &str) -> bool {
@@ -702,6 +706,8 @@ fn opens_for_writing(access: u32, disposition: u32, flags: u32) -> bool {
 }
 
 unsafe extern "system" fn create_file_w(name: *const u16, access: u32, share: u32, security: *mut c_void, disposition: u32, flags: u32, template: Handle) -> Handle {
+    let own = OwnCache::of(name);
+    let name = own.name();
     if opens_for_writing(access, disposition, flags) && !guard("CreateFileW", &from_wide(name)) {
         return usize::MAX as Handle;
     }
@@ -720,6 +726,8 @@ unsafe extern "system" fn create_file_a(name: *const u8, access: u32, share: u32
 }
 
 unsafe extern "system" fn create_directory_w(name: *const u16, security: *mut c_void) -> i32 {
+    let own = OwnCache::of(name);
+    let name = own.name();
     if !guard("CreateDirectoryW", &from_wide(name)) {
         return 0;
     }
@@ -727,6 +735,8 @@ unsafe extern "system" fn create_directory_w(name: *const u16, security: *mut c_
 }
 
 unsafe extern "system" fn delete_file_w(name: *const u16) -> i32 {
+    let own = OwnCache::of(name);
+    let name = own.name();
     if !guard("DeleteFileW", &from_wide(name)) {
         return 0;
     }
@@ -734,6 +744,8 @@ unsafe extern "system" fn delete_file_w(name: *const u16) -> i32 {
 }
 
 unsafe extern "system" fn remove_directory_w(name: *const u16) -> i32 {
+    let own = OwnCache::of(name);
+    let name = own.name();
     if !guard("RemoveDirectoryW", &from_wide(name)) {
         return 0;
     }
@@ -741,6 +753,8 @@ unsafe extern "system" fn remove_directory_w(name: *const u16) -> i32 {
 }
 
 unsafe extern "system" fn set_file_attributes_w(name: *const u16, attributes: u32) -> i32 {
+    let own = OwnCache::of(name);
+    let name = own.name();
     if !guard("SetFileAttributesW", &from_wide(name)) {
         return 0;
     }
@@ -748,6 +762,8 @@ unsafe extern "system" fn set_file_attributes_w(name: *const u16, attributes: u3
 }
 
 unsafe extern "system" fn move_file_w(from: *const u16, to: *const u16) -> i32 {
+    let own = [OwnCache::of(from), OwnCache::of(to)];
+    let [from, to] = [0, 1].map(|i| own[i].name());
     if !guard("MoveFileW from", &from_wide(from)) || !guard("MoveFileW to", &from_wide(to)) {
         return 0;
     }
@@ -755,6 +771,8 @@ unsafe extern "system" fn move_file_w(from: *const u16, to: *const u16) -> i32 {
 }
 
 unsafe extern "system" fn move_file_ex_w(from: *const u16, to: *const u16, flags: u32) -> i32 {
+    let own = [OwnCache::of(from), OwnCache::of(to)];
+    let [from, to] = [0, 1].map(|i| own[i].name());
     if !guard("MoveFileExW from", &from_wide(from)) || (!to.is_null() && !guard("MoveFileExW to", &from_wide(to))) {
         return 0;
     }
@@ -762,6 +780,8 @@ unsafe extern "system" fn move_file_ex_w(from: *const u16, to: *const u16, flags
 }
 
 unsafe extern "system" fn replace_file_w(replaced: *const u16, replacement: *const u16, backup: *const u16, flags: u32, exclude: *mut c_void, reserved: *mut c_void) -> i32 {
+    let own = [OwnCache::of(replaced), OwnCache::of(replacement), OwnCache::of(backup)];
+    let [replaced, replacement, backup] = [0, 1, 2].map(|i| own[i].name());
     if !guard("ReplaceFileW replaced", &from_wide(replaced))
         || !guard("ReplaceFileW replacement", &from_wide(replacement))
         || (!backup.is_null() && !guard("ReplaceFileW backup", &from_wide(backup)))
@@ -772,10 +792,28 @@ unsafe extern "system" fn replace_file_w(replaced: *const u16, replacement: *con
 }
 
 unsafe extern "system" fn copy_file_w(from: *const u16, to: *const u16, fail_if_exists: i32) -> i32 {
+    let own = [OwnCache::of(from), OwnCache::of(to)];
+    let [from, to] = [0, 1].map(|i| own[i].name());
     if !guard("CopyFileW to", &from_wide(to)) {
         return 0;
     }
     CopyFileW(from, to, fail_if_exists)
+}
+
+unsafe extern "system" fn get_file_attributes_w(name: *const u16) -> u32 {
+    GetFileAttributesW(OwnCache::of(name).name())
+}
+
+unsafe extern "system" fn get_file_attributes_ex_w(name: *const u16, level: i32, out: *mut c_void) -> i32 {
+    GetFileAttributesExW(OwnCache::of(name).name(), level, out)
+}
+
+unsafe extern "system" fn find_first_file_w(name: *const u16, data: *mut c_void) -> Handle {
+    FindFirstFileW(OwnCache::of(name).name(), data)
+}
+
+unsafe extern "system" fn find_first_file_ex_w(name: *const u16, level: i32, data: *mut c_void, search: i32, filter: *mut c_void, flags: u32) -> Handle {
+    FindFirstFileExW(OwnCache::of(name).name(), level, data, search, filter, flags)
 }
 
 unsafe extern "system" fn create_hard_link_w(name: *const u16, existing: *const u16, security: *mut c_void) -> i32 {
@@ -846,6 +884,10 @@ fn answer_for(name: &str) -> Option<usize> {
         "MoveFileExW" => move_file_ex_w as *const () as usize,
         "ReplaceFileW" => replace_file_w as *const () as usize,
         "CopyFileW" => copy_file_w as *const () as usize,
+        "GetFileAttributesW" => get_file_attributes_w as *const () as usize,
+        "GetFileAttributesExW" => get_file_attributes_ex_w as *const () as usize,
+        "FindFirstFileW" => find_first_file_w as *const () as usize,
+        "FindFirstFileExW" => find_first_file_ex_w as *const () as usize,
         "CreateHardLinkW" => create_hard_link_w as *const () as usize,
         "WritePrivateProfileStringW" => write_private_profile_string_w as *const () as usize,
         _ => return None,
@@ -3621,13 +3663,6 @@ fn main() {
         eprintln!("the run folder {run} exists already: every run gets a new one");
         std::process::exit(2);
     }
-    // a cache file dated in the future crashes CSP's payload loader in a way that hides the cause (C5l
-    // Resume 10); the clock may be the wrong one, so refuse and name them instead of moving them
-    let future = future_files(std::path::Path::new(&format!("{root}\\cache")), std::time::SystemTime::now());
-    if !future.is_empty() {
-        eprintln!("error: the cache holds {} file(s) dated in the future; check the clock, else move them out:\n  {}", future.len(), future.join("\n  "));
-        std::process::exit(2);
-    }
     // the functions index: address, size, library, object file, name
     let mut functions: Vec<(usize, usize, String)> = std::fs::read_to_string("re/index/functions.tsv")
         .unwrap_or_default()
@@ -3642,7 +3677,7 @@ fn main() {
     functions.dedup_by_key(|function| function.0);
 
     let exe = format!("{root}\\acs.exe");
-    for folder in ["local", "roaming", "temp"] {
+    for folder in ["cache", "local", "roaming", "temp"] {
         std::fs::create_dir_all(format!("{run}\\{folder}")).expect("the run folder can be made");
     }
     for folder in ["cfg", "logs"] {

@@ -12,8 +12,11 @@
 #   tools/proofs/launcher_linux.sh <folder with rustyac and rustyac-launcher> <AC folder> [name ...]
 # OUT=<folder> (default re/scratch/proofs/launcher_linux): each case's logs, shots and player folder. On a
 # Linux disk too when the repo is on /mnt/c: there the Drive page's car list stays empty past its 30 s wait.
+# In WSL it needs the PC quiet (the page's waits of 10 and 30 s, Task B6), so from Git Bash in the repo:
+#   MSYS_NO_PATHCONV=1 bash tools/proofs/lock.sh quiet launcher_linux wsl -d rustyac-2204 -- bash <this script> ...
 # Exit 0 when every case passes.
 set -u
+[ -z "${WSL_DISTRO_NAME:-}" ] || [ -n "${PROOF_LOCKED:-}" ] || { echo "take the PC's proof lock: MSYS_NO_PATHCONV=1 bash tools/proofs/lock.sh quiet launcher_linux wsl -d $WSL_DISTRO_NAME -- bash $0 $*" >&2; exit 2; }
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 bin=$(cd "$1" && pwd) ac=$(cd "$2" && pwd)
 shift 2

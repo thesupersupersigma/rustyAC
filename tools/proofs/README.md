@@ -48,11 +48,51 @@ alone at the end, and with less than 12 GB free it runs half the lanes (lib.sh's
 case until 6 GB are free). A case the game cannot run on purpose is listed in `expected_skips.txt`
 with its reason and counted as an expected skip, not red; any other skip is red.
 
-One proof run at a time on this PC, whatever the checkout (`lock.sh`): `run_all.sh` in any mode, and
-an area run by itself, first take the lock folder `%USERPROFILE%\.rustyac\proof.lock` (the repo's
-path, the PID, the start time, its mode and areas). A second run prints `<hh:mm> waiting <n> min for
-the proof run in <path> (<mode: areas>, started <time>)` once a minute and looks again every 30 s;
-a lock whose run is gone is taken over, and the log says so.
+Which runs go beside which on this PC, whatever the checkout (`lock.sh`, its self-check `lock_test.sh`):
+
+| kind | what | beside it |
+|---|---|---|
+| heavy | `run_all.sh` in any mode, an area's script, the render oracle (two at once make the game's side flaky), anything over 2 min or with many lanes | no other heavy run; up to two short ones |
+| short | one oracle or tool run of one lane that ends within 2 min (a `csp_oracle` break kind, a join, one case by hand) | one other short run and one heavy one, with 10 GB of memory free (alone: always) |
+| quiet | the quiet list below | nothing |
+
+How a script asks:
+
+    . tools/proofs/lock.sh; proof_lock "$PWD" "what it runs" short      # or heavy (the default), quiet
+    bash tools/proofs/lock.sh short "what it runs" <command...>         # the same around one command
+    PROOF_SHORT=1 PROOF_QUICK=1 PROOF_QUICK_RE=<file with the case's key> bash tools/proofs/csp.sh  # one case (output: target/proofs/short<slot>)
+    proof_quiet_on; <the case>; proof_quiet_off                         # a quiet case inside an area's script
+
+A script that makes many short runs takes the lock for each, never once around all. A short run never builds
+in a checkout whose heavy run is on (that run would test the new program): build before, or wait; the
+`PROOF_SHORT=1` form builds, so it waits by itself. Over its 2 min a short run is not ended: it keeps its slot and the others
+wait for it as for any run, and it says at its end that it was one for the heavy lock.
+
+A waiting run prints `<hh:mm> waiting <n> min for the <kind> proof run in <path> (<what>, PID <shell>, started
+<time>)` once a minute, and of a short run over its limit the programs it runs with their PIDs and whether they used
+CPU time since the last look. A lock is taken over, and the log says so, only when its shell and its programs are
+gone. No run ends another's process: the agent that waits for one that looks hung sends Super those two lines and
+asks whether to end that PID.
+The locks are folders in `%USERPROFILE%\.rustyac`: `proof.lock` (heavy, quiet), `proof.lock.short.1` and `.2`.
+
+**The quiet list** (a result that depends on time, so on how busy the PC is):
+
+| case | why |
+|---|---|
+| `launcher_linux.sh`, every case | the launcher's own waits of 10 and 30 s, on WSL's slower disk (Task B6). From Git Bash through `lock.sh quiet` (its header has the line); in WSL it refuses to start without |
+| browser: `Full mode at render scale 50 %`, `Full mode's render scale 100 % to 50 % mid-drive` | the picture is checked 3 s by the clock after the change (Task K1: the game's red arrow stays longer the slower the PC) |
+| browser: the `Esc round trips` run (its 4 cases) | limits of 60 to 120 s a step, fixed waits of 2 to 6 s before each key and click |
+| every ERROR case `run_all.sh` runs again alone at its end | FMOD 1.08's crash comes more often on a busy PC (docs/proof_farm.md), so "alone" has to be true |
+
+The two browser rows keep short runs out while they run (about 6 min); their own run's other lanes go on as before.
+Not on it: physics, fresh, csp, render, python, replays, shaders, dumps, yebis_sweep, net and launcher compare bits,
+call logs or files on a clock of their own: load makes them slower, not different (csp's limit is 300 s a run, the
+longest takes about 90; launcher's controls window 300 s, about 10). gui has the same compare and a second try for a
+log that differed under load (`gui.sh`). sound compares call logs, its crashes are run again. ai_page and the other
+browser cases wait for a state, not a time, and the frame rate they print is in no verdict. csp's `smoke` and ai_page's modes
+drive by the real clock, so the drive's length differs in every run, busy PC or not; what is compared is that drive's
+own replays. Measured (Task Q2, 2026-12-14): the csp quick list alone and beside 389 short `csp_oracle` runs, 83 of
+83 identical both times, the same lines but for `smoke`'s length.
 `tools/proof_tui` shows who has the lock in its last line.
 `--dry-run` only says which areas would run (and, with `--changed`, why: each changed file and
 the rule of `areas.map` it matched; a file no rule matches runs every area; a `Cargo.toml` or

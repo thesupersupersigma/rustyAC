@@ -2222,7 +2222,9 @@ global +0x2820268/+0x2820270 that the oracle never sets (null + 0x80, string len
 file takes the same loader without the fault; the fresh file re-dated to 2026-12-10 faults again, so the
 future date alone is the trigger. Fixed by moving the three future-dated files (two payloads, one Spa grid
 `spa__a7b409740d06cf95.bin`) to `re/scratch/taskC5l/r10/payloads_moved/`; CSP rebuilt them and Spa and Monza
-run. If the clock jumps again: `find re/csp/fakeac/cache -newermt now -type f` lists the files to move. The
+run. If the clock jumps again: `find re/csp/fakeac/cache -newermt now -type f` lists the files to move (since
+Task Q2 no longer needed: csp_oracle gives every run its own empty `cache` folder, because a second run beside it
+dates the shared files after the first one's start, the same crash). The
 "pure" pp-filter the CSP log asks for is named by Documents\Assetto Corsa\cfg\extension\graphics_adjustments.ini
 `[SCRIPTABLE_FILTER] ENABLED=1, IMPLEMENTATION=pure` (the install's own default is `ENABLED=0`); weather_fx.ini
 there also names `CONTROLLER='pureCtrl static'`. Neither is read by the oracle (its own cfg).
