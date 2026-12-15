@@ -175,7 +175,8 @@ rustyAC plays Assetto Corsa's sound through FMOD, a closed-source audio engine b
 Firelight Technologies Pty Ltd. On Windows it uses the FMOD DLLs from the player's own
 Assetto Corsa install. In the browser it uses FMOD's HTML5 (WebAssembly) build, served by
 the website next to the game. On Linux and macOS it uses the FMOD Engine's native libraries,
-which the release zips for those systems carry unchanged next to the game. FMOD is not part
+which the release zips for those systems carry unchanged next to the game (in the macOS app,
+in its `Contents/Frameworks`). FMOD is not part
 of this repository and is not covered by the GPL: it is under the FMOD End User License
 Agreement (https://www.fmod.com/legal), also where a release zip carries it, and it is not
 part of any release's Corresponding Source.

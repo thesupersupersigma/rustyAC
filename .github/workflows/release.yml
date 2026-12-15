@@ -2,10 +2,11 @@
 
 # A pushed tag vX.Y.Z becomes a release: built and tested from scratch on GitHub's own Windows
 # machine, zipped, and published in the repo's Releases section, with the browser preview's site
-# as a second zip and the Linux x64 build (made on GitHub's Ubuntu 22.04 machine) as a tar.gz. See docs/release.md.
+# as a second zip, the Linux x64 build (made on GitHub's Ubuntu 22.04 machine) as a tar.gz and the
+# macOS universal app (made on GitHub's Apple Silicon machine) as a zip. See docs/release.md.
 # It can also be started by hand for a tag that exists already (Actions -> Release -> Run workflow),
-# or with "Linux only" for any branch: the Linux tar.gz alone, built as for a release and kept as
-# the run's artifact (7 days), nothing published (docs/release.md, step 3c).
+# or with "Linux only" / "macOS only" for any branch: that system's file alone, built as for a
+# release and kept as the run's artifact (7 days), nothing published (docs/release.md, step 3c).
 # No Assetto Corsa file is here, is fetched or goes into the zip.
 name: Release
 
@@ -20,6 +21,11 @@ on:
         type: string
       linux_only:
         description: "Linux only: build the chosen branch's Linux tar.gz as a test, publish nothing"
+        required: false
+        type: boolean
+        default: false
+      macos_only:
+        description: "macOS only: build the chosen branch's macOS zip as a test, publish nothing"
         required: false
         type: boolean
         default: false
@@ -44,6 +50,7 @@ jobs:
   # with base.json and the dlc_<app>.json lists; docs/platforms.md 13.5)
   linux:
     name: build the Linux x64 tar.gz
+    if: ${{ !inputs.macos_only }}
     # glibc 2.35, so the programs start on Ubuntu 22.04, Debian 12, Mint 21, Fedora 36 and newer
     # shortcut: GitHub removes this runner on 2027-04-17, then ubuntu-24.04 with `container: ubuntu:22.04`
     runs-on: ubuntu-22.04
@@ -99,11 +106,75 @@ jobs:
           path: dist/
           retention-days: 7
 
+  # the macOS universal zip (packaging/package_macos.sh): both halves built on GitHub's Apple
+  # Silicon machine (arm64 natively, x86_64 by Xcode's clang), joined with lipo, signed ad hoc, not
+  # notarised. What the repository cannot hold comes from the repo's pre-release "macos-inputs" (its
+  # asset macos-inputs.tar.gz: FMOD Engine 2.03's universal libfmod.dylib and libfmodstudio.dylib,
+  # and required/ as for Linux; docs/release.md 3b)
+  macos:
+    name: build the macOS universal zip
+    if: ${{ !inputs.linux_only }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Check the tag's form
+        if: ${{ !inputs.macos_only }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::'$TAG' is not a tag of the form vX.Y.Z"
+            exit 1
+          fi
+
+      # macOS only: the branch the run was started on
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.macos_only && github.ref || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          persist-credentials: false
+
+      # some runner images have no rustup
+      - name: Install Rust
+        run: |
+          if ! command -v rustup > /dev/null 2>&1; then
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --default-toolchain none --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install --no-self-update
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      # SDL 3 is built from its source by CMake for each half (Xcode's command line tools)
+      - name: Build
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --target $target -p rustyac-game --features wgpu --bin rustyac
+            cargo build --release --locked --target $target -p rustyac-launcher
+          done
+
+      # the bit proofs that need no game files (the Linux job's list), on the arm64 half
+      - name: Test
+        run: cargo test --release --locked -p rustyac-math -p rustyac-ode -p rustyac-physics -p rustyac-net -p rustyac-content -p rustyac-gui -p rustyac-audio -p rustyac-launcher
+
+      - name: Package
+        run: |
+          gh release download macos-inputs --pattern macos-inputs.tar.gz --dir "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/inputs"
+          tar -xzf "$RUNNER_TEMP/macos-inputs.tar.gz" -C "$RUNNER_TEMP/inputs"
+          version=${TAG#v}
+          # macOS only: the workspace's version (Cargo.toml)
+          [[ "${{ inputs.macos_only }}" != true ]] || version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          packaging/package_macos.sh "$version" "$RUNNER_TEMP/inputs" dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-universal
+          path: dist/
+          retention-days: 7
+
   release:
     name: build and publish
-    # no release without the Linux tar.gz
-    needs: linux
-    if: ${{ !inputs.linux_only }}
+    # no release without the Linux tar.gz and the macOS zip
+    needs: [linux, macos]
+    if: ${{ !inputs.linux_only && !inputs.macos_only }}
     runs-on: windows-latest
     # the build is uncached: Embree alone is about 20 minutes
     timeout-minutes: 120
@@ -197,6 +268,11 @@ jobs:
           name: linux-x64
           path: dist/
 
+      - uses: actions/download-artifact@v7
+        with:
+          name: macos-universal
+          path: dist/
+
       # "Latest" only when this tag is the highest version released so far: an older tag released
       # by hand (or one that finishes after a newer one) must not take the badge from the newest
       - name: Publish the release
@@ -204,6 +280,7 @@ jobs:
           zip="dist/rustyAC-$TAG-windows-x64.zip"
           web="dist/rustyAC-$TAG-web.zip"
           linux="dist/rustyAC-$TAG-linux-x64.tar.gz"
+          macos="dist/rustyAC-$TAG-macos-universal.zip"
           highest=$( { gh release list --limit 1000 --json tagName --jq '.[].tagName'; echo "$TAG"; } \
             | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
           if [ "$highest" = "$TAG" ]; then latest=--latest; else latest=--latest=false; fi
@@ -212,7 +289,7 @@ jobs:
           notes=--generate-notes
           if [ -f "docs/releases/$TAG.md" ]; then notes="--notes-file=docs/releases/$TAG.md"; fi
           echo "release notes: $notes"
-          gh release create "$TAG" "$zip" "$zip.sha256" "$web" "$web.sha256" "$linux" "$linux.sha256" \
+          gh release create "$TAG" "$zip" "$zip.sha256" "$web" "$web.sha256" "$linux" "$linux.sha256" "$macos" "$macos.sha256" \
             --verify-tag \
             --title "rustyAC $TAG" \
             "$notes" \

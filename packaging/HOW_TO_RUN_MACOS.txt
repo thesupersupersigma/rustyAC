@@ -1,0 +1,96 @@
+rustyAC @VERSION@ for macOS (Intel and Apple Silicon) - how to run
+=====================================================================
+
+rustyAC is a Rust rewrite of Assetto Corsa 1.16, checked bit for bit against
+the original game. This is the native macOS build, one app for Intel and
+Apple Silicon Macs: the physics, the AI, the renderer (on Metal, without the
+post-processing), the sound, the HUD and menus, the launcher, replays and
+online play. Not in it yet: Python apps, VR, TrackIR, Steam's achievements,
+Custom Shaders Patch.
+
+Source, notes and newer versions: https://github.com/thesupersupersigma/rustyAC
+
+
+1. What you need
+----------------
+
+- macOS 10.13 or newer on a Mac with Metal (tried on macOS 26.6 on an
+  Intel Mac; Apple Silicon is being tried by testers).
+- Your own Assetto Corsa files. No Assetto Corsa file comes with rustyAC,
+  and there is no Steam Assetto Corsa for macOS: use the folder of a
+  Windows install (copied, on a USB or Boot Camp drive, or a zip of it).
+  A Windows Steam with Assetto Corsa in a CrossOver or Whisky bottle is
+  found by itself; otherwise the launcher asks for the folder with the game
+  files, or a zip of it. Later you can add folders or zips of extra cars
+  and tracks: they are read in place, nothing is copied or unpacked.
+  AC_ROOT=/path/to/assettocorsa still overrides everything.
+
+SDL3 is built into the programs. FMOD's two libraries are inside the app.
+
+
+2. The first start: allowing the app
+------------------------------------
+
+rustyAC is signed by nobody Apple knows (that needs a paid Apple account),
+so the first time macOS refuses to open it. Once, after unzipping:
+
+  1. Move rustyAC.app where you keep apps (Applications, or any folder).
+  2. Double-click it. macOS says it cannot check it ("Apple could not
+     verify ... is free of malware"): click Done (not Move to Bin).
+  3. Open System Settings, Privacy & Security, scroll down to Security:
+     "rustyAC was blocked to protect your Mac". Click Open Anyway, then
+     your password or Touch ID.
+  4. Double-click rustyAC.app again and click Open Anyway in the box.
+
+From then on it opens with a double-click. (Right-click, Open no longer
+gets past this on recent macOS.) From a terminal, this does the same:
+
+    xattr -dr com.apple.quarantine rustyAC.app
+
+
+3. Running it
+-------------
+
+Double-click rustyAC.app: Assetto Corsa's own launcher (choose, then
+Drive). Cmd-Q quits it, Cmd-W closes its window.
+
+From a terminal:
+
+    rustyAC.app/Contents/MacOS/rustyac-launcher --choose-files
+                                the game-files window again
+    rustyAC.app/Contents/MacOS/rustyac --help
+                                the game by itself
+
+Keys: the game uses Assetto Corsa's keys by their place on the keyboard.
+Assetto Corsa's Ctrl commands are Option (or a right Ctrl); Cmd does
+nothing in the game, except Cmd-Q, which ends the drive like the window's
+close button. While a text box has the keys (the chat), Option types
+accented letters as usual.
+
+Wheels, pedals, shifters, pads: open Options, Controls in the launcher. It
+is Assetto Corsa's own controls window: the bars and buttons under
+"Detected Controllers" move with your devices. On "wheel / custom" click a
+box ("Throttle"), then move the pedal or press and let go of the button.
+Every change is saved at once, and the next Drive uses it. No wheel has
+been tried on macOS yet: if you have one, tell us how it went.
+
+Your settings, setups, replays and the launcher's own files go to
+~/Library/Application Support/rustyAC; the game's Documents folder is
+~/Documents/Assetto Corsa (or the bottle's, when the game is in a
+CrossOver or Whisky bottle).
+
+
+4. Licences
+-----------
+
+rustyAC is GPL-3.0-or-later (some crates MIT or Apache-2.0): LICENSING.md,
+THIRD_PARTY_NOTICES.txt and the LICENSE files in
+rustyAC.app/Contents/Resources.
+
+Audio engine: FMOD Studio by Firelight Technologies Pty Ltd.
+libfmod.dylib and libfmodstudio.dylib (in rustyAC.app/Contents/Frameworks)
+are Firelight's, unchanged, under the FMOD End User License Agreement
+(https://www.fmod.com/legal), not the GPL.
+
+Assetto Corsa is Kunos Simulazioni's. rustyAC is not made by or connected
+with Kunos Simulazioni or Firelight Technologies.

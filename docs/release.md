@@ -51,6 +51,8 @@
 
    **A tag publishes the Linux tar.gz too** (since v1.1.7): the `linux` job (Ubuntu 22.04, glibc 2.35) runs first and the Windows job waits for it, so a failed Linux build stops the whole release; its `rustyAC-vX.Y.Z-linux-x64.tar.gz` and `.sha256` go up with the Windows and browser zips.
 
+   **And the macOS zip** (Task P3e, from the first tag after it): the `macos` job (`macos-15`, Apple Silicon) builds both halves, joins them (`lipo`) and packs `rustyAC-vX.Y.Z-macos-universal.zip` (`packaging/package_macos.sh`: `rustyAC.app`, signed ad hoc, not notarised, and `HOW_TO_RUN_MACOS.txt`); the Windows job waits for it as for Linux. It needs 3b's `macos-inputs` first.
+
 3b. **The Linux tar.gz's inputs** (once, and again when FMOD or the install's DLC lists change):
    the release workflow's `linux` job reads `linux-inputs.tar.gz` from this repo's pre-release
    `linux-inputs`, because neither part may come from the repository: FMOD Engine 2.03's
@@ -68,6 +70,21 @@
 
    `packaging/package_linux.sh <version> <inputs> dist` makes the same tar.gz by hand.
 
+   **The macOS zip's inputs** the same way, in the pre-release `macos-inputs` (its asset
+   `macos-inputs.tar.gz`): FMOD Engine 2.03's universal `libfmod.dylib` and `libfmodstudio.dylib`
+   (fmod.com's macOS download, `api/core/lib/` and `api/studio/lib/`, unchanged: Firelight's own
+   signature is kept in the app) and the same `required/`. On the Mac, without the download's
+   quarantine flag and without macOS's `._` files:
+
+   ```
+   cd <a new folder> && cp <fmodstudioapi20315mac>/api/core/lib/libfmod.dylib <fmodstudioapi20315mac>/api/studio/lib/libfmodstudio.dylib . && cp -R <linux-inputs' required> required
+   xattr -cr . && COPYFILE_DISABLE=1 tar --no-mac-metadata -czf macos-inputs.tar.gz libfmod.dylib libfmodstudio.dylib required
+   gh release create macos-inputs macos-inputs.tar.gz --prerelease --title "Build inputs, not a release" --notes "Not a release of rustyAC: the files the release workflow's macOS job packs (FMOD Engine 2.03's two libraries under the FMOD EULA, and the required-files lists: paths and sizes, no game content), the same files every macOS zip ships."
+   ```
+
+   `packaging/package_macos.sh <version> <inputs> dist` makes the same zip by hand on a Mac (both
+   halves built first, see its head).
+
 3c. **A test of the Linux job before a tag** (needs 3b's pre-release): Actions -> Release -> Run
    workflow, pick the branch, tick **Linux only**, leave the tag empty, Run. The `linux` job builds
    and tests that branch and packs `rustyAC-v<Cargo.toml's version>-linux-x64.tar.gz`; the run's
@@ -79,6 +96,9 @@
    gh run watch
    gh run download --name linux-x64
    ```
+
+   The macOS zip the same way, with **macOS only** ticked (`-f macos_only=true`, the artifact
+   `macos-universal`; needs `macos-inputs`).
 
 3d. **What GitHub runs, run here first** (B4: v1.1.8's tag failed on a test nobody had run locally).
    Every build, test and clippy line of `.github/workflows/*.yml`: on Windows,
