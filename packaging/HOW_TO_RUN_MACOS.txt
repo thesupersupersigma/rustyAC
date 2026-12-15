@@ -38,9 +38,15 @@ so the first time macOS refuses to open it. Once, after unzipping:
   2. Double-click it. macOS says it cannot check it ("Apple could not
      verify ... is free of malware"): click Done (not Move to Bin).
   3. Open System Settings, Privacy & Security, scroll down to Security:
-     "rustyAC was blocked to protect your Mac". Click Open Anyway, then
-     your password or Touch ID.
-  4. Double-click rustyAC.app again and click Open Anyway in the box.
+     a line saying rustyAC was blocked, with an Open Anyway button.
+     Click it.
+  4. A box asks once more (if none comes, double-click rustyAC.app
+     again): click Open Anyway, then your password or Touch ID.
+
+macOS may also ask whether rustyAC may access your Documents folder, your
+Desktop or another drive (where your Assetto Corsa files are): allow it.
+It reads the game's files and Documents/Assetto Corsa there; until you
+answer, the launcher waits.
 
 From then on it opens with a double-click. (Right-click, Open no longer
 gets past this on recent macOS.) From a terminal, this does the same:
@@ -73,6 +79,11 @@ is Assetto Corsa's own controls window: the bars and buttons under
 box ("Throttle"), then move the pedal or press and let go of the button.
 Every change is saved at once, and the next Drive uses it. No wheel has
 been tried on macOS yet: if you have one, tell us how it went.
+
+Low Power Mode (System Settings, Battery) slows both: the launcher's page
+runs at half its speed and the game draws fewer frames (on an Intel MacBook
+Pro: 30 instead of 60 frames a second in the launcher, 46 instead of 64 in
+the game). Turn it off for driving, at least on the power adapter.
 
 Your settings, setups, replays and the launcher's own files go to
 ~/Library/Application Support/rustyAC; the game's Documents folder is

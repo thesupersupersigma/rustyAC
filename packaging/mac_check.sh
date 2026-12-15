@@ -55,6 +55,7 @@ step "the computer"
     echo "processor: $(sysctl -n machdep.cpu.brand_string)"
     echo "memory: $(($(sysctl -n hw.memsize) / 1073741824)) GB"
     echo "Rosetta 2: $rosetta"
+    echo "Low Power Mode (now): $(pmset -g 2> /dev/null | awk '/lowpowermode/ {print $2}')"
     system_profiler SPDisplaysDataType 2> /dev/null | grep -v -i -E 'serial|EDID'
     echo "the programs: $(lipo -archs "$bin/rustyac"), $(lipo -archs "$bin/rustyac-launcher")"
     echo "marked as downloaded (quarantine): $(xattr -p com.apple.quarantine "$app" 2> /dev/null | cut -d';' -f1 || true)"
