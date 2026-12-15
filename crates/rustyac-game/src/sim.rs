@@ -1005,13 +1005,20 @@ fn session_env(setup: &SimSetup, physics_time: f64, on_track: bool, rules: Optio
 }
 
 /// With --csp, the car's CSP configs (Task C6a-2c): x64 Windows, the one build with LuaJIT.
+/// Elsewhere (macOS, Linux) they are left out, and the log says so once (Task P3e).
 fn csp_configs(car: &mut VanillaCar<Driver>, data_path: &Path, skin: Option<&str>, index: i32) {
     #[cfg(all(windows, target_arch = "x86_64"))]
     if rustyac_physics::csp::enabled() {
         car.csp.add_configs(data_path, skin, index);
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
-    let _ = (car, data_path, skin, index);
+    {
+        let _ = (car, data_path, skin, index);
+        static SAID: std::sync::Once = std::sync::Once::new();
+        if rustyac_physics::csp::enabled() {
+            SAID.call_once(|| println!("CSP: Custom Shaders Patch's configs and scripts are not loaded on this platform (they need LuaJIT, built for x64 Windows only): CSP mode runs without them"));
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
