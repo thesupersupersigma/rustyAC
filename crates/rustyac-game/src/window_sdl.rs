@@ -151,7 +151,8 @@ impl Window {
             sdl3::hint::set("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
         }
         // macOS (Task P3e): Option is Alt, as AC's Alt shortcuts need (Option+I is a dead key on
-        // the US layout: with text input on, macOS kept the I for composing and SDL gave no key)
+        // the US layout: with text input on, macOS kept the I for composing and SDL gave no key),
+        // while no text box has the keys ([`text_box_has_keys`])
         #[cfg(target_os = "macos")]
         sdl3::hint::set("SDL_MAC_OPTION_AS_ALT", "both");
         let sdl = sdl3::init().map_err(|e| format!("SDL: {e}"))?;
@@ -408,6 +409,17 @@ pub fn window_rect(_window: isize) -> [i32; 4] {
 pub fn screen_size() -> (i32, i32) {
     let [_, _, right, bottom] = window_rect(0);
     (right, bottom)
+}
+
+/// macOS: whether a text box of the GUI has the keys now (the chat's, a Python app's), told once a
+/// frame. While one has, Option is Option again (macOS composes accented letters and the box gets
+/// them); else it is Alt, for AC's Alt shortcuts. SDL reads its hint again when it changes.
+#[cfg(target_os = "macos")]
+pub fn text_box_has_keys(has: bool) {
+    static HAS: AtomicBool = AtomicBool::new(false);
+    if HAS.swap(has, Ordering::Relaxed) != has {
+        sdl3::hint::set("SDL_MAC_OPTION_AS_ALT", if has { "none" } else { "both" });
+    }
 }
 
 /// `ShowCursor`'s display counter: the cursor shows while it is not negative.

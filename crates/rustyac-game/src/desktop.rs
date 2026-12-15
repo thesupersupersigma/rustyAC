@@ -2163,6 +2163,9 @@ fn run_window(options: &Options) -> Result<(), String> {
                 let (y, n) = (key_async(0x59), key_async(0x4e));
                 gui.voting_update(y, n, last.elapsed().as_secs_f32());
             }
+            // macOS: Option is Alt only while no text box has the keys (Task P3e)
+            #[cfg(target_os = "macos")]
+            rustyac_game::window::text_box_has_keys(gui.gui.text_input_has_keys());
             // MouseHider::update, once a frame
             mouse_hider.mouse_steering = shared.mouse_steering.load(Ordering::Relaxed);
             let menu_up = gui.esc_menu_visible() || gui.pause_menu_visible();
