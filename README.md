@@ -9,7 +9,7 @@
 
 **rustyAC** is an open-source rewrite of the racing simulator **Assetto Corsa** (Kunos Simulazioni, 2014) in **Rust**. It aims to be a 1:1, **bit-exact** copy of the original game, `acs.exe` 1.16: the same physics, renderer, sound, AI, multiplayer, HUD and launcher. Every part is checked against the original game's own code.
 
-It runs on Windows and Linux with your own Assetto Corsa install, and in the browser through WebAssembly at **[rustyac.com](https://rustyac.com)**.
+It runs on Windows and Linux (macOS from the next release) with your own Assetto Corsa install, and in the browser through WebAssembly at **[rustyac.com](https://rustyac.com)**.
 
 <!-- VIDEO: the uploaded video's address goes on the next line, alone -->
 
@@ -32,7 +32,9 @@ Left: the game's own frame. Right: rustyAC's. A proof runs the original game's c
 
 **Linux version** (since v1.1.7) needs a 64-bit x86 PC with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Mint 21, Fedora 36 and up), Vulkan drivers, WebKitGTK 4.1, and your own Assetto Corsa files (a Steam install under Proton is found by itself). Get `rustyAC-vX.Y.Z-linux-x64.tar.gz` from the same Releases page, unpack it and run `./rustyac-launcher`; its `HOW_TO_RUN.txt` lists the packages per distribution. It has no post-processing (YEBIS), Python apps, VR, TrackIR, Steam achievements or CSP yet.
 
-**Other systems:** macOS is planned. What differs between Windows, Linux, macOS and the browser, and why, is in [docs/platform_differences.md](docs/platform_differences.md).
+**macOS version** (from the first release after v1.1.9): one app for Intel and Apple Silicon Macs, macOS 10.13 or newer with Metal, `rustyAC-vX.Y.Z-macos-universal.zip` from the Releases page. It is not notarised: macOS refuses it at the first start, then System Settings, Privacy & Security, **Open Anyway** allows it once (its `HOW_TO_RUN_MACOS.txt` has the steps). There is no Steam Assetto Corsa for macOS: point it at the files of a Windows install (a folder or a zip), or it finds a Windows Steam in a CrossOver or Whisky bottle by itself. It has the same gaps as the Linux version; it has been tried on an Intel Mac, Apple Silicon by testers next.
+
+**Other systems:** What differs between Windows, Linux, macOS and the browser, and why, is in [docs/platform_differences.md](docs/platform_differences.md).
 
 ---
 

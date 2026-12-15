@@ -57,7 +57,10 @@ and the plan: [platform_differences.md](platform_differences.md).
   stand-in SDK (22.2). **Resume at 22.3:** the SDK's own side, then Linux, then the game making the updater.
 - **P3e (branch `macos`), section 23:** macOS on Super's Intel MacBook Pro. Part 0 (23.1: AC's folder on the
   Windows partition is WOF-compressed, unreadable here; the tester's pack instead) and Part 1 (23.2: the game on
-  Metal with sound, Retina, shared memory, no App Nap, CrossOver / Whisky bottles) done. **Resume at 23.3.**
+  Metal with sound, Retina, shared memory, no App Nap, CrossOver / Whisky bottles) done. Session 2: Part 2 (23.4,
+  the launcher on WKWebView) and Part 3 (23.5, the tests and the replays against Windows) done. Session 3: Part 4
+  (23.7, the universal app, Gatekeeper, `release.yml`'s `macos` job), Part 5 (23.8, the tester round, built and sent
+  to nobody) and Part 6 (23.9) done. **Resume at 23.10.**
 
 ## 1. Plain-English summary
 
@@ -219,6 +222,23 @@ platform-gated tests.
   answers `rcpps` as Intel's table does (the emulated row's ODE test). Rosetta 2 isn't tried yet.
   `MSVCR120`'s FMA3 or SSE2 choice follows the CPUID the emulator reports.
 
+**Proven on Intel macOS (Task P3e, session 2, 2026-12-15):** the Windows clone's kept drives
+(`oracle/game`, read in place from the Windows partition) replayed on the Mac (i9-9980HK, macOS
+26.6.2, `pure` maths: no MSVCR120 there) against the Windows quick run of 2026-12-14 18:04 (its
+`target/proofs/browser.log` and `dumps.log`; the physics' last commit before it was 17:47):
+`replay_hash` **6 of 6 identical**, the plain hash and the NaN-blind one (`awd2_r8_wc_stops`,
+`car_random`, `collide_spa_kerb_strike`, `hy_ks_ferrari_f138_hy_deploy`,
+`t18_magione___bmw_m3_e30_trk_lap`, `t22b_bmw_m3_e30_spa_crash`: 4,334 to 42,954 steps), and
+`rustyac --replay <drive> --headless --no-shm --dump-states -` **6 of 6 byte for byte** (sha256 of
+the dump: `car_random`, `conditions_spa_cold_green_wind`, `spa_autodrive_300s`,
+`t17_col_bmw_m3_e30_spa_kerb_strike`, `t18_ks_laguna_seca__bmw_m3_e30_trk_pit`,
+`t22b_bmw_m3_e30_spa_crash`). Four of those name Spa or Laguna Seca by the PC's path: they replay as
+a copy naming the Mac's AC folder, as `lib.sh`'s `drive()` does on the farm. No NaN-blind allowance
+was needed (an x86 CPU makes x86's NaNs). Script and results: `re/scratch/taskP3e/s2/replays.sh`,
+`replays.txt`, `replays_dumps.txt`. Rosetta 2 and Apple Silicon cannot be tried on this Mac: Part 5's
+tester round (23.8: `mac_check.sh` replays two recordings natively and, where Rosetta 2 is there,
+the Intel half under it, against these dumps).
+
 **What CI can prove without the game:** only what is committed. That is the physics goldens
 (`crates/rustyac-physics/tests/golden`, 37 files, 4.6 MB: tyre, SCTM, replays.rs), the ODE's
 recorded operations (`crates/rustyac-ode/tests/data`, 34 files, 1.2 MB), the maths' recorded
@@ -325,7 +345,7 @@ ARM: ship nothing new until the emulated row is green.
 | L6 | FMOD 2.03 native (the `fmod/web.rs` mapping over the C ABI), the required-files list generator, licence text | 1.5 |
 | L7 | Launcher on `wry`, folder chooser, check, zip read in place | 2 |
 | L8 | Packaging: a release workflow row per target (tar.gz / unsigned `.app` in a zip), proof on Super's Linux | 0.5 |
-| M1 | macOS Apple Silicon: Metal limits, app bundle, Gatekeeper ("unsigned: right-click, Open"; signing needs a paid Apple account), the NaN replay check | 2 |
+| M1 | macOS Apple Silicon: Metal limits, app bundle, Gatekeeper (ad-hoc signed, not notarised: Privacy & Security, **Open Anyway** once, or `xattr -dr com.apple.quarantine`; Open Anyway tried on 26.6.2 in 23.7; right-click, Open is gone since macOS 15; notarising needs a paid Apple account), the NaN replay check | 2 |
 | X1 | Linux ARM + macOS Intel (universal binary) | 0.5 |
 | W1 | Windows on ARM: read the emulated row; if `rcpps` differs, the table under emulation | 0.5 |
 | Later | YEBIS on wgpu (also brings post-processing to the browser) 2–3; CPython 3.3 builds 2; triple screens on wgpu 0.3; VR via OpenXR (not sized); kgl on wgpu's GL backend 0.5 (non-filtering samplers for float textures without `FLOAT32_FILTERABLE`, one sampler per texture in a shader: only for WSLg's GPU and cards without Vulkan, section 11.3) | 5+ |
@@ -335,7 +355,7 @@ ARM: ship nothing new until the emulated row is green.
 | Platform | First-build features | Player supplies | Sessions |
 |---|---|---|---|
 | Linux x64 | The browser's list (bit-exact physics, AC's renderer and graphics settings without YEBIS, HUD/menus/apps, AI races, multiplayer, replays) **plus** what a browser can't do: wheels with FFB, `controls.ini`, real files and setups, `/dev/shm` telemetry, no memory cap, any car or track without a reload. No Python apps, VR, TrackIR, Steam, CSP or YEBIS | AC's files (a Proton install is found by itself), `libwebkit2gtk-4.1` and SDL3 from the distro (or SDL3 shipped), Vulkan drivers | ~9.5 (L1–L8) |
-| macOS Apple Silicon | Same as Linux, on Metal; wheels best effort; shared memory for native tools only | AC's files copied from a Windows install (no Steam AC on macOS); allowing the unsigned app once | +2 (M1) |
+| macOS Apple Silicon | Same as Linux, on Metal; wheels best effort; shared memory for native tools only | AC's files copied from a Windows install (no Steam AC on macOS); allowing the unnotarised app once (Open Anyway) | +2 (M1) |
 | Linux ARM | Same as Linux x64 | Same | +0.3 (X1) |
 | macOS Intel | Same as Apple Silicon (one universal app) | Same | +0.2 (X1) |
 | Windows on ARM | **The x64 release as it is**, under Windows' emulation: everything, because AC's FMOD, Python and MSVCR120 DLLs are x64 and load fine in an emulated x64 process. What could break: `rcpps` and the maths path through the emulator (section 4); D3D11 on the ARM GPU driver is ordinary. A native ARM64 build couldn't load those x64 DLLs: no sound, no Python, until FMOD's Windows ARM64 library and the 2.03 mapping (L6) are used | Nothing new | 0.5 (W1) |
@@ -2593,7 +2613,9 @@ uncompressed on Windows (`compact /u /s /a /i /q` in AC's folder, about 15 GB mo
 | Physics timing, the same autodrive, no App Nap: **battery** (`hand_5`, 60 s) / **mains** (`rel3`, 40 s) | steps start 0.127 / 0.188 ms after due on average, at most 1.87 / 7.02 ms; over 1 ms late: 1 / 10 steps; over 3 ms: 0 / 7 |
 | clippy `-D warnings --all-targets` (macOS): `rustyac-game` with and without `wgpu`, `rustyac-content`, `rustyac-audio`; `rustyac-render --features backend-wgpu` lib and `adapter_info` | clean (`rustyac-render --all-targets` stops at its Windows-only test and example, as on Linux) |
 
-### 23.3 Resume here (P3e)
+### 23.3 Resume here (P3e, after session 1)
+
+Session 1's list, kept as it was; session 2's is 23.6.
 
 - **Session 1 (Parts 0 and 1): done**, Part 0 (23.1) and Part 1 (23.2) committed. Open from it: Option+I by hand
   on the fixed build (proved by script), whether clicks land on the buttons on the Retina screen (Super saw no
@@ -2609,3 +2631,220 @@ uncompressed on Windows (`compact /u /s /a /i /q` in AC's folder, about 15 GB mo
   `objc2-core-graphics`, `objc2-io-surface`); whether Linux piles up a hidden window's frames (23.2); the wheel tape
   for `wheel_check`: kept as `re/gold/wheel/wheel.tape` (`car_oracle wheel-micro --seed 1`, 20,000 calls in 40
   settings, IDENTICAL on Windows, `--fault` DIFFERENT; `re/gold/README.md` says how to remake it).
+
+### 23.4 Part 2: the launcher on macOS (session 2, 2026-12-15)
+
+Session 2 began on `origin/master` 226a8cc7 (v1.1.9; `macos` fast-forwarded), AC's folder uncompressed on Windows and
+read in place as `AC_ROOT`. Built and tested once before any change: all passed (the counts of 23.5).
+
+- **The window: plain AppKit through `objc2`, not `tao`.** wry already brings `objc2-app-kit` and `objc2-web-kit`; the
+  launcher needs one window, a menu, alerts, an open panel and the main thread's queue (GCD, `dispatch2`, also already
+  in the lock): no new crate. `tao` would have added itself, `muda` (menus) and `rfd` (dialogs). `shell_mac.rs`; the
+  bridge's Host in `sys_mac.rs` (the screens from `NSScreen`, points for the primary size and pixels for the modes;
+  the local time from `localtime_r`; month names from the user's locale). What WebKitGTK's shell and this one do the
+  same way (the options, the theme's address, the page's start scripts, the bridge's server on 127.0.0.1, the
+  chooser's page) moved to `shell_web.rs`, used by both; `shell_gtk.rs` kept its GTK code and lost only the moved
+  parts (not built here: the Windows follow-up builds it in WSL).
+- **macOS manners:** an app menu (Quit, Cmd-Q, which ends the launcher as closing does), Edit (copy and paste in the
+  theme's boxes), Window (Minimize, Close: Cmd-W). The window maximised (the screen less its menu bar and Dock) as
+  `[WINDOW] fullscreen` asks. The game-files chooser as on Linux, with AppKit's open panel. Message boxes: `NSAlert`
+  (Drive's refusal as a sheet on the window, the version and folder boxes modal).
+- **The checks off screen** (`--offscreen`, `tools/proofs/launcher_macos.sh`, Linux's script without Xvfb): a
+  borderless window off every screen, the app never active (no Dock icon). Two things were needed: WebKit counts such
+  a window as hidden (no animation frames: the clicks still worked, but the theme's menus stayed at opacity 0 and the
+  shots showed the background only), so the check's window turns WebKit's occlusion detection off
+  (`_setWindowOcclusionDetectionEnabled:`, WKWebView's SPI; asked with `respondsToSelector` first); and the run
+  reaches this computer only, by WebKit content rules (every load blocked but `ac:`, `acfile:`, `about:`, `data:`,
+  `blob:` and `http://127.0.0.1`), its browser storage in memory (a new player each run).
+- **Linux's WebKit workarounds tried on WKWebView** (`re/scratch/taskP3e/s2/probe/`: the theme in the launcher, a
+  scratch server on 127.0.0.1 answering late), all kept:
+
+| Question | WKWebView's answer (macOS 26.6.2) |
+|---|---|
+| a synchronous XHR's limit | `TimeoutError` after **10.1 s** (asked for 15 s): the synchronous port stays |
+| connections a host and port | **6**: 12 requests of 3 s ended in two waves (3.1 s, 6.1 s), the server saw 6 at once: three ports stay |
+| `ac://` POST bodies (`WKURLSchemeHandler`) | there: a string 11 bytes, bytes 7, a form 137 (wry reads `HTTPBody`, else the stream). Synchronous XHRs still need the server (no synchronous custom scheme) |
+| page errors by beacon | yes (`page error: Error: probe throw`) |
+| click sounds | WKWebView plays the WAVs through `acfile://` (ready, played, `play()` resolved); `$.playsound` held the page 41 ms and a synchronous request right after took 10 ms: never blocking (Linux's B6 stall was GStreamer's sound server) |
+| video | no Ogg Theora (`canPlayType` ""): the career's `start.ogv` gives `NotSupportedError` and the page goes on; Ogg Vorbis "probably" |
+| fonts | "Segoe UI" (Light) is not on macOS and the theme names no generic family: WebKit's standard font, a serif. Now Helvetica Neue's faces (`FontFace` at the page's start); San Francisco can't be named in `local()` |
+| v1.1.8's `acfile://` and case-insensitive reader | taken: the theme always comes through `acfile://` and the launcher's reader. On macOS's default (case-insensitive) volumes, and on the NTFS partition here, the exact name opens first; the case fold (`vfs::on_disk`, Linux's) is reached only on a case-sensitive APFS volume, not tried (it would need a copy of the theme) |
+
+| Check | Result |
+|---|---|
+| `launcher_macos.sh` on the install (`re/scratch/taskP3e/s2/suite1/`): career, champs, hotlap, options, practice, quickrace, raceweekend, special, `quickrace+slow` | **9 of 9 PASS**; practice and quickrace started the game (headless, AI driving) and it exited 0; page errors: champs.js:90 (the theme's own, as on Linux) and career's two (the Theora video above) |
+| `quickrace+slow` (`RUSTYAC_TEST_SLOW_ANSWER=listspecialevents:20000`) | late, not stuck: the listings answered after 22 to 24 s, every step passed |
+| Drive's checks (the shipped lists beside the program, `re/scratch/taskP3/required/` of the Windows clone) | abarth500 at magione passes (the game started); `ks_mazda_mx5_cup` with the Japanese Pack's list naming one file that isn't there: "check: this car needs the Japanese Pack DLC", no game started |
+| By hand (Super, `re/scratch/taskP3e/s2/hand.sh`, its own home and player folder) | the chooser (Change… a folder, the install on BOOTCAMP, Continue: `game_files.txt` written), the theme maximised, two windowed drives started from the launcher (`bmw_z4_gt3` at magione, exit 0), the launcher back in front after each, Cmd-W closed it; Option in the game: 23.5 |
+| clippy `-D warnings --all-targets --locked` (macOS): `rustyac-launcher`, `rustyac-gui`, `rustyac-game` with and without `wgpu`; `cargo test -p rustyac-launcher` | clean; 9 pass |
+| rule 36: `cargo check --locked -p rustyac-web --lib --target wasm32-unknown-unknown` | passes (rustup's wasm std: the Mac has no `target/wasm-sysroot`) |
+
+**The controls window (W6):** the page is the same as Linux's and its devices come from `rustyac --controls-devices`
+(SDL3), but it was not opened in the hand run (no request in its log), and no G29 is here (Super has no wheel): its
+G29 binding is **not proved** on macOS (Part 5's tester, or Super's Xbox pad by hand next session).
+
+**Option is Alt only while no text box has the keys** (the extra item of 2026-12-06): the GUI says once a frame
+whether a visible text input has the focus while the GUI is active (`Gui::text_input_has_keys`, the conditions of
+`TextInput::onKeyChar`), and the SDL window sets `SDL_MAC_OPTION_AS_ALT` to `none` then, `both` otherwise (SDL reads
+the hint again when it changes). By hand: the Setup app's name box took Option+E, E and Option+U, U (a setup saved as
+**`téüst.ini`**), and Option+I outside the box toggled the ideal line (the game's log: `IDEAL LINE: OFF`, from the
+default on).
+
+**`--csp` on macOS:** accepted and runs: CSP mode's readers and CSP's core are Rust and switch on, but a car's CSP
+configs are left out without a word (INIpp's Lua values need LuaJIT, built for x64 Windows only) and there is no
+CSP DLL. Not a CSP mode to drive in; Linux takes the same path. Not changed here (`platform_differences.md`).
+
+### 23.5 Part 3: the bits on macOS (session 2)
+
+**The tests** (`re/scratch/taskP3e/s2/tests.sh`, `--release --locked`, `AC_ROOT` the install, `cardata/` the
+Windows clone's read in place through a link (kept out of git by `.git/info/exclude`), each test's output shown so a
+golden that says NOT TESTED counts as skipped, section 10.1):
+
+| Crate | Run | Skipped | Failed |
+|---|---|---|---|
+| `rustyac-math` | 8 | 1 (the MSVCR120 sample: Windows only) | 0 |
+| `rustyac-ode` | 29 | 0 | 0 |
+| `rustyac-physics` | **195** (every golden with car data and a track) | 0 | 0 |
+| `rustyac-net` | 34 | 0 | 0 |
+| `rustyac-content` | 24 | 0 | 0 |
+| `rustyac-gui` | 23 | 0 | 0 |
+| `rustyac-audio` | 9 | 1 (the FMOD 1.08 golden: Windows only) | 0 |
+| `rustyac-game --features wgpu --lib` (run once after the merge) | 84 | not counted | 0 |
+
+**The replay check:** 6 of 6 `replay_hash` and 6 of 6 `--dump-states` identical to Windows (section 4). Rosetta 2
+and Apple Silicon can't be tried on this Intel Mac: Part 5.
+
+### 23.6 Resume here (P3e, after session 2)
+
+- **Sessions 1 and 2 done** (Parts 0 to 3). Commits of session 2: the launcher (`db2a1419`), Option as Alt
+  (`deba8742`), these docs.
+- **Open from session 2:** the controls window by hand (open it from the launcher, bind the Xbox pad; the G29 has no
+  tester yet); the case fold of the launcher's reader on a case-sensitive APFS volume (untried).
+- **Next, session 3: Parts 4 to 6** (the universal app and its package, Gatekeeper, `release.yml`'s `macos` job; the
+  Apple Silicon tester round, to nobody until Super names the tester; the docs and the Windows follow-up).
+- **For the Windows follow-up** (`re/scratch/taskP3e/windows_followup.md`, session 2's part): `shell_gtk.rs` changed
+  without a Linux build (its toolkit-free parts moved to `shell_web.rs`, the bridge's token now from `/dev/urandom`,
+  not GLib's UUID): build and clippy `rustyac-launcher` in `rustyac-2204` and run `tools/proofs/launcher_linux.sh`
+  (all eight cases and `quickrace+slow`); clippy and the tests of `rustyac-gui` and `rustyac-game` on Windows
+  (`Gui::text_input_has_keys` is new, shared); `run_all.sh --quick --changed`.
+
+### 23.7 Part 4: the universal app and its zip (session 3, 2026-12-15)
+
+Session 3 began on `macos` at c2ec8251 (`origin/master` had not moved: 226a8cc7); built and tested once first: the
+counts of 23.5, unchanged.
+
+- **The arm64 half is cross-built on this Intel Mac** (`rustup target aarch64-apple-darwin`, the Command Line Tools'
+  clang; SDL 3's CMake build per target by the `cmake` crate): the game in 3 min 04 s at the first try, the launcher
+  too. No CI was needed for it. `lipo -create` joins each program (`packaging/package_macos.sh`, `X86=` / `ARM=`
+  folders, default the two `--target` folders). The arm64 half cannot run here (23.8).
+- **`packaging/package_macos.sh <version> <inputs> <out>`** makes `rustyAC.app`: `Contents/MacOS/rustyac-launcher`
+  (the bundle's program) and `rustyac`; `Contents/Frameworks/libfmod.dylib` and `libfmodstudio.dylib`, Firelight's
+  universal files unchanged (no install name needed: the game opens the core first, then Studio, whose
+  `@rpath/libfmod.dylib` is then already loaded; their Developer ID signature, team FNXNE97GV7, is kept);
+  `Contents/Resources`: `rustyAC.icns` (from `web/favicon.svg`, the repo's one square icon: `packaging/rustyAC.icns`,
+  made with `rsvg-convert` and `iconutil`, committed as CI has no SVG renderer), `required/`, README, LICENSING,
+  THIRD_PARTY_NOTICES and the licence files. `Info.plist`: `com.thesupersupersigma.rustyac` (Windows' version
+  resource says CompanyName `thesupersupersigma`, ProductName `rustyAC`; Linux sets no id), the version,
+  `LSMinimumSystemVersion` **10.13**, `NSHighResolutionCapable`, `LSApplicationCategoryType`
+  `public.app-category.racing-games`, no camera or microphone keys. It refuses a program or dylib without both
+  `x86_64` and `arm64`, signs from the inside out (`codesign --sign -`: the game with its own identifier, then the
+  app), packs with `ditto -c -k --norsrc --keepParent`, reads the zip back (the staged names exactly) and checks the
+  signature again after unpacking. `rustyAC-v1.1.9-macos-universal.zip` (a test with today's version, no release):
+  20,537,547 bytes, `946834df...`.
+- **10.13, from the parts:** wgpu 30's Metal backend ("our 10.13 minimum", `wgpu-hal/src/metal/surface.rs`), SDL 3.4
+  ("deploying to macOS 10.13 and newer", its `README-macos.md`), FMOD 2.03 (its x86_64 half says 10.13, arm64 11.0),
+  WebKit's `WKURLSchemeHandler` and content rules (10.13). Rust's own floor is lower (10.12 / 11.0). The launcher
+  asked `NSScreen.maximumFramesPerSecond` (macOS 12) unguarded: now only where it answers (`respondsToSelector`).
+  Only 26.6.2 was tried.
+- **The app writes nothing into itself.** Beside the program, as on Windows and Linux, would be inside the signed
+  bundle, and a downloaded app runs from a read-only copy (App Translocation) until moved. In a bundle
+  (`install::app_bundle_of`), rustyAC's own folder is `~/Library/Application Support/rustyAC` (the game's `cfg` and
+  the rest, the launcher's `--docs`, the player's id: `install::own_folder`), the lists are read from
+  `Contents/Resources` (`shipped_folder`), a tester's pack beside the app (`program_place`). Plain builds are
+  unchanged. Proved: a drive from the unpacked app (a scratch `HOME`) wrote `cfg`, `setups`, `rustyac_controls.ini`
+  there and the app's signature stayed valid; FMOD 2.03 started from `Contents/Frameworks`.
+- **The launcher from the app:** `launcher_macos.sh` on `rustyAC.app/Contents/MacOS` (`re/scratch/taskP3e/s3/suite_app`):
+  **9 of 9 PASS** (the same page errors as 23.4), the app unchanged after; Drive's DLC check with the lists only in
+  `Contents/Resources` refused the Japanese Pack car as in 23.4.
+- **What the app's game draws** is what `target/release` draws: alternating 20 s windows at Magione (Lotus Elise,
+  AC's default `video.ini`, 1280 x 720): 46.3 / 46.6 / 46.4 / 46.4 FPS.
+- **`--csp` off x64 Windows** now says once: `CSP: Custom Shaders Patch's configs and scripts are not loaded on
+  this platform (they need LuaJIT, built for x64 Windows only): CSP mode runs without them` (`sim.rs`; macOS and
+  Linux; shown with `--csp`, absent without).
+
+**Gatekeeper, tried on macOS 26.6.2** (a copy with Safari's quarantine flag on the zip, unpacked by `ditto`, which
+carries the flag to every file, as Archive Utility does): `spctl --assess` "rejected", `syspolicy_check
+distribution` "Adhoc Signed App" and "Notary Ticket Missing". By hand (Super, `re/scratch/taskP3e/s3/hand3.sh`):
+double-click: a box ("Apple could not verify ... is free of malware", Done / Move to Bin), Done; System Settings,
+Privacy & Security, Security: Open Anyway; a second box: Open Anyway and the password; the app opened (syspolicyd:
+the prompt, the denial, then a pass). The flag then reads `00c3` (was `0083`: approved). No box for FMOD's dylibs
+(session 1 had one for each loose library: inside the approved app they are covered). The terminal way on a second
+copy (`xattr -dr com.apple.quarantine rustyAC.app`): it opened with no box. Right-click, Open was not tried: Apple took that way
+out in macOS 15 (the M1 line in 8 is corrected). Also seen: an app reading `~/Desktop`,
+`~/Documents` or another volume waits on macOS's privacy prompt (a launcher started by `open` with its player folder
+under `~/Desktop` stood in `opendir` until stopped): `HOW_TO_RUN_MACOS.txt` says to allow it.
+
+**By hand from the app (Super):** the chooser (the install on BOOTCAMP), the launcher, the controls window with the
+**Xbox pad**: listed, bound (AC's X360 method: left stick, RT, LT) and the next drive used it (`bindings from
+~/Library/Application Support/rustyAC/cfg/controls.ini`: gear up A, headlights D-pad up, the window's own layout),
+sound, no FMOD box. **No wheel was tried** (none here). Super found it very laggy and saw the sun strobe in full
+screen: **Low Power Mode was on for the power adapter**. Measured with it on / off: the launcher's page 30.5 / 59.7
+fps (`requestAnimationFrame`, the same from Terminal: 30.4), the game 46.4 / 64.0 FPS (1280 x 720; full screen 1920 x
+1080 with it on: 38.6 FPS, worst frame 559 ms). `HOW_TO_RUN_MACOS.txt` says so, `mac_check.sh` records it. **The sun
+strobing is not explained** and was not looked for again (Super: skip it, watch for it).
+
+**`release.yml`:** a `macos` job on `macos-15` (rustup if missing, both targets, the same tests as Linux's job on the
+arm64 half, `package_macos.sh` with `macos-inputs.tar.gz` from the pre-release `macos-inputs`), the artifact
+`macos-universal`; the release job needs `linux` and `macos` and attaches the zip and its `.sha256`; a **macOS only**
+input as Linux's (docs/release.md 3b, 3c). **Not run yet** (it needs `macos-inputs`). The inputs are ready on the Mac:
+`re/scratch/taskP3e/s3/macos-inputs.tar.gz` (2.2 MB: the two dylibs and `required/`, the same lists as
+`linux-inputs`), and Super's command (from the repo on the Mac):
+
+```
+gh release create macos-inputs re/scratch/taskP3e/s3/macos-inputs.tar.gz --prerelease --title "Build inputs, not a release" --notes "Not a release of rustyAC: the files the release workflow's macOS job packs (FMOD Engine 2.03's two libraries under the FMOD EULA, and the required-files lists: paths and sizes, no game content), the same files every macOS zip ships."
+gh workflow run release.yml --ref macos -f macos_only=true && gh run watch
+```
+
+`LICENSING.md` already named the macOS zip; it now says the dylibs sit in the app's `Contents/Frameworks`.
+
+### 23.8 Part 5: the Apple Silicon tester round (built, sent to nobody)
+
+- **A `.ryin` holds inputs only** (`re/scratch/taskP3e/s3/ryin_check.py`, `ryin_check.txt`, from `input_file.rs`'s
+  layout): a text header of names (car, scenario, track folder), settings and the start pose (6 floats as bits), then
+  40-byte records of the driver's controls. Both shipped recordings: every header line accounted for, 52,658 and 6,667
+  records, every value in range (pedals 0..1, steer -1..1, gear, flags, events, device 0). No car or track data, no
+  `.setup` file beside them: they ship.
+- **The recordings:** the Windows clone's `t18_ks_laguna_seca__bmw_m3_e30_trk_pit` and
+  `t18_ks_laguna_seca___bmw_m3_e30_trk_lap`, with the track named by its folder (`oracle_track_folder=ks_laguna_seca`,
+  was the PC's path), so they find it in the pack. Their dumps here, from the pack and from the install:
+  `81e4e7d6ece18992` and `324eaf5588a09958`, **the Windows dumps** (quick run of 2026-12-14; run of 2026-12-05).
+- **`packaging/mac_check.sh`** (like `linux_check.sh`; macOS's bash 3.2 and no `timeout`): the computer (`sw_vers`,
+  `uname -m`, the processor, memory, Rosetta 2, Low Power Mode, the GPU and displays without serials), the app's
+  quarantine flag as Open Anyway left it (then removed), the replay check (each recording natively, and the Intel
+  half under Rosetta 2 when it is there, against `check/expected.txt`), the launcher (`open -W` with a log), the frame
+  check, 60 s of sound and frames, the devices (force feedback only with a wheel), a drive by hand, the answers, then
+  `rustyac-check-<time>.zip` with the home, user and host names replaced. Its first two steps ran here from a
+  quarantined unpack: both replays **IDENTICAL** (found a bash 3.2 bug first: an empty array under `set -u`).
+- **`rustyAC-test-macos-r1.zip`** (`TEST_PACK=... TEST_ROUND=1 TEST_FILES=... package_macos.sh`;
+  `re/scratch/taskP3e/s3/tester/`): the universal app, P3c's pack (Kunos' `bmw_m3_e30` at `ks_laguna_seca` and the
+  base files, nothing else), `mac_check.sh`, `check/` (the two recordings, `expected.txt`), `HOW_TO_RUN_MACOS.txt`:
+  616,659,020 bytes, `9d2b9762...`. **Sent to nobody:** Super names the tester; the message is
+  `re/scratch/taskP3e/s3/tester_message.txt`. Never a CI artifact or a public link.
+
+### 23.9 Part 6: docs
+
+`platform_differences.md`: the macOS column says what the build does (no "planned" left): the G29 not tried, the
+controls window with a pad, the career video (no Ogg Theora) and the untried case-sensitive APFS fallback as known,
+multiplayer's code, what the build needs; new rows **Signing and the first start** and **rustyAC's own folder**
+(Retina, App Nap, Cmd vs Ctrl, the bottles, shared memory and the WKWebView answers were there from sessions 1 and 2).
+README's platform part, `docs/flags.md` (`--cfg-dir`, `--docs` in the app), `docs/release.md` 3b and 3c.
+
+### 23.10 Resume here (P3e, after session 3)
+
+- **Sessions 1 to 3 done** (Parts 0 to 6). Commits of session 3: `--csp`'s line (`cab0d612`), the app's own folder
+  (`6dd22b83`), the packaging and `release.yml` (`17bfbb7d`), these docs.
+- **Open:** the tester round (Super names an Apple Silicon tester who owns AC; Rosetta 2 comes with it); `macos-inputs`
+  and a **macOS only** run of `release.yml` (the job has never run); a wheel on macOS (none tried, G29 included); the
+  sun strobing in full screen (seen once with Low Power Mode on; watch for it); the case fold on a case-sensitive
+  APFS volume; macOS below 26.6 (declared 10.13, not tried); multiplayer from a Mac.
+- **For the Windows follow-up** (`re/scratch/taskP3e/windows_followup.md`, all three sessions' parts).
