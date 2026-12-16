@@ -16,9 +16,17 @@ gateway (`crates/rustyac-gateway`, `docs/port/multiplayer_web.md`).
      in the page (it has its own panel).
   2. The traffic cars made tyre smoke because the server assumes every traffic car has 0.65 m tyres.
      That is a server setting: each traffic car now gets its own tyre size (below).
-- **How many traffic cars:** on this PC, 10 to 20 round a player keep Full mode at about 24 frames a
-  second and the Debug view at 31 to 48. At 40, Full mode halves. The server is set to **10 round each
-  player, 20 at most**.
+- **How many traffic cars:** on this PC Full mode gives about 30 frames a second with 10 traffic cars and
+  25 with 20 (three runs each, Part 3). What slows it is AC's own car sound: the page plays a car's sound
+  for every place in the server's list, used or not, on the browser's one thread. With the sound off, 20
+  traffic cars run at 46. The server stays at **10 round each player, 20 at most**; its 28 places gave 24
+  frames a second on Black Cat County. Fewer places would be faster, for fewer players.
+- **"Out of order" was the server:** the desktop's count of the browser car's updates "out of order"
+  counts updates the server never passed on. Kunos' server passes on every one (100 % of the browser's);
+  the traffic server passes on only the newest each 55 ms, and only 4 a second for a player more than
+  500 m away, so even desktop to desktop it gets 91 %. The game draws the car fine from what arrives.
+- **Black Cat County in the browser:** 5 minutes with traffic, no kick, all ten traffic cars drawn and
+  driving, their name tags right.
 - **A track:** Black Cat County (long layout) is the recommendation: free, a 560 MB download, 11 km of
   country roads. The list is below.
 - **What a browser player misses without CSP:** traffic shows name tags and map dots, the server's own
@@ -83,11 +91,49 @@ The runs: `re/scratch/taskW8/p1/run.sh` (traffic server, gateway, page, optional
 (Full mode, medium) through the gateway, **630 s**. Both stayed to the end, no kick (the server's log has
 none), the page lost no datagram and was never "lost"; at the end all ten traffic cars were there and
 moving. The desktop took 6400 to 9100 states of each traffic car in order; the page's car reached it
-out of order more often than in order (1239 + 1887), as in Part 0 (261 + 391): the page's states come
-through the WebSocket at the page's frame rate, not on the physics' clock. Not looked into here.
+"out of order" more often than in order (1239 + 1887), as in Part 0 (261 + 391). Part 3 found why
+(below): the server, not the page.
 
-**Frames a second:** the page alone (no desktop), Spa, one player, graphics preset **medium**, 1280 x 720,
-headless Chrome, this PC's AMD Radeon Pro 5500M; 60 s of driving, one run each:
+**The page's car "out of order" (Part 3).** Nothing arrives out of order: the desktop's count of
+"out of order" states is the game's `qos.badPackets`, and that counts a state whose sequence id is **more
+than one** past the last one taken. The game takes every newer state, counts it good when its id is
+the next one and bad otherwise, and drops an older or equal one without counting it
+(`NetCarStateProvider::onRemoteStateReceived` @ 0x14011b1e0: the newer test at 0x14011b248, the gap
+`seq - last` at 0x14011b413, good/bad at 0x14011b46e/0x14011b476; `crates/rustyac-net/src/net_car.rs`).
+A state that comes after a skipped id is drawn as usual: for a gap under 5 its time stamp is still pulled
+towards `last + gap x sendInterval` (0x14011b437-0x14011b461), so the car is placed at the right time, only
+from fewer states. So "bad" means **ids the server never passed on**. The traffic server skips them in two
+places (its source, `ignored/AssettoServer/AssettoServer/Server/`):
+
+1. **Every tick, only the latest state of each player** (`ACServer.cs` `MainLoop`: a fixed 55 ms schedule,
+   1000/18 in whole ms, `nextTick += sleepMs`; a car is sent when `HasUpdateToSend`, set once for each
+   state that came in, `EntryCar.cs:199`). The clients send every 54 ms (`ACClient::sendInterval`), so a
+   tick that gets two of them (a little jitter is enough) passes on only the second. Kunos' acServer
+   passes on every state.
+2. **Players more than 500 m apart get each other 4 times a second** (`NetworkBubbleDistance: 500`,
+   `OutsideNetworkBubbleRefreshRateHz: 4`, `EntryCar.cs` `GetPositionUpdateForCar`): gaps of 4 to 7. This
+   is most of Part 1's count: the page and the desktop drove apart round Spa (gaps of 4-7: 1688 of 3125).
+
+Measured in Part 3 (`re/scratch/taskW8/p3/order.sh`, `count.py`): a desktop listens; a second client (the
+desktop again, or the page in Full mode) drives at Spa; both through one gateway on this PC; 67-90 s
+each. On the traffic server the 500 m bubble was widened to 100 km for these runs, so only point 1 counts.
+
+| server | second client | states taken | in order (gap 1) | worst 60 s |
+|---|---|---|---|---|
+| Kunos' acServer (Spa, `server/spa`) | desktop | 1688 | **99.88 %** | 99.82 % |
+| Kunos' acServer | page | 1247 | **100.00 %** | 100.00 % |
+| traffic server (bubble off) | desktop | 1532 | **91.19 %** | 89.91 % |
+| traffic server (bubble off) | page | 1307 | **88.60 %** | 88.26 % |
+
+The page sends on the same 54 ms of physics time as the desktop, but its physics steps run in a batch
+at each frame (`crates/rustyac-web/src/session.rs`), so its states leave 36 to 75 ms apart (median 54)
+instead of evenly. acServer passes all of them on; the traffic server loses 2.6 points more of them than
+of the desktop's. Not changed: a pacer that spread the page's sends would cost up to a frame of delay on
+every state and could gain at most those 2.6 points, while 99 % is out of reach on that server for every
+client. Nothing to fix on our side; the game handles the skipped ids as above.
+
+**Frames a second (Part 1):** the page alone (no desktop), Spa, one player, graphics preset **medium**,
+1280 x 720, headless Chrome, this PC's AMD Radeon Pro 5500M; 60 s of driving, one run each:
 
 | traffic slots | Full mode (WebGPU) | Debug view (WebGL2) | traffic cars within 300 m at the end |
 |---|---|---|---|
@@ -96,12 +142,56 @@ headless Chrome, this PC's AMD Radeon Pro 5500M; 60 s of driving, one run each:
 | 20 | 23.8 | 31.0 | 6 / 8 |
 | 40 | 12.2 | 17.9 | 9 / 13 |
 
-In Full mode the time goes to the GPU (83-193 ms of waiting a frame). What counts is how many traffic
-cars are near, more than how many slots there are; the server keeps that number with
-`AiPerPlayerTargetCount`. **Set the server to 10 round each player and 20 in all**
-(`AiPerPlayerTargetCount: 10`, `MaxAiTargetCount: 20`, 20 traffic slots): no slot then stands for more than
-one car (no jumps, NH-1.2), and a player sees about what the 10 and 20 rows measured. One run per cell:
-the numbers move with what else the PC does.
+**Frames a second (Part 3): three runs a cell, Full mode,** the same setting, each run under the quiet
+proof lock (`re/scratch/taskW8/p3/fps.sh`, `fps2.sh`, table by `fps_table.py`). Two player slots (one
+taken) plus the traffic slots, every traffic slot driving (`AiPerPlayerTargetCount` = the slots). "work":
+the page's own time per frame (physics steps, the picture's draw calls, AC's sound, encode and submit);
+"cars within": the mean over the drive (`web/check.mjs`'s new `others_near`).
+
+| traffic slots | fps, runs 1 / 2 / 3 | mean | work ms (physics, draw, sound, submit) | GPU wait ms | cars within 100 m / 300 m |
+|---|---|---|---|---|---|
+| 4 | 45.4 / 28.3 / 39.3 | **37.6** | 27.0 (2.6, 9.9, 8.1, 6.4) | 65 | 0.8 / 2.1 |
+| 6 | 41.3 / 34.0 / 38.4 | **37.9** | 26.5 (2.7, 9.0, 8.9, 5.9) | 60 | 0.8 / 2.7 |
+| 10 | 33.4 / 27.6 / 29.7 | **30.2** | 34.4 (4.8, 10.1, 13.0, 6.5) | 78 | 1.1 / 4.2 |
+| 20 | 25.7 / 24.6 / 24.4 | **24.9** | 39.9 (6.5, 9.5, 17.7, 6.1) | 88 | 1.1 / 5.4 |
+| 20, name tags off (Ctrl+L) | 17.0 / 24.7 / 24.7 | **22.1** | 46.6 (9.6, 10.5, 19.6, 6.8) | 112 | 1.0 / 5.7 |
+| 20, sound off (`&sound=0`) | 49.3 / 43.5 / 46.0 | **46.3** | 20.5 (4.0, 9.9, 0.0, 6.5) | 47 | 1.3 / 5.9 |
+
+The rounds ran one cell after another (4, 6, 10, 20, tags off, then the next round), so a round's cells
+saw the same PC. Round 2 was slower in every cell (a laptop GPU and CPU that had warmed up): read the
+cells within a round, not single runs. Part 1's 10 = 20 was one such run (24.8 at 10); with three runs
+10 is 30 fps and 20 is 25.
+
+**What sets the floor: AC's sound, one car's worth for every slot of the entry list.**
+
+- **Not a cap:** 4 slots reach 45 fps; with the sound off, 20 slots reach 46.
+- **The page's one thread, not the GPU:** in every cell the frame rate is 1000 / work (37.6 fps at 27 ms,
+  30.2 at 34, 24.9 at 40). The GPU wait (submit to done) is longer than a frame because frames overlap.
+- **Not draw calls or the cars' level of detail:** the draw calls' CPU time stays at 9-10 ms from 4 to 20
+  slots, and with the sound off the GPU wait halves with the same cars near (Full mode runs the game's
+  `CarLodManager`, so far traffic is drawn at its low LODs).
+- **Not the name tags:** with them off (the game's "Driver Names OFF" message on screen,
+  `re/scratch/taskW8/p3/out/keys/keys_start.jpg`) rounds 2 and 3 gave 24.7 fps, as with them on (24.6,
+  24.4); round 1's 17.0 is the warm PC.
+- **The sound:** 4.2 ms + 0.67 ms per car each frame (all 18 runs; the fit counts the two player slots
+  too), and 0 with `&sound=0`, which doubles the frame rate at 20 slots. The page has a car's sounds for
+  **every slot of the entry list, taken or not** (`GameSim::opponent_infos`: the remote cars are "their
+  slots, taken or not", as the game builds a car for every entry), and FMOD's HTML5 build mixes them on
+  the page's only thread. Physics adds 0.36 ms per car that drives (less with the sound off: the sound's
+  feed is filled during the steps).
+
+**The server's numbers.** Black Cat County as committed (28 slots: 8 players, 20 traffic; one player
+there, ten traffic cars driving) measured **23.9 fps** with 21.3 ms of sound a frame, what the fit gives for
+all 28 slots (22.9 ms), against 5.3 ms of physics for the 11 cars that drove. So:
+
+- **`AiPerPlayerTargetCount: 10` stays** (recommended): ten traffic cars round a player cost the page
+  3.6 ms of physics a frame, and gave **1.9 traffic cars within 100 m and 5.0 within 300 m** on Black Cat
+  County (Spa: 1.1 and 4.2 at 10). Five would save about 1.8 ms (1 fps) and halve the traffic.
+- **What costs is the entry list's size**, about 0.67 ms a frame per slot whether a car is in it or not:
+  28 slots gave 24 fps on this PC. For 30 fps on this PC (33 ms a frame, 8.6 ms less than the
+  41.9 measured) the list needs about 15 slots or fewer (for example 4 players and 10 traffic slots,
+  `MaxAiTargetCount: 10`), which serves fewer players. Super's call;
+  the committed 28 is left as it is.
 
 ## 4. Tracks
 
@@ -127,8 +217,16 @@ slots need none (the server's config checks no pit count).
 
 **Black Cat County with `server/traffic/cfg` as committed** (`re/scratch/taskW8/p1/bcc.sh`): the Windows build of the server read the 28 slots, the desktop joined
 directly (slot 1, a GT86), drove 90 s and left at 95 km/h; ten traffic cars (slots 8-17, all three models)
-were round it, there at the end, each 745 to 1551 states in order. The page did not drive it (the test pack
-has no Black Cat County).
+were round it, there at the end, each 745 to 1551 states in order.
+
+**The page on Black Cat County (Part 3)** (`re/scratch/taskW8/p3/bcc_page.sh`; the pack from
+`bcc_pack.toml`, the three cars and `ks_black_cat_county/layout_long`, 984 MB, built into the task's scratch
+folder): the same committed config, the gateway, the page in Full mode (medium) as a GT86 in slot 1,
+**300 s** of driving. No kick (the server's log: it connected, collided with traffic now and then, and
+disconnected when the page closed); never lost, no datagram dropped, no console error; **all ten traffic cars
+(slots 8-17) there and moving** at the end (15 to 97 km/h, 5 to 715 m away), 1.9 within 100 m and 5.0 within
+300 m on average; the name tags read `Traffic 8` ... `Traffic 17` for them (the empty slots keep AC's "car
+N" and are not drawn). 23.9 fps (section 3).
 
 ## 5. What a browser player misses without CSP
 
@@ -158,7 +256,8 @@ where `ignored/AssettoServer-bin` is missing. About 2 minutes.
 
 The panel of Task 38e cannot start it: its containers are fixed templates of our acServer and gateway
 images. So the traffic server runs as a fixed server beside its own gateway, from `server/traffic/`
-(AssettoServer's makers' own Docker image, which carries the .NET runtime it needs; nothing to install).
+(AssettoServer's makers' own Docker image, which carries the .NET runtime it needs; nothing to install;
+pinned to `0.0.55-pre49` and its digest, the version tried here: Docker Hub's `latest` is 2023's 0.0.54).
 Its game port is not published: players reach it only through the gateway's WebSocket and the tunnel.
 
 1. **On the PC (PowerShell): the pack with the track, the cars and the AI line.**
@@ -212,5 +311,10 @@ the `servers.json` line.
 - The server on Linux in Docker (only the Windows build ran, on this PC), the tunnel route and the page
   on the site: Part 2's steps are untested words.
 - Tyre smoke itself was not measured (the size comes from the cars' data and the server's formula).
-- Frame rates on any other PC; each cell is one run.
-- The page's own car reaching the desktop out of order (section 3) was seen, not explained.
+- Frame rates on any other PC. On this one the spread between rounds (28 to 45 fps at 4 slots) is bigger
+  than some differences between cells; the Debug view was not measured again in Part 3.
+- The sound's cost per empty slot is read from the fit and the Black Cat County run (21.3 ms for 28 slots,
+  11 of them driving), not measured slot by slot.
+- The page on Black Cat County: one run of 5 minutes, one player.
+- The skipped ids (section 3) were measured on the Windows build of the traffic server on this PC; on
+  Linux in Docker its 55 ms sleep may jitter less, and the share in order may differ.

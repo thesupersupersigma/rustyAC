@@ -14,6 +14,8 @@
 //                          aids before and after each)
 //        multiplayer (the address has ?join=<server id>, see web/app.js):
 //        [--chat "hello@20,bye@40"]     chat lines, each so many seconds into the drive
+//        [--keys-start "Ctrl+KeyL"]     key presses as the drive starts (Ctrl+L: AC's name tags off);
+//                                       with --shots, a keys_start.jpg 0.7 s after them
 //        [--arrivals <file.csv>]        with &arrivals=1 in the address: when every car state
 //                                       arrived at the page and when the session took it
 //        [--shots <folder>] [--shot-near 60] [--shot-cars 2]
@@ -226,7 +228,7 @@ async function evaluate(expression) {
 }
 
 // A key press as a keyboard makes it (a trusted event, through the browser's own input path).
-const KEY_FACTS = { KeyT: ['t', 0x54], KeyY: ['y', 0x59], BracketRight: [']', 0xdd], BracketLeft: ['[', 0xdb], KeyR: ['r', 0x52], KeyG: ['g', 0x47], KeyH: ['h', 0x48] };
+const KEY_FACTS = { KeyL: ['l', 0x4c], KeyT: ['t', 0x54], KeyY: ['y', 0x59], BracketRight: [']', 0xdd], BracketLeft: ['[', 0xdb], KeyR: ['r', 0x52], KeyG: ['g', 0x47], KeyH: ['h', 0x48] };
 async function pressKey(name) {
   const parts = name.split('+');
   const code = parts.pop();
@@ -387,6 +389,20 @@ try {
     report.chat_sent = [];
     report.shots = [];
     report.others_seen = 0;
+    // the mean over the drive's samples: other cars within 100 m and 300 m, and those the page drew
+    const nearSum = { samples: 0, within_100_m: 0, within_300_m: 0, drawn: 0 };
+    report.keys_start = [];
+    for (const name of option('--keys-start', '').split(',').filter(Boolean)) {
+      await pressKey(name);
+      report.keys_start.push(name);
+    }
+    // with --shots: what the game showed for them (its message stays up a few seconds)
+    if (report.keys_start.length && shots) {
+      await sleep(700);
+      const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 80 });
+      mkdirSync(resolve(shots), { recursive: true });
+      writeFileSync(resolve(shots, 'keys_start.jpg'), Buffer.from(data, 'base64'));
+    }
     const [freezeAt, freezeFor] = option('--freeze', '').split('@').map(Number);
     while (Date.now() < until) {
       await sleep(250);
@@ -406,6 +422,11 @@ try {
         const others = JSON.parse(await evaluate('JSON.stringify(window.rustyac.others())'));
         const there = others.filter((car) => car.there);
         report.others_seen = Math.max(report.others_seen, there.length);
+        nearSum.samples += 1;
+        nearSum.within_100_m += there.filter((car) => car.distance < 100).length;
+        nearSum.within_300_m += there.filter((car) => car.distance < 300).length;
+        nearSum.drawn += now.hud.online.cars_drawn || 0;
+        report.others_near = Object.fromEntries(Object.entries(nearSum).map(([k, v]) => [k, k === 'samples' ? v : Math.round((100 * v) / nearSum.samples) / 100]));
         const near = there.filter((car) => car.distance < shotNear);
         if (shots && near.length >= shotCars && report.shots.length < 8 && Date.now() - lastShot > 2000) {
           lastShot = Date.now();
