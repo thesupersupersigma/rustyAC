@@ -4579,12 +4579,13 @@ hit's entry, `surfaces::def_image` for the surface's 200 bytes; the game's `Surf
 of the ids (heap t+0x410). Batch + surface entry alone (S14, 300 steps): Spa 455 meshes, 1294 batches and 19139
 surfaces 0 differ, join 0 differ; Montreal 223 meshes, 1242 batches and 19242 surfaces 0 differ, join 0 differ. With the
 track caster too (Spa, 300 steps): 1106 casts 0 differ, 94 sinks 0 differ; but the 200 bytes differ at +0x7c and +0xc4
-and the join then differs in 1114 of 1200 (the mix's +0x7c): in the game +124 is **0 on every mesh** of Spa (21
-KEYs, 455 meshes), and +0xc4 (acs's `userPointer`) is 0 too, so CSP's index is not kept in `SurfaceDef` +124 by the time
-the step runs, or the table index sits elsewhere.
+and the join then differs in 1114 of 1200 (the mix's +0x7c): the game's bytes there are 0 where the image has the table
+index and the `userPointer`. A dump of +124 over the oracle's per-mesh pointers (`rayproc::surface` of the mesh list,
+read when the own track is built) also gave 0 on all 455 meshes, which does not agree with the surface entries
+matching (they go through +124): either those pointers or that moment are wrong. Unresolved.
 
-**Resume here (Resume 46, going on): B2's rest.** Find where CSP keeps a surface's table index (what `post::entry`'s
-read of +124 means when every mesh reads 0, and the right image for `def_image`'s +0x7c / +0xc4), then the frames, the
+**Resume here (Resume 46, going on): B2's rest.** Settle the 200 bytes' +0x7c / +0xc4 (which object the
+game's mix bytes come from, and whether `def_image` should leave them 0), then the frames, the
 air, the wet world; then item 4. `re/scratch/taskC5l/r46/surfall.sh <tracks...>` (written, not run) sweeps the
 installed tracks for CSP's "[SFX] Found surface type patch" line.
 
