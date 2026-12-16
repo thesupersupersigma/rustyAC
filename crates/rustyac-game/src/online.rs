@@ -901,10 +901,15 @@ impl OnlineSession {
         self.net.cars.iter().find(|car| car.guid == 1).map_or([0.0; 3], |car| car.error_vector)
     }
 
+    /// The remote cars as [`OnlineGui::net_cars`]: session id, car index, driver.
+    pub fn net_cars(&self) -> Vec<(u8, i32, String)> {
+        self.net.cars.iter().map(|car| (car.session_id, car.guid as i32, self.driver_of(car.session_id))).collect()
+    }
+
     /// What AC's own online overlays show.
     pub fn gui_state(&self, player_in_pit: bool) -> OnlineGui {
         let accepted = &self.net.client.accepted;
-        let net_cars = self.net.cars.iter().map(|car| (car.session_id, car.guid as i32, self.driver_of(car.session_id))).collect();
+        let net_cars = self.net_cars();
         OnlineGui {
             ping: self.net.client.ping as i32,
             welcome: self.welcome.clone(),

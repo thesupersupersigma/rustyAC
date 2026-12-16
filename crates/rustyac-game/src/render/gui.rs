@@ -543,6 +543,13 @@ impl GameGui {
         Ok(GameGui { renderer, gui, screen, message, notification, wrong, lap, drive, lock, proximity, names, damage, flags, fuel, input, setup, black_flagged: false, last_focus: 0, aids: None, caption: String::new(), was_replay: false, forced_flags: [false; 5], end_held: false, pause_menu, menu_fade: None, pit_menu: None, pit_looks, pit_stop, pit: None, pit_clicks: Vec::new(), end, client_hud, online: None, welcome_closed: String::new(), disconnect_time: 0.0, replay_bar, esc_menu, voting: Default::default(), online_requests: Vec::new(), setup_data, setup_generation: 0, setup_jobs_sent: 0, pit_edits_sent: 0, pit_seen: None, pits_lock_stale: false, new_sessions_seen: None, overlay, tab, time_attack: None, drift: None, drag: None, leaderboard_app, apps: Default::default(), console, exit_requested: false, game_time: Default::default(), last_frame: None, last_cpu_hud: (0.0, 0.0), last_audio: (0.0, None), use_mph, race_static, last_session_index: 0, shot_ready: false, shot_frame_skip: 0, screen_flash: 0.0, python_on, #[cfg(windows)] python: None, #[cfg(windows)] python_cameras: Vec::new(), #[cfg(windows)] python_camera: None, clear_color: None, drivable_dash: false, fade_color: [0.0; 3] })
     }
 
+    /// The server names the drivers (`CarAvatar::setDriverInfo`): name tags and tables follow.
+    /// `net_cars` as [`crate::online::OnlineGui::net_cars`]. The page calls it alone: names
+    /// without AC's own online overlays.
+    pub fn server_names(&mut self, net_cars: &[(u8, i32, String)]) {
+        server_names(&mut self.input.cars, &mut self.race_static, net_cars);
+    }
+
     /// The update pass: the session's state is read, the objects that have an `update` run.
     /// `camera` is the scene camera's matrix, its view and its perspective; `camera_mode`
     /// `ACCameraManager::mode`; `time_ms` the game's clock.
@@ -669,14 +676,8 @@ impl GameGui {
         }
         // an online session's overlays; the countdown of a driver who was put out
         self.online = info.online.clone();
-        // the server names the drivers (CarAvatar::setDriverInfo): name tags and tables follow
-        for (_, index, name) in self.online.iter().flat_map(|online| &online.net_cars).filter(|car| !car.2.is_empty()) {
-            if let Some(car) = input.cars.get_mut(*index as usize) {
-                car.driver_name.clone_from(name);
-            }
-            if let Some(car) = self.race_static.get_mut(*index as usize) {
-                car.driver_name.clone_from(name);
-            }
+        if let Some(online) = &info.online {
+            server_names(&mut input.cars, &mut self.race_static, &online.net_cars);
         }
         if self.online.as_ref().is_some_and(|online| online.disconnect.is_some()) {
             self.disconnect_time += dt;
@@ -1687,6 +1688,18 @@ pub fn set_ini_key(text: &str, section: &str, key: &str, value: &str) -> String 
 
 /// The cars' names for the HUD: the drivers and nations of a session file (`race.ini`'s
 /// `[CAR_n] DRIVER_NAME` / `NATION_CODE`), the cars' names from their `ui/ui_car.json`.
+/// [`GameGui::server_names`] on the two lists it changes.
+fn server_names(cars: &mut [HudCar], race: &mut [RaceCar], net_cars: &[(u8, i32, String)]) {
+    for (_, index, name) in net_cars.iter().filter(|car| !car.2.is_empty()) {
+        if let Some(car) = cars.get_mut(*index as usize) {
+            car.driver_name.clone_from(name);
+        }
+        if let Some(car) = race.get_mut(*index as usize) {
+            car.driver_name.clone_from(name);
+        }
+    }
+}
+
 pub fn car_names(game: &Path, race_ini: Option<&IniReader>, folders: &[String]) -> Vec<[String; 4]> {
     folders
         .iter()

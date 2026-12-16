@@ -241,6 +241,9 @@ impl GuiLoop {
         // GUI's chat lines and votes to the client, as rustyac.exe's loops pass them
         if let Some(online) = &mut sim.online {
             gui.online_heard(std::mem::take(&mut online.gui_events));
+            // (W8) the server's driver names on the tags; AC's online overlays stay off (`online` is
+            // not in the page's HudInfo: the page has its own panel)
+            gui.server_names(&online.net_cars());
             for request in gui.take_online_requests() {
                 match request {
                     rustyac_game::online::OnlineRequest::Chat { text, now } => {
