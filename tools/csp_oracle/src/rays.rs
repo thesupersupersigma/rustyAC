@@ -723,3 +723,180 @@ pub(crate) fn finish() -> String {
             String::new()
         }
 }
+
+/// C5l Resume 46, B2 (`CSP_ORACLE_JOIN_TRACK=1`): the driver's track from rustyAC's own loader: the
+/// tyre rays' scene over `core_track`'s ray meshes (CSP's list order), each mesh's surface from the
+/// track's `SurfaceDef` and its `csp::surfaces::Table` entry; every answer compared with the game's.
+pub(crate) struct OwnTrack {
+    scene: Scene,
+    track: rustyac_physics::track::Track,
+    table: rustyac_physics::csp::surfaces::Table,
+    /// the track caster's core (`core_track::core`)
+    core: rustyac_physics::csp::core_track::CspCore,
+    /// the game's SurfaceDef of each mesh: the surface ids the driver hands on are named by them,
+    /// as the game's memory the join compares holds them
+    ptrs: Vec<usize>,
+    /// batches, surfaces, track casts, sinks, 200-byte images, entries: asked, differ
+    counts: [[usize; 2]; 6],
+    /// the first differences
+    log: String,
+}
+
+thread_local! {
+    static OWN_TRACK: RefCell<Option<OwnTrack>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn own_track() -> bool {
+    std::env::var("CSP_ORACLE_JOIN_TRACK").is_ok_and(|v| v == "1")
+}
+
+unsafe fn with_own<T>(dll: usize, f: impl FnOnce(&mut OwnTrack) -> T) -> T {
+    OWN_TRACK.with(|o| {
+        let mut o = o.borrow_mut();
+        let own = o.get_or_insert_with(|| {
+            use rustyac_physics::csp::{inipp, surfaces::Table};
+            let folder = std::path::PathBuf::from(std::env::args().skip_while(|a| a != "--track").nth(1).expect("--track"));
+            rustyac_physics::csp::set_enabled(true);
+            let (track, _) = rustyac_physics::track::load_track(&folder, "").expect("rustyAC loads the track");
+            let rays = rustyac_physics::csp::core_track::build(&track).rays;
+            assert_eq!(rays.len(), list(dll).len(), "rustyAC's ray meshes against CSP's list");
+            let trace: Vec<Option<TraceMesh>> = rays.iter().map(|r| Some(TraceMesh { vertices: &r.vertices, indices: &r.indices, two_sided: r.two_sided })).collect();
+            let scene = Scene::new(&config(), read::<u8>(dll + 0x280_3200) != 0, &trace).unwrap_or_else(|e| panic!("{e}"));
+            // the table as csp_oracle's B2 line builds it (the game's surfaces.ini, then the track's)
+            let ac = folder.ancestors().nth(3).expect("the track sits in content/tracks");
+            let mut manager = rustyac_physics::track::surfaces::SurfacesManager::with_wall();
+            let mut table = Table::default();
+            for path in [ac.join("system/data/surfaces.ini"), folder.join("data/surfaces.ini")] {
+                let ini = inipp::parse(&std::fs::read(&path).unwrap_or_default());
+                table.load(&mut manager, &path, &ini, read::<u8>(dll + 0x27f_9193) != 0).expect("csp surfaces");
+            }
+            let core = rustyac_physics::csp::core_track::core(&track).expect("the track's core");
+            let ptrs = list(dll).into_iter().map(|m| crate::rayproc::surface(m)).collect();
+            let mut own = OwnTrack { scene, track, table, core, ptrs, counts: [[0; 2]; 6], log: String::new() };
+            // each mesh's +124 in the game against the table index of its KEY
+            let mut seen = std::collections::BTreeMap::new();
+            for m in 0..own.ptrs.len() {
+                let game = read::<u32>(own.ptrs[m] + 124);
+                *seen.entry((own.track.surfaces[m].key.clone(), own.table.index.get(&own.track.surfaces[m].key).copied(), game)).or_insert(0) += 1;
+            }
+            own.log += &format!("  +124 by KEY (key, table index, game, meshes): {seen:?}\n");
+            own
+        });
+        f(own)
+    })
+}
+
+/// [`port_batch`] on rustyAC's own track.
+pub(crate) unsafe fn own_batch(dll: usize, at: &[tyre_cast::Ray]) -> Vec<tyre_cast::Hit> {
+    let mine = with_own(dll, |o| answers(&o.scene, at));
+    let game = port_batch(dll, at);
+    with_own(dll, |o| o.tally(0, mine != game, String::new));
+    mine
+}
+
+/// A hit mesh's surface from rustyAC's track: its `SurfaceDef` and the table entry of its `KEY`
+/// (shortcut: a mesh whose KEY has no entry reads entry 0, as a zero +124 would; compared below).
+pub(crate) unsafe fn own_surface(dll: usize, mesh: usize, game: usize) -> Option<tyre_cast::Surface> {
+    let mine = with_own(dll, |o| {
+        let s = &o.track.surfaces[mesh];
+        let e = o.table.index.get(&s.key).map_or(o.table.entries[0], |&i| o.table.entries[i as usize]);
+        let d = &s.surface_def;
+        Some(tyre_cast::Surface {
+            sin_height: d.sin_height,
+            sin_length: d.sin_length,
+            granularity: d.granularity,
+            kind: e[14] as i8,
+            noise_ok: e[17] != 0,
+            sinks: e[18] != 0,
+            octaves: e[15] as i8,
+            persistence: f32::from_le_bytes(e[8..12].try_into().unwrap()),
+        })
+    });
+    let theirs = surface(dll, game);
+    with_own(dll, |o| {
+        let key = o.track.surfaces[mesh].key.clone();
+        o.tally(1, format!("{mine:?}") != format!("{theirs:?}"), || format!("mesh {mesh} ({key:?}) surface {mine:?}, game {theirs:?}"))
+    });
+    mine
+}
+
+impl OwnTrack {
+    fn tally(&mut self, k: usize, differ: bool, what: impl FnOnce() -> String) {
+        self.counts[k][0] += 1;
+        if differ {
+            self.counts[k][1] += 1;
+            if self.counts[k][1] <= 2 {
+                self.log += &format!("  {}\n", what());
+            }
+        }
+    }
+
+    /// the table entry of a mesh's surface (+124)
+    fn index(&self, mesh: usize) -> u32 {
+        self.table.index.get(&self.track.surfaces[mesh].key).copied().unwrap_or(0)
+    }
+
+    fn mesh_of(&self, surface: u64) -> usize {
+        self.ptrs.iter().position(|&p| p as u64 == surface).unwrap_or_else(|| panic!("surface {surface:#x} is no ray mesh's"))
+    }
+}
+
+/// The mesh's surface id: the game's pointer names it.
+pub(crate) unsafe fn own_surface_at(dll: usize, mesh: usize) -> u64 {
+    with_own(dll, |o| o.ptrs[mesh] as u64)
+}
+
+/// The surface's table byte 18 (sinks), from rustyAC's table.
+pub(crate) unsafe fn own_sinks(dll: usize, s: u64) -> bool {
+    let theirs = read::<u8>(crate::post::entry(dll, s as usize) + 18) != 0;
+    with_own(dll, |o| {
+        let i = o.index(o.mesh_of(s)) as usize;
+        let mine = o.table.entries.get(i).is_some_and(|e| e[18] != 0);
+        o.tally(3, mine != theirs, || format!("sinks of {s:#x}: {mine}, game {theirs}"));
+        mine
+    })
+}
+
+/// The surface's 200 bytes, from rustyAC's track (`csp::surfaces::def_image`).
+pub(crate) unsafe fn own_bytes(dll: usize, s: u64) -> rustyac_physics::csp::tyre_proc::Mix {
+    let theirs = crate::rayproc::bytes200(s as usize);
+    with_own(dll, |o| {
+        let m = o.mesh_of(s);
+        let mine = rustyac_physics::csp::surfaces::def_image(&o.track.surfaces[m], o.index(m));
+        let at: Vec<String> = (0..200).step_by(4).filter(|&k| mine[k..k + 4] != theirs[k..k + 4]).map(|k| format!("+{k:#x} {:08x}/{:08x}", u32::from_le_bytes(mine[k..k + 4].try_into().unwrap()), u32::from_le_bytes(theirs[k..k + 4].try_into().unwrap()))).collect();
+        o.tally(4, !at.is_empty(), || format!("mesh {m} surface bytes (mine/game): {}", at.join(" ")));
+        mine
+    })
+}
+
+/// A table entry by index, from rustyAC's table (past its end the game's default entry, +0x2746210:
+/// shortcut, CSP's constant read from the game, upgrade with B4 when nothing of the game is there).
+pub(crate) unsafe fn own_entry(dll: usize, index: u32) -> [u8; 48] {
+    let game = if index < read::<u32>(dll + 0x281_7398) { read::<usize>(dll + 0x281_73a0) + 48 * index as usize } else { dll + 0x274_6210 };
+    let theirs = std::ptr::read_unaligned(game as *const [u8; 48]);
+    with_own(dll, |o| {
+        let mine = o.table.entries.get(index as usize).copied().unwrap_or(theirs);
+        o.tally(5, mine != theirs, || format!("entry {index}: {mine:?}, game {theirs:?}"));
+        mine
+    })
+}
+
+/// acs's track caster (CSP's core under it) on rustyAC's track: `CspCore::tyre_ray`.
+pub(crate) unsafe fn own_track_ray(dll: usize, o: [f32; 3], d: [f32; 3], len: f32, theirs: rustyac_physics::csp::tyre_proc::TrackHit<u64>) -> rustyac_physics::csp::tyre_proc::TrackHit<u64> {
+    with_own(dll, |own| {
+        let mine = own.core.tyre_ray(o, d, len).map(|h| (own.ptrs[h.mesh.expect("a track mesh")] as u64, h.point, h.normal));
+        own.tally(2, mine != theirs, || format!("track ray {o:?} {d:?} {len}: {mine:?}, game {theirs:?}"));
+        mine
+    })
+}
+
+/// The summary, when [`own_track`].
+pub(crate) fn own_line() -> String {
+    OWN_TRACK.with(|o| {
+        o.borrow().as_ref().map_or(String::new(), |o| {
+            let names = ["batches", "surfaces", "track casts", "sinks", "surface bytes", "entries"];
+            let parts: Vec<String> = names.iter().zip(o.counts).map(|(n, c)| format!("{n} {} ({} differ)", c[0], c[1])).collect();
+            format!("B2 own track: {} meshes; {}\n{}", o.track.surfaces.len(), parts.join(", "), o.log)
+        })
+    })
+}

@@ -879,18 +879,18 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
         shift,
         hub,
         grid,
-        batch: &|rays| timed(|| crate::rays::port_batch(dll, rays)),
-        surface: &|mesh| crate::rays::surface(dll, meshes[mesh as usize]),
+        batch: &|rays| timed(|| if crate::rays::own_track() { crate::rays::own_batch(dll, rays) } else { crate::rays::port_batch(dll, rays) }),
+        surface: &|mesh| if crate::rays::own_track() { crate::rays::own_surface(dll, mesh as usize, meshes[mesh as usize]) } else { crate::rays::surface(dll, meshes[mesh as usize]) },
         sine_normal,
         noise_on,
         held,
         hysteresis: if k >= 5 { read(rbp + 0x290) } else { 0.0 },
         friction: &|load| (d(&crate::dload::din(dll, t, false, load)), d(&crate::dload::din(dll, t, true, load))),
-        ground: &|mesh| crate::rayproc::bytes200(crate::rayproc::surface(meshes[mesh as usize])),
+        ground: &|mesh| if crate::rays::own_track() { crate::rays::own_bytes(dll, crate::rays::own_surface_at(dll, mesh as usize)) } else { crate::rayproc::bytes200(crate::rayproc::surface(meshes[mesh as usize])) },
         extra: None,
         contacts: read::<u8>(dll + 0x280_3226) != 0,
-        surface_at: &|mesh| crate::rayproc::surface(meshes[mesh as usize]) as u64,
-        sinks: &|s| read::<u8>(crate::post::entry(dll, s as usize) + 18) != 0,
+        surface_at: &|mesh| if crate::rays::own_track() { crate::rays::own_surface_at(dll, mesh as usize) } else { crate::rayproc::surface(meshes[mesh as usize]) as u64 },
+        sinks: &|s| if crate::rays::own_track() { crate::rays::own_sinks(dll, s) } else { read::<u8>(crate::post::entry(dll, s as usize) + 18) != 0 },
         track: &|o, d, len| timed(|| {
             casts.set(casts.get() + 1);
             // acs's own caster: surface, point, normal, hit
@@ -898,7 +898,8 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
             let f: extern "C" fn(usize, *const f32, *const f32, *mut u32, f32) = std::mem::transmute(read::<usize>(read::<usize>(caster) + 8));
             f(caster, o.as_ptr(), d.as_ptr(), r.as_mut_ptr(), len);
             let v = |k: usize| [r[k], r[k + 1], r[k + 2]].map(f32::from_bits);
-            (r[8] as u8 != 0).then(|| (r[0] as u64 | (r[1] as u64) << 32, v(2), v(5)))
+            let game = (r[8] as u8 != 0).then(|| (r[0] as u64 | (r[1] as u64) << 32, v(2), v(5)));
+            if crate::rays::own_track() { crate::rays::own_track_ray(dll, o, d, len, game) } else { game }
         }),
         to_local: &|v| {
             let body = read::<usize>(car + 0x118);
@@ -912,8 +913,8 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
             hub: &hub_,
             car: &car_,
             hub_body: (hub_body != 0).then_some((&to_local, &to_world)),
-            bytes: &|s| crate::rayproc::bytes200(s as usize),
-            entry: &|index| {
+            bytes: &|s| if crate::rays::own_track() { crate::rays::own_bytes(dll, s) } else { crate::rayproc::bytes200(s as usize) },
+            entry: &|index| if crate::rays::own_track() { crate::rays::own_entry(dll, index) } else {
                 let at = if index < read::<u32>(dll + 0x281_7398) { read::<usize>(dll + 0x281_73a0) + 48 * index as usize } else { dll + 0x274_6210 };
                 std::ptr::read_unaligned(at as *const [u8; 48])
             },
@@ -1144,6 +1145,6 @@ pub fn finish() -> String {
         let at = |q: usize| ns.get(ns.len() * q / 100).map_or(0.0, |&v| v as f64 / 1e3);
         line += &format!(" {name} median {:.1} us, 90% {:.1} us, 99% {:.1} us, longest {:.1} us;", at(50), at(90), at(99), ns.last().map_or(0.0, |&v| v as f64 / 1e3));
     }
-    let own = format!("{own}{line}\n");
+    let own = format!("{own}{line}\n{}", crate::rays::own_line());
     format!("{built}{own}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())
 }

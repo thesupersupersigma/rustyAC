@@ -72,6 +72,26 @@ fn kind_of_wav(wav: &str) -> u8 {
     }
 }
 
+/// A track mesh's acs `SurfaceDef` (200 bytes) as CSP's tyre code reads it: acs's members (the
+/// layout of `CarPhysicsState`'s copies, `wavString` in UTF-16) and at +124 its table index, which
+/// CSP's hook writes over the name's last two characters.
+pub fn def_image(s: &crate::track::TrackSurface, index: u32) -> [u8; 200] {
+    let mut b = [0u8; 200];
+    for (k, c) in s.wav.encode_utf16().take(64).enumerate() {
+        b[2 * k..2 * k + 2].copy_from_slice(&c.to_le_bytes());
+    }
+    let d = &s.surface_def;
+    let floats = [(0x80, d.wav_pitch_speed), (0x90, d.grip_mod), (0x98, d.dirt_additive_k), (0xa4, d.black_flag_time), (0xa8, d.sin_height), (0xac, d.sin_length), (0xb4, d.damping), (0xb8, d.granularity), (0xbc, d.vibration_gain), (0xc0, d.vibration_length)];
+    for (at, v) in floats {
+        b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    for (at, v) in [(0x94, d.sector_id as u32), (0x9c, d.collision_category), (0xc4, d.user_pointer), (124, index)] {
+        b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    (b[0xa0], b[0xb0]) = (d.is_valid_track as u8, d.is_pitlane as u8);
+    b
+}
+
 impl Table {
     /// +0x1189620 around acs's read of one file: before it, a map of `WALL` alone gives `WALL` the
     /// next index and its fixed entry (type 9); after it, the file's sections as CSP reads them

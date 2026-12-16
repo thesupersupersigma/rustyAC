@@ -4572,8 +4572,21 @@ game's bytes. Ten BDC cars (`b1cars.sh`, Spa, 300 steps, join 11, OWN, STRICT=al
 `PhysicsEngine::step` hands each `Car::step` to its LLTP pool, and the trails have no lock, so in the wet CSP's result
 for cars within 100 m of each other depends on thread timing. B3 needs no grouping.
 
-**Resume here (Resume 46, going on): B2's rest.** The track ray from rustyAC's own track next (the join's batch from
-`core_track`'s ray meshes), then the hit's surface, the frames, the air, the wet world; then item 4.
+**B2's own track (paused here).** `CSP_ORACLE_JOIN_TRACK=1` (join46.sh `TRACK=1`, `TRK=montreal` with
+`LAP=oracle/game/t18_montreal__ks_ferrari_f2004_trk_lap.ryin`) feeds the driver from rustyAC's own track:
+`core_track`'s scene and `CspCore::tyre_ray` for the ray batch and the track caster, `csp::surfaces::Table` for the
+hit's entry, `surfaces::def_image` for the surface's 200 bytes; the game's `SurfaceDef` pointers stay only as the names
+of the ids (heap t+0x410). Batch + surface entry alone (S14, 300 steps): Spa 455 meshes, 1294 batches and 19139
+surfaces 0 differ, join 0 differ; Montreal 223 meshes, 1242 batches and 19242 surfaces 0 differ, join 0 differ. With the
+track caster too (Spa, 300 steps): 1106 casts 0 differ, 94 sinks 0 differ; but the 200 bytes differ at +0x7c and +0xc4
+and the join then differs in 1114 of 1200 (the mix's +0x7c): in the game +124 is **0 on every mesh** of Spa (21
+KEYs, 455 meshes), and +0xc4 (acs's `userPointer`) is 0 too, so CSP's index is not kept in `SurfaceDef` +124 by the time
+the step runs, or the table index sits elsewhere.
+
+**Resume here (Resume 46, going on): B2's rest.** Find where CSP keeps a surface's table index (what `post::entry`'s
+read of +124 means when every mesh reads 0, and the right image for `def_image`'s +0x7c / +0xc4), then the frames, the
+air, the wet world; then item 4. `re/scratch/taskC5l/r46/surfall.sh <tracks...>` (written, not run) sweeps the
+installed tracks for CSP's "[SFX] Found surface type patch" line.
 
 ### Left for the renderer phase (C5l)
 
