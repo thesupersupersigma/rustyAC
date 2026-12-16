@@ -349,6 +349,15 @@ mod tests {
         assert_eq!(app_bundle_of(Path::new("MacOS")), None);
     }
 
+    #[test]
+    fn outside_an_app_bundle_every_folder_is_the_programs() {
+        // cfg, the shipped lists and a tester's pack stay beside a plain program (Windows, Linux, a bare macOS build)
+        let folder = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        assert_eq!(own_folder(), Some(folder.clone()));
+        assert_eq!(shipped_folder(), Some(folder.clone()));
+        assert_eq!(program_place(), Some(folder));
+    }
+
     use super::*;
 
     #[test]
