@@ -93,14 +93,20 @@ impl SurfacesManager {
     /// `SurfacesManager::SurfacesManager` @ 0x1401ae9b0: the built-in wall, the game's own
     /// `system/data/surfaces.ini`, then the track's `data/surfaces.ini` (same keys replace).
     pub fn new(system_surfaces: &Path, track_surfaces: &Path) -> Result<SurfacesManager, String> {
+        let mut manager = SurfacesManager::with_wall();
+        manager.load_surface_definitions(system_surfaces)?;
+        manager.load_surface_definitions(track_surfaces)?;
+        Ok(manager)
+    }
+
+    /// The manager before its files: the one `WALL` surface.
+    pub fn with_wall() -> SurfacesManager {
         let mut manager = SurfacesManager { surfaces: BTreeMap::new(), missing: Vec::new(), csp: Default::default() };
         manager.surfaces.insert(
             "WALL".to_string(),
             SurfaceType { def: SurfaceDef { grip_mod: 1.0, collision_category: 2, is_valid_track: true, vibration_length: 1.5, ..blank() }, wav: String::new() },
         );
-        manager.load_surface_definitions(system_surfaces)?;
-        manager.load_surface_definitions(track_surfaces)?;
-        Ok(manager)
+        manager
     }
 
     /// `SurfacesManager::loadSurfaceDefinitions` @ 0x1401afad0: `[SURFACE_0]`, `[SURFACE_1]` ...

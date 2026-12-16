@@ -1955,6 +1955,7 @@ unsafe fn load_car(acs: &Acs, car_name: &str, car_root: &str, csp: Option<usize>
             let (avatar, pit_y) = real_track(acs, engine, folder);
             if let Some(dll) = csp {
                 csp_altitude(acs, dll, folder, pit_y);
+                surface_table(dll, folder);
             }
             avatar
         }
@@ -2060,6 +2061,31 @@ unsafe fn real_track(acs: &Acs, engine: *mut u8, folder: &std::path::Path) -> (*
     let pit_y = built.rust.helper_nodes.iter().find(|node| node.name == "AC_PIT_0").map(|node| node.world.m[3][1]);
     Box::leak(Box::new(built));
     (avatar, pit_y)
+}
+
+/// C5l Resume 45 (B2): CSP's surface table (+0x28173a0, count +0x2817398) after the game's
+/// SurfacesManager read system/data/surfaces.ini and the track's, against `csp::surfaces` over the
+/// same two files; `CSP_ORACLE_SURFACES=1` stops the run after it (any track, no drive).
+unsafe fn surface_table(dll: usize, folder: &std::path::Path) {
+    use rustyac_physics::csp::{inipp, surfaces::Table};
+    let ac = folder.ancestors().nth(3).expect("the track sits in content/tracks");
+    let mut manager = rustyac_physics::track::surfaces::SurfacesManager::with_wall();
+    let mut table = Table::default();
+    for path in [ac.join("system/data/surfaces.ini"), folder.join("data/surfaces.ini")] {
+        let ini = inipp::parse(&std::fs::read(&path).unwrap_or_default());
+        table.load(&mut manager, &path, &ini, read::<u8>(dll + 0x27f_9193) != 0).unwrap_or_else(|e| stop(2, &format!("csp surfaces: {e}")));
+    }
+    let n = read::<u32>(dll + 0x281_7398) as usize;
+    let game: Vec<[u8; 48]> = (0..n).map(|k| read::<[u8; 48]>(read::<usize>(dll + 0x281_73a0) + 48 * k)).collect();
+    let differ: Vec<String> = game.iter().zip(&table.entries).enumerate().filter(|(_, (g, p))| g != p).map(|(k, (g, p))| {
+        let bytes: Vec<String> = (0..48).filter(|&b| g[b] != p[b]).map(|b| format!("+{b}")).collect();
+        format!("entry {k} at {}", bytes.join(" "))
+    }).collect();
+    let kinds: Vec<u8> = game.iter().map(|e| e[16]).collect();
+    println!("B2 surfaces (csp::surfaces against +0x28173a0): game {n} entries, port {}, types {kinds:?}, differ {}{}", table.entries.len(), differ.len(), if differ.is_empty() { String::new() } else { format!(": {}", differ.join("; ")) });
+    if std::env::var_os("CSP_ORACLE_SURFACES").is_some() {
+        stop(if differ.is_empty() && n == table.entries.len() { 0 } else { 1 }, "the surface table compared");
+    }
 }
 
 /// CSP's TrackAvatar::initPhysics detour (+0x118ed80) sets the altitude of world Y 0 that the air law
