@@ -231,32 +231,45 @@ pub fn read_in(m: &impl Mem, tyre: usize, e: usize, dt: f32, swapped: bool, glob
     }
 }
 
-/// Where the block's memory outputs go, as (name, address, bits); `t378` is t+0x378 before the
-/// block (kept unless the reset ran). The step's locals (n, m, mode, load, held, dir) are not here.
-pub fn writes(tyre: usize, e: usize, obj: usize, w: usize, out: &FrameOut, t378: u32) -> Vec<(String, usize, u32)> {
-    let mut v: Vec<(String, usize, u32)> = vec![
-        ("e+0xc4".into(), e + 0xc4, out.timer.to_bits()),
-        ("t+0x378".into(), tyre + 0x378, if out.reset { 0 } else { t378 }),
-        ("t+0x6c".into(), tyre + 0x6c, out.t6c),
-        ("t+0x67c".into(), tyre + 0x67c, out.t67c.to_bits()),
-        ("t+0x680".into(), tyre + 0x680, out.t680.to_bits()),
-        ("t+0x20".into(), tyre + 0x20, out.t20.to_bits()),
-        ("t+0x448".into(), tyre + 0x448, out.t448.to_bits()),
-        ("t+0x2fc".into(), tyre + 0x2fc, out.t2fc.to_bits()),
-        ("o+0x2240".into(), obj + 0x2240 + 4 * w, out.sum.to_bits()),
-    ];
-    for (k, at) in [0x2e8, 0x300, 0x304, 0x308, 0x310, 0x32c, 0x334, 0x410, 0x414].into_iter().enumerate() {
-        v.push((format!("t+{at:#x}#{k}"), tyre + at, 0));
+/// Where the block's memory outputs go, as (address, bits); `t378` is t+0x378 before the block (kept
+/// unless the reset ran). The step's locals (n, m, mode, load, held, dir) are not here.
+pub fn targets(tyre: usize, e: usize, obj: usize, w: usize, out: &FrameOut, t378: u32) -> [(usize, u32); 39] {
+    let mut v = [(0, 0); 39];
+    v[..9].copy_from_slice(&[
+        (e + 0xc4, out.timer.to_bits()),
+        (tyre + 0x378, if out.reset { 0 } else { t378 }),
+        (tyre + 0x6c, out.t6c),
+        (tyre + 0x67c, out.t67c.to_bits()),
+        (tyre + 0x680, out.t680.to_bits()),
+        (tyre + 0x20, out.t20.to_bits()),
+        (tyre + 0x448, out.t448.to_bits()),
+        (tyre + 0x2fc, out.t2fc.to_bits()),
+        (obj + 0x2240 + 4 * w, out.sum.to_bits()),
+    ]);
+    for (k, at) in ZEROED.into_iter().enumerate() {
+        v[9 + k] = (tyre + at, 0);
     }
-    v.push(("o+0x2220".into(), obj + 0x2220 + 4 * w, 0));
-    v.push(("o+0x2230".into(), obj + 0x2230 + 4 * w, 0));
+    v[18] = (obj + 0x2220 + 4 * w, 0);
+    v[19] = (obj + 0x2230 + 4 * w, 0);
     for k in 0..16 {
-        v.push((format!("t+{:#x}", 0x3a8 + 4 * k), tyre + 0x3a8 + 4 * k, out.t3a8[k].to_bits()));
+        v[20 + k] = (tyre + 0x3a8 + 4 * k, out.t3a8[k].to_bits());
     }
     for k in 0..3 {
-        v.push((format!("t+{:#x}", 0x5f8 + 4 * k), tyre + 0x5f8 + 4 * k, out.t5f8[k].to_bits()));
+        v[36 + k] = (tyre + 0x5f8 + 4 * k, out.t5f8[k].to_bits());
     }
     v
+}
+
+const ZEROED: [usize; 9] = [0x2e8, 0x300, 0x304, 0x308, 0x310, 0x32c, 0x334, 0x410, 0x414];
+
+/// [`targets`] with names, for csp_oracle
+pub fn writes(tyre: usize, e: usize, obj: usize, w: usize, out: &FrameOut, t378: u32) -> Vec<(String, usize, u32)> {
+    let mut names: Vec<String> = ["e+0xc4", "t+0x378", "t+0x6c", "t+0x67c", "t+0x680", "t+0x20", "t+0x448", "t+0x2fc", "o+0x2240"].map(String::from).to_vec();
+    names.extend(ZEROED.into_iter().enumerate().map(|(k, at)| format!("t+{at:#x}#{k}")));
+    names.extend(["o+0x2220".into(), "o+0x2230".into()]);
+    names.extend((0..16).map(|k| format!("t+{:#x}", 0x3a8 + 4 * k)));
+    names.extend((0..3).map(|k| format!("t+{:#x}", 0x5f8 + 4 * k)));
+    names.into_iter().zip(targets(tyre, e, obj, w, out, t378)).map(|(n, (at, bits))| (n, at, bits)).collect()
 }
 
 #[cfg(test)]

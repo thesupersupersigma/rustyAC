@@ -82,15 +82,10 @@ fn a3(v: &Vec3f) -> [f32; 3] {
 
 /// The Tyre's image taken into the port's tyre, or put back.
 fn take(h: &Heap, t: usize, tyre: &mut VanillaTyre) {
-    let mut img = [0; tyre_image::SIZE];
-    h.bytes(t, &mut img);
-    tyre_image::take(&img, tyre);
+    tyre_image::take(h.view(t, tyre_image::SIZE).try_into().unwrap(), tyre);
 }
 fn put(h: &mut Heap, t: usize, tyre: &mut VanillaTyre) {
-    let mut img = [0; tyre_image::SIZE];
-    h.bytes(t, &mut img);
-    tyre_image::put(tyre, &mut img);
-    h.write(t, &img);
+    tyre_image::put(tyre, h.view_mut(t, tyre_image::SIZE).try_into().unwrap());
 }
 
 /// The acs `SurfaceDef` fields the force call reads (grip +0x90, dirt +0x98, granularity +0xb8)

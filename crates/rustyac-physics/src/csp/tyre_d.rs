@@ -97,8 +97,8 @@ pub(crate) fn linear(references: &[f32], values: &[f32], tagged: Option<f32>, x:
     if references.is_empty() {
         return 0.0;
     }
-    let pairs: Vec<(f32, f32)> = references.iter().copied().zip(values.iter().copied()).collect();
-    let v = Curve::from_pairs(&pairs).get_value(x);
+    let n = references.len().min(values.len());
+    let v = crate::curve::linear_value(&references[..n], &values[..n], x);
     tagged.map_or(v, |s| v * s)
 }
 

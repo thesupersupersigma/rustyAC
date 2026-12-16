@@ -148,29 +148,7 @@ impl Curve {
 
     /// `Curve::getValue` @ 0x140206990: linear interpolation, clamped at both ends.
     pub fn get_value(&self, r#ref: f32) -> f32 {
-        let references = &self.references;
-        if references.is_empty() {
-            // AC prints "EMPTY CURVE, RETURNING ZERO (%S)" here
-            return 0.0;
-        }
-        // `comiss ref, x; ja`: a NaN `ref` is "not above" and returns the first value
-        if !(r#ref > references[0]) {
-            return self.values[0];
-        }
-        let mut i = 1;
-        loop {
-            if i == references.len() {
-                return self.values[self.values.len() - 1];
-            }
-            if !(r#ref > references[i]) {
-                break;
-            }
-            i += 1;
-        }
-        let values = &self.values;
-        (values[i] - values[i - 1]) * (r#ref - references[i - 1])
-            / (references[i] - references[i - 1])
-            + values[i - 1]
+        linear_value(&self.references, &self.values, r#ref)
     }
 
     /// `Curve::getCubicSplineValue` @ 0x1402068f0
@@ -180,6 +158,31 @@ impl Curve {
             .get_or_init(|| compute_coefficients(&self.references, &self.values));
         value_at(elements, r#ref)
     }
+}
+
+/// [`Curve::get_value`] on the curve's two lists, without building one
+pub fn linear_value(references: &[f32], values: &[f32], r#ref: f32) -> f32 {
+    if references.is_empty() {
+        // AC prints "EMPTY CURVE, RETURNING ZERO (%S)" here
+        return 0.0;
+    }
+    // `comiss ref, x; ja`: a NaN `ref` is "not above" and returns the first value
+    if !(r#ref > references[0]) {
+        return values[0];
+    }
+    let mut i = 1;
+    loop {
+        if i == references.len() {
+            return values[values.len() - 1];
+        }
+        if !(r#ref > references[i]) {
+            break;
+        }
+        i += 1;
+    }
+    (values[i] - values[i - 1]) * (r#ref - references[i - 1])
+        / (references[i] - references[i - 1])
+        + values[i - 1]
 }
 
 /// `CubicSpline<float,float>::computeCoefficients` @ 0x140205c20 (natural cubic spline).

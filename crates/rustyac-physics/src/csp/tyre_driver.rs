@@ -624,7 +624,7 @@ pub fn step(h: &mut Heap, env: &Env, t: usize, e: usize, dt: f32, upto: usize) -
     let mut i = tyre_frame::read_in(h, t, e, dt, l.hub_set != 0, env.global, env.shift);
     i.hub = env.hub;
     let out = tyre_frame::frame(&i);
-    for (_, at, bits) in tyre_frame::writes(t, e, obj, w, &out, t378) {
+    for (at, bits) in tyre_frame::targets(t, e, obj, w, &out, t378) {
         h.set_u32(at, bits);
     }
     (l.hub, l.n, l.m, l.mode, l.load, l.dir, l.held, l.nudge) = (env.hub, out.n, out.m, out.mode, out.load, out.dir, out.held, out.nudge);

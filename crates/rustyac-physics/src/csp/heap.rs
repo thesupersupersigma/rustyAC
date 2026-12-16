@@ -40,10 +40,14 @@ pub trait Mem {
 /// Byte images at made-up addresses (each block 16-aligned, a gap after it so a stray read panics).
 /// Each byte remembers whether the builder wrote it: a read of one nobody wrote (a field the images
 /// do not hold yet) panics in tests and with `RUSTYAC_CSP_STRICT` set (the proofs' runs), and in a
-/// player's run logs one line and reads zero.
+/// player's run is not checked (it reads what is there: zero for a byte nobody wrote).
 #[derive(Debug, Clone, Default)]
 pub struct Heap {
     blocks: Vec<(usize, Vec<u8>, Vec<bool>)>,
+    /// by 4 KB page from page `lo`: the first block on it (C5l Resume 44: a lookup was a third of the
+    /// step); empty when the blocks span too much (csp_oracle's copies at the game's addresses)
+    pages: Vec<u32>,
+    lo: usize,
 }
 
 fn strict() -> bool {
@@ -58,6 +62,7 @@ impl Heap {
     pub fn alloc(&mut self, size: usize) -> usize {
         let at = self.blocks.last().map_or(Self::BASE, |(a, b, _)| (a + b.len() + 0x1000) & !0xf);
         self.blocks.push((at, vec![0; size], vec![false; size]));
+        self.index();
         at
     }
 
@@ -68,16 +73,51 @@ impl Heap {
         assert!(i == self.blocks.len() || at + data.len() <= self.blocks[i].0, "csp::heap: copy at {at:#x} overlaps a block");
         assert!(i == 0 || self.blocks[i - 1].0 + self.blocks[i - 1].1.len() <= at, "csp::heap: copy at {at:#x} overlaps a block");
         self.blocks.insert(i, (at, data.to_vec(), vec![true; data.len()]));
+        self.index();
     }
 
     /// Drops the block that starts at `at`: CSP's `free`.
     pub fn free(&mut self, at: usize) {
         let i = self.blocks.binary_search_by_key(&at, |b| b.0).unwrap_or_else(|_| panic!("csp::heap: free of {at:#x}, not a block's start"));
         self.blocks.remove(i);
+        self.index();
+    }
+
+    fn index(&mut self) {
+        self.pages.clear();
+        let (Some(first), Some(last)) = (self.blocks.first(), self.blocks.last()) else { return };
+        let (lo, hi) = (first.0 >> 12, (last.0 + last.1.len().max(1) - 1) >> 12);
+        if hi - lo >= 1 << 16 {
+            return;
+        }
+        self.lo = lo;
+        self.pages.resize(hi - lo + 1, u32::MAX);
+        for (i, (a, b, _)) in self.blocks.iter().enumerate() {
+            for q in (a >> 12)..=((a + b.len().max(1) - 1) >> 12) {
+                let p = &mut self.pages[q - lo];
+                if *p == u32::MAX {
+                    *p = i as u32;
+                }
+            }
+        }
     }
 
     fn block(&self, at: usize, n: usize) -> (usize, usize) {
-        let i = self.blocks.partition_point(|(a, _, _)| *a <= at).checked_sub(1);
+        let i = if self.pages.is_empty() {
+            self.blocks.partition_point(|(a, _, _)| *a <= at).checked_sub(1)
+        } else {
+            match (at >> 12).checked_sub(self.lo).and_then(|q| self.pages.get(q)) {
+                Some(&i) if i != u32::MAX => {
+                    // a page can hold one block's end and the next's start
+                    let mut i = i as usize;
+                    while i + 1 < self.blocks.len() && self.blocks[i + 1].0 <= at {
+                        i += 1;
+                    }
+                    Some(i).filter(|&i| self.blocks[i].0 <= at)
+                }
+                _ => None,
+            }
+        };
         match i {
             Some(i) if at + n <= self.blocks[i].0 + self.blocks[i].1.len() => (i, at - self.blocks[i].0),
             _ => panic!("csp::heap: {n} bytes at {at:#x} are outside every image"),
@@ -122,26 +162,38 @@ impl Heap {
 
 impl Mem for Heap {
     fn bytes(&self, at: usize, out: &mut [u8]) {
-        let (i, o) = self.block(at, out.len());
-        out.copy_from_slice(&self.blocks[i].1[o..o + out.len()]);
-        if let Some(k) = self.blocks[i].2[o..o + out.len()].iter().position(|w| !w) {
-            let line = format!("csp::heap: byte {:#x} (+{:#x} in the image at {:#x}) read but never written", at + k, o + k, self.blocks[i].0);
-            // csp_oracle's inventory (C5l Resume 43): every such read once, the run goes on
-            if std::env::var_os("RUSTYAC_CSP_STRICT").is_some_and(|v| v == "all") {
-                static SEEN: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
-                let mut seen = SEEN.lock().unwrap();
-                if !seen.contains(&(at + k)) {
-                    seen.push(at + k);
-                    println!("{line} ({} bytes read)", out.len());
+        out.copy_from_slice(self.view(at, out.len()));
+    }
+}
+
+impl Heap {
+    /// `n` bytes at `at` in place, checked as [`Mem::bytes`] checks them
+    pub fn view(&self, at: usize, n: usize) -> &[u8] {
+        let (i, o) = self.block(at, n);
+        // a player's run reads plain bytes (C5l Resume 44: speed)
+        if strict() {
+            if let Some(k) = self.blocks[i].2[o..o + n].iter().position(|w| !w) {
+                let line = format!("csp::heap: byte {:#x} (+{:#x} in the image at {:#x}) read but never written", at + k, o + k, self.blocks[i].0);
+                // csp_oracle's inventory (C5l Resume 43): every such read once, the run goes on
+                if std::env::var_os("RUSTYAC_CSP_STRICT").is_some_and(|v| v == "all") {
+                    static SEEN: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+                    let mut seen = SEEN.lock().unwrap();
+                    if !seen.contains(&(at + k)) {
+                        seen.push(at + k);
+                        println!("{line} ({n} bytes read)");
+                    }
+                } else {
+                    panic!("{line}");
                 }
-                return;
             }
-            if strict() {
-                panic!("{line}");
-            }
-            static SAID: std::sync::Once = std::sync::Once::new();
-            SAID.call_once(|| eprintln!("{line}: read as 0 (unproven: CSP's tyre step on a field the port does not build yet)"));
         }
+        &self.blocks[i].1[o..o + n]
+    }
+    /// `n` bytes at `at` in place to write, all of them marked written
+    pub fn view_mut(&mut self, at: usize, n: usize) -> &mut [u8] {
+        let (i, o) = self.block(at, n);
+        self.blocks[i].2[o..o + n].fill(true);
+        &mut self.blocks[i].1[o..o + n]
     }
 }
 
@@ -166,6 +218,11 @@ mod tests {
         // copies sit at their own addresses, sorted among the blocks
         h.copy(0x2000, &[7; 8]);
         assert_eq!((h.u8(0x2007), h.u8(o + 0x5a6)), (7, (1.5f32.to_bits() >> 16) as u8));
+        // two blocks on one page, the gap between them read by neither
+        h.copy(0x2010, &[9; 4]);
+        assert_eq!((h.u8(0x2007), h.u8(0x2013)), (7, 9));
+        assert!(std::panic::catch_unwind(|| h.u8(0x2008)).is_err());
+        assert!(std::panic::catch_unwind(|| h.u32(0x2012)).is_err());
         assert!(std::panic::catch_unwind(move || h.copy(0x2004, &[0])).is_err());
     }
 }
