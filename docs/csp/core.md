@@ -4486,9 +4486,15 @@ driver needs (part of B3, not extra):
    car: four wheels of 336, a ring of 16 points); +0x8cc4c0 calls the write (+0xb43d80, 0x1808cc86b) then the read
    (+0xb44200, 0x1808cc87a) for each wheel in turn, and the read walks every other car's trails (skipping only its own car's
    same wheel; distance² under 10000, then a box, then |dy| under 20). So CSP reads the live array: this step's trail for
-   cars already stepped, last step's for the rest, in car order. Threads would change the bits; keeping them means the
-   same order (cars that touch each other's trails stepped in CSP's order), or a two-phase step that matches CSP only when
-   no car is within 100 m of another car stepped before it. B3 keeps the order: cars near each other on one thread;
+   cars already stepped, last step's for the rest. **Answered in Resume 46 (IDA): CSP itself steps the cars on worker
+   threads.** CSP replaces `PhysicsEngine::step` (hook +0x67ede0); its cars part (+0x67e2e0) calls the `Car::step` hook
+   (+0x58afc0, which reaches `Car::stepComponents` +0x58b790, the tyres, the stepDirtyLevel hook +0x6a65e0 and +0x8cc4c0)
+   in a plain loop only for one car or with no LLTP threads (dword +0x267b338); with two cars or more it hands one index
+   per car to its LLTP pool (+0x5864f0, threads "LLTP (%d)", the calling thread taking indices too, +0x586440) and spins
+   until all are done. The trails have no lock, so in the wet a car within 100 m of another reads that car's trail of
+   this step or the last depending on which thread got there first: CSP's result there is timing-dependent and has no
+   single right answer. B3 needs no grouping: rustyAC's own split (any order, any thread) is as right as CSP's. One car
+   (every join run) is the plain loop, so the 0 differ there stands;
 3. the track ray / caster the driver calls (B2) shared read-only.
 
 **One thread at 35 us** (machines with 4 or fewer logical CPUs get no workers: `worker_threads` returns 0 below 4) is the
@@ -4537,12 +4543,37 @@ differ** (types 0, 1, 2, 4, 6, 9). No installed track has `_EXT_` / `_SFX_` keys
 Not ported: +0x6ee8e0's per-track patches (embedded table + surfaces_fx.ini `ALTER_SPECIAL_SURFACES`; CSP logs
 "[SFX] Found surface type patch" when one applies, Spa and Montreal have none).
 
-**Resume here (Resume 46): B2's rest, then item 5.** Left of B2: the ray hit's surface from rustyAC's track (the mesh's
+**What Resume 46 was given (the writer and item 5 done there):** Left of B2: the ray hit's surface from rustyAC's track (the mesh's
 SurfaceDef from rustyAC's SurfacesManager, its +124 from `Table::index`), the track ray from rustyAC's meshes (the join's
 `rays::port_batch` builds its scene from the game's mesh list), the frames (+0x5f4420), the air, the wet world, and the
 writer of o+0x490..0x49c and o+0x2040 (IDA, three searches: only the constructor's zeroes and the loader's +0x2040 at
 0x1808bd2c7 are direct; the writer goes through a computed pointer; reader of +0x2040 at 0x1806a81e7). Then item 5: the
 driver on B1 + B2 alone beside the game, 300 steps on S14.
+
+### C5l Resume 46: the object's two writers, the threads answer
+
+Runners: `re/scratch/taskC5l/r46/join46.sh` (join45.sh, its own tag), `b1cars.sh` (the ten BDC cars),
+`objwatch.sh [car] [steps]`.
+
+**The writers of o+0x490..0x49c and o+0x2040**, found at run time: `CSP_ORACLE_WATCH_OBJ=1` (csp_oracle) sets
+write watchpoints (debug registers on every thread of the process) on car 0's object at its first step and logs each
+writer with its callers. Both are CSP hooks outside the tyre step, read in IDA:
+- +0x2040 (8 bytes): CSP's `Car::stepComponents` hook (+0x58b790) adds 1 at 0x18058bd0c, once a car step, after the
+  tyres (the tyres of step 0 read 0); `tyre_contact` reads its low 7 bits.
+- +0x490 + 4·wheel: CSP's `Drivetrain::step` hook (+0x5ade80; the object is its record's +0x210) copies each Tyre's
+  `status.feedback_torque` (+0x334, car+0xe5c / +0x16b4 / +0x1f0c / +0x2764) after acs's step; the next step's tyres
+  read it. (The same hook also scales the throttle around acs's step and writes the drivetrain's +0xc8 / +0xcc from
+  [e+0x1e8]: the drivetrain's, not the tyre's.)
+`record::count_step` and `record::drivetrain_copy`; the OWN join runs them once a car step in place of copying the
+game's bytes. Ten BDC cars (`b1cars.sh`, Spa, 300 steps, join 11, OWN, STRICT=all): each 1200 checks **0 differ**,
+0 unwritten reads, no panic.
+
+**Item 5 (B3's question)**: CSP steps cars on its own worker threads (C5l-S item 2 above): with two cars or more its
+`PhysicsEngine::step` hands each `Car::step` to its LLTP pool, and the trails have no lock, so in the wet CSP's result
+for cars within 100 m of each other depends on thread timing. B3 needs no grouping.
+
+**Resume here (Resume 46, going on): B2's rest.** The track ray from rustyAC's own track next (the join's batch from
+`core_track`'s ray meshes), then the hit's surface, the frames, the air, the wet world; then item 4.
 
 ### Left for the renderer phase (C5l)
 

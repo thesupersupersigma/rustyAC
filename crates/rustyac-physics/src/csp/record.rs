@@ -14,7 +14,7 @@
 //! the tyre step reads them first ([`SET`] lists what is filled). +0x6cf is the engine has a turbo (+0x7ef3a0, from the car's
 //! drivetrain engine `turbos`, car+0x548): CSP's engine air (+0x67e0d0) reads it.
 
-use super::heap::Heap;
+use super::heap::{Heap, Mem};
 use super::inipp::Sections;
 use super::tyre_compound::Compound;
 use super::tyre_ext::{float, text, values, Extended};
@@ -211,6 +211,22 @@ pub fn put_car(heap: &mut Heap, c: &CarImages, f: &CarFields, state: &[u8]) {
     heap.write(c.avatar + 0x268, state);
 }
 
+/// CSP's car step hook (+0x58b790, 0x18058bd0c): the object's step count (+0x2040, 8 bytes) goes up
+/// once a car step, after its tyres (`tyre_contact` reads its low 7 bits).
+pub fn count_step(heap: &mut Heap, obj: usize) {
+    let n = heap.u64(obj + 0x2040) + 1;
+    heap.write(obj + 0x2040, &n.to_le_bytes());
+}
+
+/// CSP's `Drivetrain::step` hook (+0x5ade80, after acs's step): each Tyre's `status.feedback_torque`
+/// (+0x334) into the object's +0x490 + 4·wheel, which the next step's tyres read.
+pub fn drivetrain_copy(heap: &mut Heap, obj: usize, c: &CarImages) {
+    for w in 0..4 {
+        let v = heap.f32(c.tyre(w) + 0x334);
+        heap.set_f32(obj + 0x490 + 4 * w, v);
+    }
+}
+
 /// A `std::vector`'s three pointers at `slot` over a new block holding `data`.
 fn vector(heap: &mut Heap, slot: usize, data: &[u8]) {
     let b = heap.alloc(data.len().max(1));
@@ -252,5 +268,14 @@ mod tests {
         assert_eq!((heap.f32(avatar + 0xd94 + 4), heap.f32(avatar + 0xa60 + 12)), (99.5, 0.25));
         // the Tyre's bytes are not the builder's
         assert!(std::panic::catch_unwind(|| heap.f32(c.tyre(0) + 0x10)).is_err());
+        // the hooks outside the pieces: the step count and the drivetrain's copy of the feedback torques
+        heap.write(i.obj + 0x2040, &[0; 8]);
+        count_step(&mut heap, i.obj);
+        count_step(&mut heap, i.obj);
+        for w in 0..4 {
+            heap.set_f32(c.tyre(w) + 0x334, w as f32 - 1.5);
+        }
+        drivetrain_copy(&mut heap, i.obj, &c);
+        assert_eq!((heap.u64(i.obj + 0x2040), heap.f32(i.obj + 0x490), heap.f32(i.obj + 0x49c)), (2, -1.5, 1.5));
     }
 }

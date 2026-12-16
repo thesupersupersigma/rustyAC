@@ -135,6 +135,9 @@ extern "system" {
     fn GetCurrentProcess() -> Handle;
     fn TerminateProcess(process: Handle, code: u32) -> i32;
     fn OpenThread(access: u32, inherit: i32, id: u32) -> Handle;
+    fn SuspendThread(thread: Handle) -> u32;
+    fn GetThreadContext(thread: Handle, context: *mut u8) -> i32;
+    fn SetThreadContext(thread: Handle, context: *const u8) -> i32;
     fn CloseHandle(handle: Handle) -> i32;
     fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> Handle;
     fn Thread32First(snapshot: Handle, entry: *mut u32) -> i32;
@@ -1091,6 +1094,56 @@ thread_local!(static TAIL: Cell<[u32; 3]> = const { Cell::new([0; 3]) });
 // Task C5k: CSP_ORACLE_WATCH=rva, a hardware read/write watch on the 8 bytes at dll+rva (main
 // and physics threads), each instruction that touches them logged once ("watch" lines in breaks.txt)
 static WATCH: AtomicUsize = AtomicUsize::new(0);
+// Task C5l Resume 46: CSP_ORACLE_WATCH_OBJ=1, write watches on car 0's extended object (e+0x210) +0x490,
+// +0x498 and +0x2040 on every thread from step 0; each writing instruction logged once with its callers
+static WATCH_OBJ: AtomicUsize = AtomicUsize::new(0);
+const WATCH_OBJ_AT: [usize; 3] = [0x490, 0x498, 0x2040];
+
+/// Dr0..Dr2 = `obj` + WATCH_OBJ_AT, Dr7 = local, write only, 8 bytes, in the CONTEXT at `context`.
+unsafe fn watch_registers(context: usize, obj: usize) {
+    for (k, at) in WATCH_OBJ_AT.iter().enumerate() {
+        *((context + 0x48 + 8 * k) as *mut usize) = obj + at;
+    }
+    *((context + 0x70) as *mut u64) = 0x0999_0015; // L0 L1 L2; each RW 01 (write), LEN 10 (8 bytes)
+}
+
+/// Arms the object watch on every other thread of the process (suspended one at a time, nothing
+/// allocated while one is) and on this one through an int3 the handler answers.
+unsafe fn watch_object(obj: usize) {
+    WATCH_OBJ.store(obj, Ordering::Relaxed);
+    let mut ids = Vec::with_capacity(256);
+    let snapshot = CreateToolhelp32Snapshot(4, 0);
+    let mut entry = [28u32, 0, 0, 0, 0, 0, 0];
+    let mut more = Thread32First(snapshot, entry.as_mut_ptr());
+    while more != 0 {
+        if entry[3] == GetCurrentProcessId() && entry[2] != GetCurrentThreadId() && ids.len() < ids.capacity() {
+            ids.push(entry[2]);
+        }
+        more = Thread32Next(snapshot, entry.as_mut_ptr());
+    }
+    CloseHandle(snapshot);
+    let mut buffer = vec![0u8; 0x4d0 + 16];
+    let context = (buffer.as_mut_ptr() as usize + 15) & !15;
+    let mut armed = 0;
+    for &id in &ids {
+        // suspend, get/set context, query
+        let thread = OpenThread(0x0002 | 0x0008 | 0x0010 | 0x0040, 0, id);
+        if thread.is_null() {
+            continue;
+        }
+        if SuspendThread(thread) != u32::MAX {
+            *((context + 0x30) as *mut u32) = 0x0010_0010; // CONTEXT_DEBUG_REGISTERS
+            if GetThreadContext(thread, context as *mut u8) != 0 {
+                watch_registers(context, obj);
+                armed += (SetThreadContext(thread, context as *const u8) != 0) as usize;
+            }
+            ResumeThread(thread);
+        }
+        CloseHandle(thread);
+    }
+    std::arch::asm!("int3");
+    println!("object watch armed on {obj:#x} +0x490/+0x498/+0x2040: {armed} of {} other threads and this one", ids.len());
+}
 /// Task C5l Resume 8: a C5l compare was armed and never ran; the run stops with code 3
 static NEVER_RAN: AtomicBool = AtomicBool::new(false);
 /// Whether a break of `kind` is armed; a C5l compare with nothing compared calls it and fails the run
@@ -1117,7 +1170,7 @@ unsafe fn arm_breaks(dll: usize) {
         Some(path) => std::fs::read_to_string(path).expect("CSP_ORACLE_BREAK=@file").trim().to_string(),
         None => list,
     };
-    if list.is_empty() && watch.is_none() {
+    if list.is_empty() && watch.is_none() && std::env::var_os("CSP_ORACLE_WATCH_OBJ").is_none() {
         return;
     }
     // before the first int3: CSP's own threads may hit one while the rest are armed
@@ -1227,6 +1280,45 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
     }
     let guarded = code == 0x8000_0004 && script_tape::rearm();
     let watch = WATCH.load(Ordering::Relaxed);
+    let obj = WATCH_OBJ.load(Ordering::Relaxed);
+    if code == 0x8000_0003 && obj != 0 && read::<u64>(context + 0x70) == 0 && !BREAKS.lock().unwrap().iter().any(|(address, ..)| *address == at) {
+        watch_registers(context, obj);
+        *((context + 0x30) as *mut u32) |= 0x0010_0010; // CONTEXT_DEBUG_REGISTERS
+        *((context + 0xf8) as *mut usize) = at + 1;
+        return -1;
+    }
+    if code == 0x8000_0004 && obj != 0 && read::<u64>(context + 0x68) & 7 != 0 {
+        let slot = (read::<u64>(context + 0x68) & 7).trailing_zeros() as usize;
+        *((context + 0x68) as *mut u64) = 0;
+        let rip = read::<usize>(context + 0xf8);
+        let key = rip.wrapping_mul(4) + slot;
+        let mut seen = WATCHED.lock().unwrap();
+        if !seen.contains(&key) {
+            seen.push(key);
+            drop(seen);
+            // return addresses: stack words inside a module right after a call instruction
+            let rsp = read::<usize>(context + 0x98);
+            let mut callers = Vec::new();
+            for k in 0..160 {
+                let word = read::<usize>(rsp + 8 * k);
+                let place = place(word);
+                let after_call = || read::<u8>(word - 5) == 0xe8 || read::<u16>(word - 6) == 0x15ff || read::<u8>(word - 2) == 0xff || read::<u8>(word - 3) == 0xff || read::<u8>(word - 6) == 0xff || read::<u8>(word - 7) == 0xff;
+                if place != "outside every module" && word > 0x10000 && after_call() {
+                    callers.push(place);
+                    if callers.len() == 8 {
+                        break;
+                    }
+                }
+            }
+            let step = BREAK_STEP.load(Ordering::Relaxed);
+            let value = read::<u32>(obj + WATCH_OBJ_AT[slot]);
+            BREAK_LOG.lock().unwrap().push_str(&format!("objwatch step {} thread {} +{:#x} after {} (value {value:#x}) callers {}\n", step as isize, GetCurrentThreadId(), WATCH_OBJ_AT[slot], place(rip), callers.join(" ")));
+        }
+        // a break's re-arm step (BS) on the same instruction still needs the code below
+        if REARM.with(|cell| cell.get()) == 0 {
+            return -1;
+        }
+    }
     if code == 0x8000_0003 && watch != 0 && read::<u64>(context + 0x70) == 0 && !BREAKS.lock().unwrap().iter().any(|(address, ..)| *address == at) {
         *((context + 0x48) as *mut usize) = watch; // Dr0
         *((context + 0x70) as *mut u64) = 0xb0001; // Dr7: L0, read/write, 8 bytes
@@ -2919,6 +3011,9 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
             arm_breaks(DLL_BASE.load(Ordering::Relaxed));
         }
         BREAK_STEP.store(i, Ordering::Relaxed);
+        if let (0, Some(dll), Some(_)) = (i, csp, std::env::var_os("CSP_ORACLE_WATCH_OBJ")) {
+            watch_object(read::<usize>(read::<usize>(read::<usize>(dll + 0x281_7d90) + 0xe0) + 0x210));
+        }
         if i == 0 && !BREAKS.lock().unwrap().is_empty() {
             // names the bodies in the log's geom dumps
             for (k, &car) in cars.iter().enumerate() {
@@ -3019,7 +3114,7 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
     print!("{btl}");
     BREAK_LOG.lock().unwrap().push_str(&btl);
     ONCE.lock().unwrap().iter().for_each(|(rva, step)| BREAK_LOG.lock().unwrap().push_str(&format!("once {rva:x} {}\n", *step as isize)));
-    if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 {
+    if !BREAKS.lock().unwrap().is_empty() || WATCH.load(Ordering::Relaxed) != 0 || WATCH_OBJ.load(Ordering::Relaxed) != 0 {
         std::fs::write("breaks.txt", &*BREAK_LOG.lock().unwrap()).expect("breaks.txt can be written");
     }
     for (i, &car) in cars.iter().enumerate() {

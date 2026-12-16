@@ -779,13 +779,6 @@ pub unsafe fn enter(context: usize, step: usize) {
             fresh(&mut h, at, n, first);
         }
     }
-    if own() && !first {
-        // written by CSP outside the joined pieces each step (the four wheels' +0x490, the ring's count
-        // +0x2040): the game's, as rustyAC's loop must give them
-        for (at, n) in [(obj + 0x490, 16), (obj + 0x2040, 4)] {
-            h.write(at, std::slice::from_raw_parts(at as *const u8, n));
-        }
-    }
     if own() && first {
         // what the builders must make: every copy but the car's blocks
         for &(at, n) in blocks.iter().chain(&vectors).filter(|&&(at, n)| at != 0 && n != 0 && ![car, physics, avatar].contains(&at)) {
@@ -799,6 +792,12 @@ pub unsafe fn enter(context: usize, step: usize) {
         let game: Vec<u8> = std::slice::from_raw_parts(held as *const u8, 32).to_vec();
         h.write(held, &[0; 32]);
         OWN_LINES.lock().unwrap().0.push(format!("  held table: 32 bytes, built 32 (null), differ {}", game.iter().filter(|&&x| x != 0).count()));
+    }
+    if own() && w == 0 && !first {
+        // CSP's hooks outside the joined pieces, after the step before's tyres: the step count and the
+        // drivetrain's copy of the feedback torques
+        record::count_step(&mut h, obj);
+        record::drivetrain_copy(&mut h, obj, &CarImages { car, physics, avatar });
     }
     if own() && upto() >= 10 {
         // acs's thermal patches' temperature and input (+0x18, +0x1c of each 40 bytes at t+0x428): the
