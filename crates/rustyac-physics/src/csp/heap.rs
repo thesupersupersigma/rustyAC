@@ -39,7 +39,7 @@ pub trait Mem {
 
 /// Byte images at made-up addresses (each block 16-aligned, a gap after it so a stray read panics).
 /// Each byte remembers whether the builder wrote it: a read of one nobody wrote (a field the images
-/// do not hold yet) panics in tests and with `RUSTYAC_CSP_STRICT` set (the proofs' runs), and in a
+/// do not hold yet) panics in tests and with `RUSTYAC_CSP_STRICT` on (the proofs' runs), and in a
 /// player's run is not checked (it reads what is there: zero for a byte nobody wrote).
 #[derive(Debug, Clone, Default)]
 pub struct Heap {
@@ -52,7 +52,12 @@ pub struct Heap {
 
 fn strict() -> bool {
     static STRICT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(test) || *STRICT.get_or_init(|| std::env::var_os("RUSTYAC_CSP_STRICT").is_some())
+    cfg!(test) || *STRICT.get_or_init(|| std::env::var_os("RUSTYAC_CSP_STRICT").is_some_and(|v| strict_on(&v)))
+}
+
+/// `0`, `false` and empty mean off; any other value turns the checks on.
+fn strict_on(v: &std::ffi::OsStr) -> bool {
+    !(v.is_empty() || v == "0" || v.eq_ignore_ascii_case("false"))
 }
 
 impl Heap {
@@ -200,6 +205,13 @@ impl Heap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strict_values() {
+        for (v, on) in [("", false), ("0", false), ("false", false), ("FALSE", false), ("1", true), ("all", true)] {
+            assert_eq!(strict_on(std::ffi::OsStr::new(v)), on, "{v:?}");
+        }
+    }
 
     #[test]
     fn heap_pointers() {
