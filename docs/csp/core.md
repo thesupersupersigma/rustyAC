@@ -4501,6 +4501,14 @@ about 4100 member reads and writes through the heap, now about 5 ns each (20 us)
 Sized **3-4 sessions** for one thread at 35 us, done after B3 (threads alone may make it unnecessary for most PCs).
 Proof: the join's step time line under the quiet lock, 0 differ on the three BDC cars.
 
+**Resume here (Resume 44's second half, items 3 to 5).** The inventory on the builders' blocks after the speed fix
+(`OWN=1 STRICT=all`, S14, join 11, 0 differ) is unchanged from Resume 43: 387 bytes read that no builder wrote, by block:
+four 0x5a0-byte arrays read at +0x18 / +0x1c of every 0x28-byte item (36 items each, 72 reads: the wheels' vectors, still
+the game's copy); the object's 36 (vector headers: the tread o+0x38..+0xf8 and o+0x108..+0x150, the relax o+0x2080..+0x20d8);
+16 in the car block (the four Tyres' +0x54 / +0x5a4 / +0x5a8 / +0x620 at 0x858 apart); the record e's 47 (+0xb4, +0xc4,
++0x1f8 the filter, +0x250..+0x268, +0x300, +0x338..+0x414 sixteen-byte entries, +0x478..+0x484). Each needs its CSP writer
+found in IDA before it is built (item 3), then B2 (item 4) and the whole step on own inputs (item 5).
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
