@@ -176,6 +176,11 @@ wgpu backend and gives, per case, the kgl call log against the Direct3D 11 port'
 identical) and PSNR / largest difference against the game's WARP pixels, with side-by-side
 pictures. `ADAPTERS`, `SWIFTSHADER`, `SEQ_EVERY` and `ONLY` are in its header.
 
+Not areas either, the launcher's other systems (each runs the click scripts of `launcher/` as a new player and
+passes a case when no step failed and no theme file was missing): `launcher_linux.sh` (Task B2) runs in WSL's
+`rustyac-2204` on WebKitGTK (quiet list above); `launcher_macos.sh` (Task P3e) is its macOS half on WKWebView,
+off screen, and **runs only on a Mac** (`run_all.sh` never calls it; its header has the program folder it needs).
+
 The lists say for each line where it came from; where a lost script's exact values (a tape frame,
 a `--set` frame) could not be read back from the reports they were chosen anew, so call counts can
 differ from a report's numbers while the proof (game = port) is the same. `docs/port/proofs.md`

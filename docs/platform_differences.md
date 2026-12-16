@@ -4,7 +4,8 @@ One row per difference: what each build does, why, and whether and when the gap 
 task that adds, removes or changes a difference updates this file in the same commit
 (`prompts/_rules.md`). Written from `docs/platforms.md` (the inventory in section 2, the plan in
 section 8, what P3a to P3d built and proved), the code's `cfg(...)` splits and the builds'
-own logs. **macOS is built** (Task P3e, plan steps M1 and X1: one universal app, tried on an Intel Mac,
+own logs. **macOS is built and in testing, not released yet** (Task P3e, plan steps M1 and X1: one universal
+app, tried on macOS 26.6 on an Intel Mac only,
 Apple Silicon by a tester's round still to come): each macOS cell says what the build does and what
 was tried. The physics, the AI and the replays give the same bits on every build
 (`docs/platforms.md` section 4); nothing in this table changes that.
