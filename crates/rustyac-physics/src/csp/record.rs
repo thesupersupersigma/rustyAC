@@ -10,8 +10,8 @@
 //! Left zero: the car-file cache (+0x28..+0xb0, strings and maps), the drivetrain / engine keys
 //! (+0xb5 CLUTCH_LUT, +0xb7 FIX_STRUT_FFB, +0xb8 FIX_PROGRESSIVE_RATE, +0xb9 DEBUG_MODE, +0xbb
 //! AWD2_INVERTED, +0xf0.., +0x108..+0x130, +0x154..+0x174), the pointers +0x178.. and the state
-//! the step writes (+0xc4, +0x338..+0x514, +0x6d0 / +0x6d8): no piece of the tyre step reads them
-//! ([`SET`] lists what is filled). +0x6cf is the engine has a turbo (+0x7ef3a0, from the car's
+//! the step writes before it reads (+0x418..+0x478, +0x488..+0x514, +0x6d0 / +0x6d8): no piece of
+//! the tyre step reads them first ([`SET`] lists what is filled). +0x6cf is the engine has a turbo (+0x7ef3a0, from the car's
 //! drivetrain engine `turbos`, car+0x548): CSP's engine air (+0x67e0d0) reads it.
 
 use super::heap::Heap;
@@ -21,8 +21,13 @@ use super::tyre_ext::{float, text, values, Extended};
 
 pub const SIZE: usize = 0x6f0;
 
-/// The byte ranges [`image`] fills, as (start, length).
-pub const SET: [(usize, usize); 9] = [(0xb0, 4), (0xb6, 1), (0xbc, 8), (0xc8, 0x20), (0x134, 0x20), (0x674, 4), (0x6c4, 8), (0x6cf, 1), (0x6dc, 0x14)];
+/// The byte ranges [`image`] fills, as (start, length). C5l Resume 45: +0xc4 and the constructor's
+/// zeros the step reads: +0xb4 (the loader writes only +0xb5..+0xb7), the filter +0x1f8, +0x250 / +0x258 /
+/// +0x268, +0x300, the wheels' mix slots and lists +0x338..+0x418 (empty), +0x478..+0x488.
+pub const SET: [(usize, usize); 16] = [
+    (0xb0, 4), (0xb4, 1), (0xb6, 1), (0xbc, 0xc), (0xc8, 0x20), (0x134, 0x20), (0x1f8, 8), (0x250, 0x10), (0x268, 8), (0x300, 8),
+    (0x338, 0xe0), (0x478, 0x10), (0x674, 4), (0x6c4, 8), (0x6cf, 1), (0x6dc, 0x14),
+];
 
 /// Record e as +0x7eb2a0 makes it: `flag` its third argument (+0xb0), `rain` +0x7edca0's +0xb6
 /// (false only offline with assists.ini [?] _EXT_RAIN_PHYSICS off), `susp` for [FRONT] / [REAR]
@@ -37,6 +42,8 @@ pub fn image(tyres: &Sections, susp: &Sections, flag: u32, rain: bool, turbo: bo
     let blow = |key: &str| Some(float(tyres, "_EXTENSION", key, 0.0)).filter(|v| *v > 0.0).map_or(max, f32::to_bits);
     put(0xbc, blow("BLOW_WORN_TYRES"));
     put(0xc0, blow("BLOW_DRIVEN_TYRES"));
+    // CSP's TyreThermalModel::reset hook (+0x6ae230), run by acs's reset of the car before its first step
+    put(0xc4, 1f32.to_bits());
     put(0xc8, blow("BLOW_TYRES_WITH_SUSPENSION_DAMAGE"));
     put(0xd0, max);
     put(0xd4, max);
@@ -164,7 +171,19 @@ pub fn car_images(heap: &mut Heap, e: usize) -> CarImages {
     let (car, physics, avatar) = (heap.alloc(0x3ea0), heap.alloc(0x108), heap.alloc(0x12a8));
     let c = CarImages { car, physics, avatar };
     link_car(heap, e, &c);
+    tyre_init(heap, &c);
     c
+}
+
+/// CSP's hook on acs's Tyre init (+0x69de90): each Tyre's +0x54 (its water), +0x419 (2 bytes),
+/// +0x53c, +0x5a2 (1 byte), +0x5a4 (its flags), +0x62c zero, once when the car loads. acs's own
+/// pointers there (+0x5a8 `rayCollisionProvider`, +0x620 `rayCaster`) are the caller's.
+pub fn tyre_init(heap: &mut Heap, c: &CarImages) {
+    for w in 0..4 {
+        for (at, n) in [(0x54, 4), (0x419, 2), (0x53c, 4), (0x5a2, 1), (0x5a4, 4), (0x62c, 4)] {
+            heap.write(c.tyre(w) + at, &[0; 4][..n]);
+        }
+    }
 }
 
 /// [`car_images`]'s links, for blocks placed elsewhere (csp_oracle's at the game's own addresses).

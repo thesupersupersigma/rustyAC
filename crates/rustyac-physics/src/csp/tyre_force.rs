@@ -82,7 +82,8 @@ fn a3(v: &Vec3f) -> [f32; 3] {
 
 /// The Tyre's image taken into the port's tyre, or put back.
 fn take(h: &Heap, t: usize, tyre: &mut VanillaTyre) {
-    tyre_image::take(h.view(t, tyre_image::SIZE).try_into().unwrap(), tyre);
+    // unchecked: take reads only the members `put` writes, not the padding between them
+    tyre_image::take(h.image(t)[..tyre_image::SIZE].try_into().unwrap(), tyre);
 }
 fn put(h: &mut Heap, t: usize, tyre: &mut VanillaTyre) {
     tyre_image::put(tyre, h.view_mut(t, tyre_image::SIZE).try_into().unwrap());

@@ -412,6 +412,13 @@ unsafe fn build(h: &mut Heap, e: usize, c: &CarImages, first: bool) {
     };
     let state = CarPhysicsState::from_game_bytes(std::slice::from_raw_parts((c.avatar + 0x268) as *const u8, GAME_SIZE)).expect("a state");
     record::put_car(h, c, &f, &state.to_game_bytes());
+    if own() && first {
+        record::tyre_init(h, c);
+        // acs's ray providers: the caller's (rustyAC's track), here the game's
+        for at in (0..4).flat_map(|w| [c.tyre(w) + 0x5a8, c.tyre(w) + 0x620]) {
+            h.write(at, std::slice::from_raw_parts(at as *const u8, 8));
+        }
+    }
     let mut built = BUILT.lock().unwrap();
     if built.is_none() {
         let (mut counts, mut bad) = (Vec::new(), Vec::new());
@@ -792,6 +799,14 @@ pub unsafe fn enter(context: usize, step: usize) {
         let game: Vec<u8> = std::slice::from_raw_parts(held as *const u8, 32).to_vec();
         h.write(held, &[0; 32]);
         OWN_LINES.lock().unwrap().0.push(format!("  held table: 32 bytes, built 32 (null), differ {}", game.iter().filter(|&&x| x != 0).count()));
+    }
+    if own() && upto() >= 10 {
+        // acs's thermal patches' temperature and input (+0x18, +0x1c of each 40 bytes at t+0x428): the
+        // port's model's, as the Tyre's members, here the game's
+        let p = read::<usize>(t + 0x428);
+        for at in (p..read::<usize>(t + 0x430)).step_by(40).map(|a| a + 0x18) {
+            h.write(at, std::slice::from_raw_parts(at as *const u8, 8));
+        }
     }
     let road = read::<f32>(read::<usize>(dll + 0x281_4e40) + 0x104);
     let rays = read::<u32>(dll + 0x280_31fc);
