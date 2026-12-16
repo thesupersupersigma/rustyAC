@@ -480,6 +480,16 @@ impl Gui {
         }
     }
 
+    /// Whether a text input takes the typed keys now: one has the focus, is visible and the GUI is
+    /// active, the conditions of [`Gui::text_input_on_key_char`] (rustyAC's question, not the game's:
+    /// on macOS Option then composes letters instead of being Alt).
+    pub fn text_input_has_keys(&self) -> bool {
+        self.is_active
+            && self.controls.iter().any(|c| {
+                c.visible && matches!(&c.kind, crate::control::Kind::Widget(w) if matches!(&**w, crate::widgets::Widget::More(Widget2::TextInput(t)) if t.has_focus))
+            })
+    }
+
     /// `TextInput::onKeyChar` 0x1402455d0: Enter validates, Backspace takes the last character
     /// away, anything else is appended (there is no caret to move).
     fn text_input_on_key_char(&mut self, id: Id, key: u32) {

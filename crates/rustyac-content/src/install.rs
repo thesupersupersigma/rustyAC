@@ -292,8 +292,72 @@ mod registry {
     }
 }
 
+/// The macOS app bundle a program in `folder` runs in, when `folder` is a bundle's
+/// `<name>.app/Contents/MacOS` (Task P3e).
+pub fn app_bundle_of(folder: &Path) -> Option<&Path> {
+    let contents = folder.parent().filter(|_| folder.file_name().is_some_and(|n| n == "MacOS"))?;
+    let bundle = contents.parent().filter(|_| contents.file_name().is_some_and(|n| n == "Contents"))?;
+    bundle.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")).then_some(bundle)
+}
+
+/// The running program's folder.
+fn program_folder() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.to_path_buf())
+}
+
+/// rustyAC's own folder when no option names one: its `cfg`, setups, replays, the player's id.
+/// The program's folder, except in a macOS app (`rustyAC.app/Contents/MacOS`): the app is
+/// signed, and a downloaded one runs from a read-only copy until it is moved, so there it is
+/// `~/Library/Application Support/rustyAC`, beside the remembered choice (Task P3e).
+pub fn own_folder() -> Option<PathBuf> {
+    let folder = program_folder()?;
+    if cfg!(target_os = "macos") && app_bundle_of(&folder).is_some() {
+        return Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/rustyAC"));
+    }
+    Some(folder)
+}
+
+/// Where the files shipped with the program are (the required-files lists): its folder, or the
+/// app's `Contents/Resources` on macOS.
+pub fn shipped_folder() -> Option<PathBuf> {
+    let folder = program_folder()?;
+    match app_bundle_of(&folder) {
+        Some(bundle) => Some(bundle.join("Contents/Resources")),
+        None => Some(folder),
+    }
+}
+
+/// The folder the player put the program in: its folder, or the one holding the macOS app (a
+/// tester's pack sits beside the app).
+pub fn program_place() -> Option<PathBuf> {
+    let folder = program_folder()?;
+    match app_bundle_of(&folder) {
+        Some(bundle) => Some(bundle.parent()?.to_path_buf()),
+        None => Some(folder),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_program_in_an_app_bundle() {
+        assert_eq!(app_bundle_of(Path::new("/Applications/rustyAC.app/Contents/MacOS")), Some(Path::new("/Applications/rustyAC.app")));
+        assert_eq!(app_bundle_of(Path::new("/x/rustyAC.APP/Contents/MacOS")), Some(Path::new("/x/rustyAC.APP")));
+        assert_eq!(app_bundle_of(Path::new("/x/target/release")), None);
+        assert_eq!(app_bundle_of(Path::new("/x/rustyAC/Contents/MacOS")), None);
+        assert_eq!(app_bundle_of(Path::new("/x/rustyAC.app/MacOS")), None);
+        assert_eq!(app_bundle_of(Path::new("MacOS")), None);
+    }
+
+    #[test]
+    fn outside_an_app_bundle_every_folder_is_the_programs() {
+        // cfg, the shipped lists and a tester's pack stay beside a plain program (Windows, Linux, a bare macOS build)
+        let folder = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        assert_eq!(own_folder(), Some(folder.clone()));
+        assert_eq!(shipped_folder(), Some(folder.clone()));
+        assert_eq!(program_place(), Some(folder));
+    }
+
     use super::*;
 
     #[test]

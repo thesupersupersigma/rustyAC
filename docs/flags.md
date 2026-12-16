@@ -277,7 +277,7 @@ game does. Set them in the launcher or in Content Manager.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--cfg-dir <folder>` | `cfg` beside rustyac.exe | Where rustyAC keeps its own settings. The folder above it holds the rest of rustyAC's own files (setups, replays, ghosts, telemetry, results, screenshots) unless their own options name other folders. |
+| `--cfg-dir <folder>` | `cfg` beside rustyac.exe (the macOS app: `~/Library/Application Support/rustyAC/cfg`) | Where rustyAC keeps its own settings. The folder above it holds the rest of rustyAC's own files (setups, replays, ghosts, telemetry, results, screenshots) unless their own options name other folders. |
 | `--documents <folder>` | `Documents\Assetto Corsa` | That folder instead of Assetto Corsa's Documents folder (its cfg, setups, replays). The launcher names its own. |
 
 ### Checks and developer tools
@@ -333,7 +333,7 @@ Assetto Corsa's launcher (its own pages, in a window), with rustyAC behind the D
 
 | Option | Default | What it does |
 |---|---|---|
-| `--docs <folder>` | the launcher's own folder | The player's folder: where the launcher keeps its settings, setups and personal bests. |
+| `--docs <folder>` | the launcher's own folder (the macOS app: `~/Library/Application Support/rustyAC`) | The player's folder: where the launcher keeps its settings, setups and personal bests. |
 | `--ac-root <folder>` | `AC_ROOT`, else Steam's install | Assetto Corsa's folder. |
 | `--game <exe>` | `rustyac.exe` beside the launcher | The program Drive starts. |
 | `--game-arg <arg>` | | One more option handed to the game. Repeat it for more. |
@@ -342,12 +342,12 @@ Assetto Corsa's launcher (its own pages, in a window), with rustyAC behind the D
 | `--import-pbs [<folder>]` | | Copies the personal bests of an Assetto Corsa Documents folder into the launcher's own where they beat yours, then stops. |
 | `--log <file>` | | Writes the launcher's log to this file. |
 | `--script <file>` | | Runs a list of clicks and checks instead of waiting for you. **checks** |
-| `--offscreen <w>x<h>` | | With `--script`: no window on screen. **checks** |
+| `--offscreen <w>x<h>` | | With `--script`: no window on screen (macOS: a borderless window off every screen, never the active app; the page's loads reach 127.0.0.1 only). **checks** |
 | `--lobby <host:port>` | Kunos' lobby | Another server list for the online page. **checks** |
 | `--transcript <requests> <out>` | | Answers a recorded list of the pages' requests into a file, without a window. **checks** |
 | `--pure-ini` | | Reads and writes ini files with rustyAC's own code only. **checks** |
 | `--fixed-host` | | With `--transcript`: fixed answers for what depends on the PC. **checks** |
-| `--choose-files` | | Linux: shows the game-files chooser (the game's folder or zip, extra cars and tracks) even when a choice is remembered. |
+| `--choose-files` | | Linux and macOS: shows the game-files chooser (the game's folder or zip, extra cars and tracks) even when a choice is remembered. |
 | `--help`, `-h` | | Prints the list of options. |
 
 What the game prints while you drive is kept in `logs\rustyac_log.txt` of the player folder (`--docs`; each start writes it anew). It names the graphics card and its driver, every Direct3D call that failed, and why a session was drawn in the simple view: the file to send with a report. **not AC**
@@ -507,7 +507,7 @@ For the project's tests (**checks**):
 
 ## cfg\rustyac.ini
 
-rustyAC's own settings file, in the folder of `--cfg-dir` (default: `cfg` beside rustyac.exe).
+rustyAC's own settings file, in the folder of `--cfg-dir` (default: `cfg` beside rustyac.exe; the macOS app: `~/Library/Application Support/rustyAC/cfg`).
 You make it yourself; two keys are read.
 
 | Key | Default | What it does |

@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# rustyAC's traffic server (Task W8, docs/port/traffic_web.md): AssettoServer, unchanged, from its makers'
+# own image (it carries the .NET runtime), beside one of our gateways. Its game ports are not published:
+# browsers reach it only through the gateway's WebSocket (the tunnel), the gateway reaches it on this
+# project's own network. Run from this folder: docker compose up -d
+services:
+  traffic-server:
+    # pin the version tried on the PC (0.0.55-pre49) when its tag is on Docker Hub
+    image: ${TRAFFIC_IMAGE:-compujuckel/assettoserver:latest}
+    restart: unless-stopped
+    stop_grace_period: 5s
+    volumes:
+      # cfg/ is written to (the server adds reference/ and schemas/ there): the copy under TRAFFIC_DIR
+      - ${TRAFFIC_DIR:-/srv/rustyac/traffic}/cfg:/data/cfg
+      - ${TRAFFIC_DIR:-/srv/rustyac/traffic}/cache:/data/cache
+      - ${TRAFFIC_DIR:-/srv/rustyac/traffic}/logs:/data/logs
+      # the kit's server pack (make_server_pack.py) with the track's ai/ folder copied in
+      - ${AC_PACK_DIR:-/srv/rustyac/dist-server}/content:/data/content:ro
+  gateway-traffic:
+    image: rustyac-gateway
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 5s
+    depends_on:
+      - traffic-server
+    environment:
+      GATEWAY_NAME: traffic
+      GATEWAY_LISTEN: 0.0.0.0:9601
+      GATEWAY_SERVER: traffic-server:9690
+      GATEWAY_ORIGINS: ${GATEWAY_ORIGINS:-https://rustyac.example.com}
+      GATEWAY_MAX_CLIENTS: ${GATEWAY_MAX_CLIENTS:-8}
+    ports:
+      - "${GATEWAY_BIND:-127.0.0.1}:${TRAFFIC_GATEWAY_PORT:-9692}:9601/tcp"

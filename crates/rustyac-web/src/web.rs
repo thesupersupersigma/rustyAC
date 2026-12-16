@@ -1287,8 +1287,10 @@ impl Game {
             .collect();
         let chat: Vec<String> = session.chat.iter().map(|line| json_text(line)).collect();
         let there = session.net.cars.iter().filter(|car| !car.is_disconnected).count();
+        // Full mode: the names AC's name tags hold, car by car (W8)
+        let tags: Vec<String> = self.full.as_ref().and_then(|full| full.gui.as_ref()).map(|gui| gui.input.cars.iter().map(|car| json_text(&car.driver_name)).collect()).unwrap_or_default();
         format!(
-            "{{\"server\": {}, \"session\": {}, \"ping\": {}, \"slot\": {}, \"associated\": {}, \"lost\": {}, \"drivers\": [{}], \"chat\": [{}], \"cars_there\": {}, \"cars_drawn\": {}, \"cars_as_boxes\": {},              \"datagrams_in\": {}, \"datagrams_out\": {}, \"messages_in\": {}, \"datagrams_dropped\": {}}}",
+            "{{\"server\": {}, \"session\": {}, \"ping\": {}, \"slot\": {}, \"associated\": {}, \"lost\": {}, \"drivers\": [{}], \"name_tags\": [{}], \"chat\": [{}], \"cars_there\": {}, \"cars_drawn\": {}, \"cars_as_boxes\": {},              \"datagrams_in\": {}, \"datagrams_out\": {}, \"messages_in\": {}, \"datagrams_dropped\": {}}}",
             json_text(&client.accepted.server_name),
             json_text(&client.current_session.name),
             client.ping,
@@ -1296,6 +1298,7 @@ impl Game {
             client.is_associated,
             client.is_lost(),
             drivers.join(", "),
+            tags.join(", "),
             chat.join(", "),
             there,
             self.drawn.other_models,

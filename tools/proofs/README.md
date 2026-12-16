@@ -79,7 +79,7 @@ The locks are folders in `%USERPROFILE%\.rustyac`: `proof.lock` (heavy, quiet), 
 
 | case | why |
 |---|---|
-| `launcher_linux.sh`, every case | the launcher's own waits of 10 and 30 s, on WSL's slower disk (Task B6). From Git Bash through `lock.sh quiet` (its header has the line); in WSL it refuses to start without |
+| `launcher_linux.sh`, every case | the launcher's own waits of 10 and 30 s, on WSL's slower disk (Task B6). From Git Bash through `lock.sh quiet` (its header has the line); in WSL it refuses to start without. It runs with no sound server (`PULSE_SERVER=unix:/nonexistent`: WSLg's left the page frozen, B6), so **the launcher's sound on Linux is not tested in WSL**; it gets a real test when a machine boots Linux |
 | browser: `Full mode at render scale 50 %`, `Full mode's render scale 100 % to 50 % mid-drive` | the picture is checked 3 s by the clock after the change (Task K1: the game's red arrow stays longer the slower the PC) |
 | browser: the `Esc round trips` run (its 4 cases) | limits of 60 to 120 s a step, fixed waits of 2 to 6 s before each key and click |
 | every ERROR case `run_all.sh` runs again alone at its end | FMOD 1.08's crash comes more often on a busy PC (docs/proof_farm.md), so "alone" has to be true |
@@ -175,6 +175,11 @@ Not an area (no same-or-different verdict, a GPU and SwiftShader differ by round
 wgpu backend and gives, per case, the kgl call log against the Direct3D 11 port's (must be
 identical) and PSNR / largest difference against the game's WARP pixels, with side-by-side
 pictures. `ADAPTERS`, `SWIFTSHADER`, `SEQ_EVERY` and `ONLY` are in its header.
+
+Not areas either, the launcher's other systems (each runs the click scripts of `launcher/` as a new player and
+passes a case when no step failed and no theme file was missing): `launcher_linux.sh` (Task B2) runs in WSL's
+`rustyac-2204` on WebKitGTK (quiet list above); `launcher_macos.sh` (Task P3e) is its macOS half on WKWebView,
+off screen, and **runs only on a Mac** (`run_all.sh` never calls it; its header has the program folder it needs).
 
 The lists say for each line where it came from; where a lost script's exact values (a tape frame,
 a `--set` frame) could not be read back from the reports they were chosen anew, so call counts can

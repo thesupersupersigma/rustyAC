@@ -13,7 +13,8 @@
 //! * [`pbs`]: `--import-pbs`, the personal bests of an Assetto Corsa install.
 //! * [`replays`]: the replays page's files.
 //! * [`shell`]: `MainWindow`, the window with the browser in it, and starting rustyac.exe
-//!   (WebView2 on Windows; WebKitGTK through wry on Linux, with the game-files chooser).
+//!   (WebView2 on Windows; WebKitGTK through wry on Linux, WKWebView through wry on macOS, with
+//!   the game-files chooser).
 //! * [`page`]: the window's pieces that do not depend on its browser.
 //! * [`transcript`]: the answers to a list of requests, as the launcher oracle writes them.
 //!
@@ -45,10 +46,20 @@ pub mod shell;
 #[cfg(target_os = "linux")]
 #[path = "shell_gtk.rs"]
 pub mod shell;
+/// macOS: the same window on WKWebView (wry) in AppKit, with the game-files chooser.
+#[cfg(target_os = "macos")]
+#[path = "shell_mac.rs"]
+pub mod shell;
+/// What the windows off Windows share (WebKitGTK's and WKWebView's).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod shell_web;
 pub mod sort;
 #[cfg(windows)]
 pub mod sys;
 #[cfg(target_os = "linux")]
 #[path = "sys_unix.rs"]
+pub mod sys;
+#[cfg(target_os = "macos")]
+#[path = "sys_mac.rs"]
 pub mod sys;
 pub mod transcript;

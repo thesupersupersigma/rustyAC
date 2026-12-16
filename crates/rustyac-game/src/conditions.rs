@@ -23,13 +23,14 @@ pub fn documents_folder() -> Option<PathBuf> {
 }
 
 /// The game's last session file.
-/// rustyAC's own `cfg` folder (`--cfg-dir`, else `cfg` beside the exe): the files the apps write.
+/// rustyAC's own `cfg` folder (`--cfg-dir`, else `cfg` in rustyAC's own folder: beside the exe, or
+/// `~/Library/Application Support/rustyAC` for the macOS app): the files the apps write.
 pub fn cfg_dir(options: &Options) -> PathBuf {
-    options.cfg_dir.clone().or_else(|| std::env::current_exe().ok().and_then(|exe| exe.parent().map(|folder| folder.join("cfg")))).unwrap_or_else(|| PathBuf::from("cfg"))
+    options.cfg_dir.clone().or_else(|| rustyac_content::install::own_folder().map(|folder| folder.join("cfg"))).unwrap_or_else(|| PathBuf::from("cfg"))
 }
 
-/// rustyAC's own folder: the one holding its `cfg` folder (beside the exe, or `--cfg-dir`'s
-/// parent): setups, replays, ghosts, telemetry, `out`, screenshots, ids, bindings and caches.
+/// rustyAC's own folder: the one holding its `cfg` folder ([`rustyac_content::install::own_folder`],
+/// or `--cfg-dir`'s parent): setups, replays, ghosts, telemetry, `out`, screenshots, ids, bindings and caches.
 pub fn own_dir(options: &Options) -> PathBuf {
     cfg_dir(options).parent().map(Path::to_path_buf).unwrap_or_default()
 }

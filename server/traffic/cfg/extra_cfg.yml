@@ -1,0 +1,28 @@
+# rustyAC traffic server (Task W8, docs/port/traffic_web.md). Every CSP requirement off: players in the
+# browser and on Kunos-protocol clients join and stay. AI traffic on.
+MinimumCSPVersion: ~
+UseSteamAuth: false
+EnableClientMessages: false
+EnableUdpClientMessages: false
+EnableWeatherFx: false
+EnableCustomUpdate: false
+EnableUPnP: false
+EnableLegacyPluginInterface: false
+EnableAi: true
+AiParams:
+  AutoAssignTrafficCars: false
+  # 10 traffic cars round each player, at most 20 in all: one AI state per traffic slot of
+  # entry_list.ini (no slot stands for several cars). The page's frame rate in docs/port/traffic_web.md.
+  AiPerPlayerTargetCount: 10
+  MaxAiTargetCount: 20
+  MaxPlayerDistanceToAiSplineMeters: 30
+  PlayerAfkTimeoutSeconds: 600
+  # each car's own tyre (data.acd tyres.ini, default compound, 2 x RADIUS); the server's 0.65 m
+  # made the wheels turn too slowly for the road speed, and the clients drew tyre smoke
+  CarSpecificOverrides:
+    - Model: bmw_m3_e30
+      TyreDiameterMeters: 0.6089
+    - Model: ks_toyota_gt86
+      TyreDiameterMeters: 0.6252
+    - Model: alfa_romeo_giulietta_qv
+      TyreDiameterMeters: 0.641

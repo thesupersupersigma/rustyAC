@@ -140,6 +140,23 @@ echo "$r" | grep -qF '"error":"this car needs the Japanese Pack DLC"' && verdict
 r=$(imp "launcher=0" list --menu --pick-folder "$(cygpath -w "$out/parts/copied")" --script tools/proofs/imports_page.js)
 echo "$r" | grep -qF '"picked":"preview pack and copied: 4 cars, 3 tracks and layouts"' && verdict "the file list of a folder of cars" IDENTICAL "$r" || verdict "the file list of a folder of cars" DIFFERENT "$r"
 rm -rf "$out/parts"
+# the page on our own traffic server (Task W8): AssettoServer unchanged (traffic_server.sh), one player and four
+# traffic slots at Spa, through the gateway; the page drives 60 s in Full mode, sees the four traffic cars
+# there (one or more moving at the end: a car can stand behind the player), and AC's name tags hold the server's names (no CSP)
+name="Full mode on the traffic server through the gateway"
+if [ ! -f ignored/AssettoServer-bin/AssettoServer.exe ]; then skip "$name" "no ignored/AssettoServer-bin (docs/csp/assettoserver.md, NH-1)"
+elif ! bash tools/proofs/traffic_server.sh "$out/traffic_server" 1 4 400 > "$out/traffic_server.txt" 2>&1; then verdict "$name" DIFFERENT "$(tail -n 1 "$out/traffic_server.txt")"
+else
+    trap 'kill $sp $fp 2>/dev/null; taskkill //F //IM AssettoServer.exe > /dev/null 2>&1; taskkill //F //IM rustyac-gateway.exe > /dev/null 2>&1; proof_unlock' EXIT
+    cargo build --release --locked --quiet -p rustyac-gateway > "$out/gateway_build.txt" 2>&1
+    timeout 400 target/release/rustyac-gateway.exe --listen 127.0.0.1:9611 --server 127.0.0.1:9650 --name traffic > "$out/gateway.txt" 2>&1 &
+    node web/check.mjs --url "http://127.0.0.1:8139/?server=ws://127.0.0.1:9611&servercars=bmw_z4_gt3,bmw_m3_e30&servertrack=spa&join=address&name=proof&mpcar=bmw_z4_gt3&autodrive=1&backend=full&graphics=medium" \
+        --seconds 60 --profile "$out/chrome_profile_traffic" --port 9344 --timeout 360 --flags "--enable-features=Vulkan" > "$out/traffic.json" 2> "$out/traffic.err"
+    taskkill //F //IM AssettoServer.exe > /dev/null 2>&1; taskkill //F //IM rustyac-gateway.exe > /dev/null 2>&1
+    r=$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")||"{}");const o=r.online||{};const t=(r.others||[]).filter((x)=>x.model==="bmw_m3_e30"&&x.there);console.log(JSON.stringify({state:r.state,error:r.error,lost:o.lost,there:t.length,moving:t.some((x)=>x.kmh>5),tags:o.name_tags}))' "$out/traffic.json" 2>&1)
+    echo "$r" | grep -qF '"state":"driving","error":null,"lost":false,"there":4,"moving":true,"tags":["Player","Traffic 1","Traffic 2","Traffic 3","Traffic 4"]' &&
+        verdict "$name" IDENTICAL "$r" || verdict "$name" DIFFERENT "$r"
+fi
 kill $sp $fp 2>/dev/null
 rm -rf "$out"/chrome_profile*
 summary

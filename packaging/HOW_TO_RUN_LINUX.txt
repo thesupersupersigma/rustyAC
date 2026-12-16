@@ -22,6 +22,12 @@ Source, notes and newer versions: https://github.com/thesupersupersigma/rustyAC
   Arch / CachyOS: webkit2gtk-4.1. Debian / Ubuntu: libwebkit2gtk-4.1-0.
   The launcher's click sounds need GStreamer's good plugins (Arch / CachyOS:
   gst-plugins-good; Debian / Ubuntu: gstreamer1.0-plugins-good).
+  If the launcher's page stops answering clicks (it freezes while WebKit
+  waits on your sound server; seen with WSL's), start it without one:
+      PULSE_SERVER=unix:/nonexistent ./rustyac-launcher
+  It then runs without its click sounds. A drive started from it gets the
+  same setting, so the game may be silent too (not yet tried on a real
+  Linux PC).
 - Your own Assetto Corsa files. No Assetto Corsa file comes with rustyAC.
   A Steam install (with Proton) is found by itself; otherwise the launcher
   asks for the folder with the game files, or a zip of it. Later you can
