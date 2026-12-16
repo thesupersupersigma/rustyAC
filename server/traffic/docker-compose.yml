@@ -5,8 +5,9 @@
 # project's own network. Run from this folder: docker compose up -d
 services:
   traffic-server:
-    # pin the version tried on the PC (0.0.55-pre49) when its tag is on Docker Hub
-    image: ${TRAFFIC_IMAGE:-compujuckel/assettoserver:latest}
+    # the version tried on the PC: tag 0.0.55-pre49 (Docker Hub, 2026-11-14), held to its digest so a
+    # re-pushed tag changes nothing (`latest` is 2023's v0.0.54 build, never tried)
+    image: ${TRAFFIC_IMAGE:-compujuckel/assettoserver:0.0.55-pre49@sha256:2e8eea850f511d04fa6580e6929ddc6cc475be87891e19072da47bf29ec582af}
     restart: unless-stopped
     stop_grace_period: 5s
     volumes:
