@@ -4482,9 +4482,13 @@ driver needs (part of B3, not extra):
 1. the driver's state per car and `Send` (the `Env` holds `RefCell`s and references into one car's memory: fine per car,
    not shared between cars);
 2. the one cross-car piece, the wet trails (`tyre_wet::Trails`, +0xb43d80 / +0xb439e0 write a car's trail, +0xb44200 reads
-   the cars nearby): whether CSP reads this step's or last step's trails of another car, and whether it locks, is an IDA
-   question for B3; a last-step copy read by all and written after the step keeps the threads apart and keeps the bits
-   only if CSP does the same;
+   the cars nearby). Answered in Resume 45 (IDA): no lock. The trails are one array of all cars (+0x28177c0, 1376 bytes a
+   car: four wheels of 336, a ring of 16 points); +0x8cc4c0 calls the write (+0xb43d80, 0x1808cc86b) then the read
+   (+0xb44200, 0x1808cc87a) for each wheel in turn, and the read walks every other car's trails (skipping only its own car's
+   same wheel; distance² under 10000, then a box, then |dy| under 20). So CSP reads the live array: this step's trail for
+   cars already stepped, last step's for the rest, in car order. Threads would change the bits; keeping them means the
+   same order (cars that touch each other's trails stepped in CSP's order), or a two-phase step that matches CSP only when
+   no car is within 100 m of another car stepped before it. B3 keeps the order: cars near each other on one thread;
 3. the track ray / caster the driver calls (B2) shared read-only.
 
 **One thread at 35 us** (machines with 4 or fewer logical CPUs get no workers: `worker_threads` returns 0 below 4) is the
@@ -4501,13 +4505,44 @@ about 4100 member reads and writes through the heap, now about 5 ns each (20 us)
 Sized **3-4 sessions** for one thread at 35 us, done after B3 (threads alone may make it unnecessary for most PCs).
 Proof: the join's step time line under the quiet lock, 0 differ on the three BDC cars.
 
-**Resume here (Resume 44's second half, items 3 to 5).** The inventory on the builders' blocks after the speed fix
-(`OWN=1 STRICT=all`, S14, join 11, 0 differ) is unchanged from Resume 43: 387 bytes read that no builder wrote, by block:
-four 0x5a0-byte arrays read at +0x18 / +0x1c of every 0x28-byte item (36 items each, 72 reads: the wheels' vectors, still
-the game's copy); the object's 36 (vector headers: the tread o+0x38..+0xf8 and o+0x108..+0x150, the relax o+0x2080..+0x20d8);
-16 in the car block (the four Tyres' +0x54 / +0x5a4 / +0x5a8 / +0x620 at 0x858 apart); the record e's 47 (+0xb4, +0xc4,
-+0x1f8 the filter, +0x250..+0x268, +0x300, +0x338..+0x414 sixteen-byte entries, +0x478..+0x484). Each needs its CSP writer
-found in IDA before it is built (item 3), then B2 (item 4) and the whole step on own inputs (item 5).
+### C5l Resume 45: B1 finished, B2's surface table, the trail answer
+
+`RUSTYAC_CSP_STRICT` = `0`, `false` or empty is now off (`heap::strict_on`). Runner: `re/scratch/taskC5l/r45/join45.sh`
+(join44.sh with the short lock), `b1cars.sh` (the ten BDC cars), `surf.sh <track>...` (the surface table alone).
+
+**B1's last 387 unwritten reads**, each from its CSP writer (IDA):
+- the record e (+0x7eb2a0, the record's constructor): +0xb4 = 0xff000000, +0xbc..+0xc8 zero, +0x1f8..+0x268 zero,
+  +0x290..+0x330 zero, +0x338..+0x414 the per-wheel 16-byte lists zero (eh-vector-ctor, 4 × 0x10 at +0x358/+0x398/+0x3d8),
+  +0x458..+0x488 zero; +0xc4 = 1.0 is CSP's `TyreThermalModel::reset` hook (+0x6ae230, 0x1806ae2bb). The loader
+  (+0x7edca0) writes only +0xb5..+0xb7. `record.rs` SET has the 16 ranges.
+- the object (+0x8bafe0): eight empty 0x18 vectors (+0x38, +0x98, +0xf8, +0x168, +0x1c8, +0x330, +0x400, +0x2080), +0x490,
+  +0x498 and +0x2040 zero: built empty, `Extended::unbuilt` no longer lists them.
+- each Tyre: CSP's `Tyre::init` hook (+0x69de90) zeroes +0x54, +0x5a2, +0x5a4, +0x62c (`record::tyre_init`); +0x5a8
+  (rayCollisionProvider) and +0x620 (rayCaster) are acs's, the caller's (rustyAC's track), the join copies the game's.
+- the four 0x5a0 arrays at t+0x428 (+0x18 / +0x1c of each 40 bytes) are acs's thermal patches' temperature and input:
+  the port's model's members; the join copies the game's when it joins piece 10 or later.
+S14, 300 steps, join 11 OWN STRICT=all: 1200 checks 0 differ, the builders 403 differ 0, **0 unwritten reads**.
+Ten BDC cars (`b1cars.sh`, Spa, 300 steps, join 11, OWN, STRICT=all; S14 / 350Z / AE86 / Altezza / Aristo / E36 / Miata /
+R32 / RX-7 / S13): each 1200 checks **0 differ**, **0 unwritten reads**, no panic; the builders differ only at o+0x778..+0x7a8
+(+0x8cd060's two tables nobody reads, `h.forget`), S13 the one car where its first byte happens to match.
+
+**B2's surface table** (`csp::surfaces::Table`): CSP's hook +0x1189620 on `SurfacesManager::loadSurfaceDefinitions`
+(a map of `WALL` alone: `WALL` gets index 0 and a fixed entry, type 9), then each `[SURFACE...]` section whose KEY acs knows
+gets the next index (SurfaceDef +124) and its 48-byte entry (+0x6efcc0 then +0x6edd00): word 12 the KEY's place in CSP's
+registry, 14 Perlin noise, 15 octaves, 16 the type (`_EXT_SURFACE_TYPE`, else the WAV name), 17 loose, 18 sinks, 19 typed;
+floats +0 abrasion, +4 wear, +8 persistence, +20..+44 the `_SFX_*` force and damping (defaults by type and
+`_EXT_SURFACE_TYPE_MODIFIER`, then clamped). Ice and snow set the surface's grip 1 and dirt 0. `csp_oracle` compares the
+table on every CSP track run (`B2 surfaces` line; `CSP_ORACLE_SURFACES=1` stops there): **Spa 23 entries, Montreal 12, 0
+differ** (types 0, 1, 2, 4, 6, 9). No installed track has `_EXT_` / `_SFX_` keys: those paths have the unit test only.
+Not ported: +0x6ee8e0's per-track patches (embedded table + surfaces_fx.ini `ALTER_SPECIAL_SURFACES`; CSP logs
+"[SFX] Found surface type patch" when one applies, Spa and Montreal have none).
+
+**Resume here (Resume 46): B2's rest, then item 5.** Left of B2: the ray hit's surface from rustyAC's track (the mesh's
+SurfaceDef from rustyAC's SurfacesManager, its +124 from `Table::index`), the track ray from rustyAC's meshes (the join's
+`rays::port_batch` builds its scene from the game's mesh list), the frames (+0x5f4420), the air, the wet world, and the
+writer of o+0x490..0x49c and o+0x2040 (IDA, three searches: only the constructor's zeroes and the loader's +0x2040 at
+0x1808bd2c7 are direct; the writer goes through a computed pointer; reader of +0x2040 at 0x1806a81e7). Then item 5: the
+driver on B1 + B2 alone beside the game, 300 steps on S14.
 
 ### Left for the renderer phase (C5l)
 
