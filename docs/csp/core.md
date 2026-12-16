@@ -4435,6 +4435,72 @@ scan of the per-byte written flags. The fix for B3: a production `Mem` without t
 **Resume here:** B2 (needs IDA: CSP's loader of the 48-byte surface entries +0x28173a0 and o+0x490's writer), then item 4,
 the whole step on B1 + B2 only, then B3 and B4.
 
+### C5l Resume 44: the speed fix (profiled), and the redesign as its own task
+
+**Profile first.** Timers around the eleven pieces and their calls (S14, join 11, 300 steps, 1200 wheel steps; taken out
+again). The guess of Resume 43 was half right: a member read was a binary search over 18 blocks (cheap) plus the written-flag
+scan (not cheap), but a third of the step was per-step copies and allocations: the whole 0x858-byte Tyre image copied out
+and back around every call of acs's on the port's tyre (8.5 a wheel step), `tyre_frame::writes` naming 39 outputs with
+`format!` every step, `tyre_d::linear` building a `Curve` from pairs every call. About 1570 reads and 2550 writes a wheel
+step go through `csp::heap`.
+
+**Fixes** (each on the shipped path; tests and `RUSTYAC_CSP_STRICT` keep every check):
+- `heap.rs`: the written-byte check runs only when strict (`cfg!(test)` or `RUSTYAC_CSP_STRICT` set); the player's run
+  reads plain bytes. `Heap::view` / `view_mut` give a block's bytes in place (`Mem::bytes` is a copy of `view`). A block is
+  found through a 4 KB page table (the first block on each page) instead of a binary search; csp_oracle's copies at the
+  game's addresses span too much for it and keep the search. A micro bench of 4100 reads: 64 us with the search, 21 with
+  the table.
+- `tyre_force.rs` `take` / `put`: the Tyre image read and written in place (no 0x858-byte copies).
+- `tyre_frame::targets`: the 39 outputs as (address, bits) in an array; `writes` (the names, for csp_oracle) is built on it.
+- `curve::linear_value`: `Curve::get_value`'s lookup on two slices; `tyre_d::linear` uses it without building a curve.
+
+**Before and after** (quiet lock, release csp_oracle, S14 on the builders' blocks (OWN), strict off as the player's run,
+two runs each; rustyAC-web's proof run not running):
+
+| | whole wheel step median | 90% | 99% | the game's ray batch + track caster | the port alone |
+|---|---|---|---|---|---|
+| before (226a8cc7) | 207.3 / 206.8 us | 320 / 336 | 412 / 493 | 25.4 / 25.7 | 181.7 / 181.1 |
+| after | 124.2 / 125.3 us | 199 / 204 | 215 / 267 | 23.2 / 23.6 | 101.0 / 101.6 |
+
+Join checks 1200 over 300 steps, **0 differ** in all four, steps hash c10e43c68b19e525 in all four. Vanilla's tyre step
+(`RollingChassis::step_tyre`, same lap tape cut to 300 steps, AE86 / F2004 / 370Z; S14 itself will not run Vanilla) is
+about 3.5 us: the CSP wheel step is about 35 times it.
+
+What it means at 333 Hz (3 ms a physics step), on one thread: one car's four wheels 0.83 ms before, **0.50 ms after (17 %
+of the step)**; 20 cars (80 wheels) 16.6 ms before, **9.9 ms after: 3.3 times real time** on one thread. Super's target:
+a 20-car CSP grid in real time = about **35 us a wheel on one thread** (3 ms / 80). Not reached; that is the redesign below.
+
+#### Task C5l-S (the redesign, sized): 20 CSP cars in real time
+
+**Threads first: yes, cars can be stepped on separate threads here.** rustyAC already steps the heavy part of every car on
+the game's pool (`engine/mod.rs` `step_cars`: AI drivers asked first in creation order, then the game's split, the first
+`cars / workers + 1` cars on the calling thread and one task each for the others; `worker_threads` gives half the logical
+CPUs for the default key, 8 workers on this 16-thread PC). Each car's CSP memory (its `Heap`, record, object, Tyres) is its
+own, so the tyre driver runs inside each car's own step like the game's. With 8 workers, 80 wheels at 124 us are about
+1.1-1.3 ms of the 3 ms step: **real time for 20 cars on this PC as the code is now**, once B3 wires it. What a threaded
+driver needs (part of B3, not extra):
+1. the driver's state per car and `Send` (the `Env` holds `RefCell`s and references into one car's memory: fine per car,
+   not shared between cars);
+2. the one cross-car piece, the wet trails (`tyre_wet::Trails`, +0xb43d80 / +0xb439e0 write a car's trail, +0xb44200 reads
+   the cars nearby): whether CSP reads this step's or last step's trails of another car, and whether it locks, is an IDA
+   question for B3; a last-step copy read by all and written after the step keeps the threads apart and keeps the bits
+   only if CSP does the same;
+3. the track ray / caster the driver calls (B2) shared read-only.
+
+**One thread at 35 us** (machines with 4 or fewer logical CPUs get no workers: `worker_threads` returns 0 below 4) is the
+big part. Where the 101 us of the port still go (the timers' means, before the last fixes): the contact and force call
+(piece 9, `tyre_end::contact` with the solve hook) about 30, the finish (piece 10: rotation, thermal step, grain, flat
+spot through acs's tyre) about 25, the grid caster and the frame about 10, the rest under 10 each; underneath all of them
+about 4100 member reads and writes through the heap, now about 5 ns each (20 us). Reaching 35 us means:
+- the Tyre as the port's `VanillaTyre` itself on the shipped path, not an image taken in and put back 8.5 times a step
+  (the image stays for the oracle and the tests): 1 session;
+- the hot members of the record, the object and the Tyre as typed fields (a struct per block read once a step and written
+  back once) for pieces 9 and 10 and the thermal step, with `csp::heap` kept as the checked image in tests: 2-3 sessions
+  (about 300 member reads move; the join must stay 0 differ after each piece);
+- the SCTM solve's 340-word table read once a car, not once a solve: part of the above.
+Sized **3-4 sessions** for one thread at 35 us, done after B3 (threads alone may make it unnecessary for most PCs).
+Proof: the join's step time line under the quiet lock, 0 differ on the three BDC cars.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
