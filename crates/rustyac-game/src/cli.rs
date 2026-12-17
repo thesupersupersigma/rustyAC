@@ -961,6 +961,9 @@ for checks, without anybody at the controls:
   --audio-oracle-camera <cockpit|chase|trackside>
                         the place the sound is heard from, as tools/audio_oracle sets it
   --audio-script <log>  another run's answers to the sound events' state questions
+  --audio-live-page     the sound as the browser's live drive does it (docs/platform_differences.md:
+                        no work for cars not there, no occlusion walk); with --sound-tape, a check
+                        that the mix stays the same
   --help, -h, /?        print this text
 ";
 
@@ -1186,6 +1189,7 @@ impl Options {
                 "--audio-wav" => o.audio.wav = Some(absolute(value("--audio-wav")?)),
                 "--audio-log" => o.audio.log = Some(absolute(value("--audio-log")?)),
                 "--audio-null" => o.audio.null = true,
+                "--audio-live-page" => o.audio.live_page = true,
                 "--audio-ini" => o.audio.ini = Some(absolute(value("--audio-ini")?)),
                 "--audio-oracle-camera" => o.audio.oracle_camera = Some(value("--audio-oracle-camera")?),
                 "--audio-script" => o.audio.script = Some(absolute(value("--audio-script")?)),

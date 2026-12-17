@@ -533,7 +533,8 @@ fn start_sound(session: &mut Session, notes: &mut Vec<String>) -> Option<GameAud
     }
     let feed = Arc::new(Mutex::new(rustyac_game::audio::Feed::default()));
     let tape = SOUND_TAPE.with(|t| t.get());
-    let options = rustyac_game::audio::AudioOptions { tape, log: tape.then(|| PathBuf::from("kept")), ..Default::default() };
+    // (a drive that keeps a sound tape is a proof: it does all the game does)
+    let options = rustyac_game::audio::AudioOptions { tape, log: tape.then(|| PathBuf::from("kept")), live_page: !tape, ..Default::default() };
     let sound = GameAudio::start_for(&options, Arc::clone(&feed), &session.sim.car_info(), &session.sim.opponent_infos());
     notes.push(if sound.is_some() { "sound: AC's own, through FMOD Studio 2.03 (HTML5)".to_string() } else { "sound: none (no FMOD in the pack, or it did not start: see the console)".to_string() });
     session.sound = sound.is_some().then_some(feed);
