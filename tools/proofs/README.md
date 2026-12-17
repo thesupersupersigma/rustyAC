@@ -94,6 +94,12 @@ drive by the real clock, so the drive's length differs in every run, busy PC or 
 own replays. Measured (Task Q2, 2026-12-14): the csp quick list alone and beside 389 short `csp_oracle` runs, 83 of
 83 identical both times, the same lines but for `smoke`'s length.
 `tools/proof_tui` shows who has the lock in its last line.
+
+**The kept history** (Task Q4): `rustyac-proofs/history.tsv` in the git store both checkouts share, one line a
+`run_all.sh` run (date, checkout, mode, areas, cases, seconds of the builds and of each area, wall clock, seconds it
+waited for the lock, passed or failed) and one line a wait of 5 s or more for the lock (`lock <kind>`, what waited, the seconds; a
+run's own wait is in its line as well). `column -ts $'\t' "$(git rev-parse --git-common-dir)/rustyac-proofs/history.tsv"`.
+
 `--dry-run` only says which areas would run (and, with `--changed`, why: each changed file and
 the rule of `areas.map` it matched; a file no rule matches runs every area; a `Cargo.toml` or
 `Cargo.lock` whose only change is rustyAC's own version asks for nothing; any other `Cargo.lock`
@@ -109,8 +115,11 @@ DIFFERENT. docs/port/proofs.md lists the files.
 
 The game's recordings that `fresh` compares against are made once and kept (xz) in
 `re/gold/fresh/rec/<name>/<key>/` (the key covers the oracle's arguments, the files they name, the
-source of `tools/car_oracle` and the install: `acs.exe`'s bytes and the name, size and time of every
-file of `system/`, `content/cars/`, `content/tracks/`; a change to any of them records again).
+source of `tools/car_oracle`, and of the install `acs.exe`'s bytes and the name, size and time of every
+file of `system/` and of the cars and tracks (`content/`, `cardata/`) whose names are in the arguments or the
+oracle's source, lib.sh's `reads`; a change to any of them records again. Until Task Q4 (2026-12-17) every car
+and track counted: each mod or skin Super installed recorded all of it again, 11 runs of 11 in ten days, each
+time the same bytes).
 `--quick`, `--changed` and `--full` compare against those; `--rerecord` records every one again and
 counts it DIFFERENT if its bytes are not the kept ones,
 apart from the game's heap address (the `bounce_vel` the game never writes into its mesh contact
@@ -120,7 +129,7 @@ address; `same_rec.py`) and the port's own `*.result.txt` (nothing kept is ever 
 kept and those cases are recorded on the spot as before). The port's crates are not in the key: a
 port change can only turn a kept result's case DIFFERENT, never hide one. `dumps` builds the last
 release's rustyac.exe once per tag into `target/proofs/old_exe/<tag>/` and keeps its dump of each
-drive in `re/gold/dumps/` (keyed on that exe's bytes, the drive and the install; `--rerecord`
+drive in `re/gold/dumps/` (keyed on that exe's bytes, the drive and the install in the same way; `--rerecord`
 dumps again and holds it against the kept one).
 
 Kept results whose key today's sources no longer make (an older car oracle, an older install) are
@@ -130,12 +139,14 @@ server (`ARCHIVE_DEST`, default `thesupersupersigma@10.0.0.140:/storage/rustyac-
 folder per day; tar over ssh), checks every file's SHA-256 on both sides and only then removes them
 here. Today's keys stay, so `fresh` records nothing again after a move.
 
-Every program more than one area runs (the four oracles, rustyac.exe, replay_hash, track_survey,
-rustyac-launcher) is built once before any area starts, with 8 jobs, so no area relinks an exe
-another lane is running. Then four lanes run side by side, the areas of a lane one after the other:
-`render gui python yebis_sweep` (the render oracle), `fresh csp sound replays launcher` (the car oracle and the
-other game-side tools), `physics dumps shaders` and `net browser ai_page` (never load the game's
-code); each lane builds with 2 jobs. Each area writes `times.tsv` (seconds per case). A case that
+Every program more than one lane runs (car_oracle, chassis_compare, the render oracle, rustyac.exe,
+replay_hash, track_survey, rustyac-launcher) is built once before any area starts, with 8 jobs (4 while
+`../rustyAC-web` exists), so no area relinks an exe another lane is running; what one lane alone runs its area
+builds. Then five lanes run side by side, the areas of a lane one after the other:
+`render gui python yebis_sweep` (the render oracle), `fresh`, `csp`, `physics dumps shaders sound replays launcher`
+and `net browser ai_page` (never loads the game's code); the lanes share the build jobs. `fresh`'s drives that run
+by the clock (`drive ta`, 200 s, `drag`, `drift`) go in the background from its start. Each area writes `times.tsv`
+(seconds per case). A case that
 cannot run is never dropped: the area counts it as skipped with its reason, and the run prints
 every skipped case after the table (in red when there is one) and in `target/proofs/skipped.txt`.
 A case the last run of the same mode had and this one has not is printed as vanished (red, and in

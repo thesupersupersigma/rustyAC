@@ -48,6 +48,52 @@ compare_dirs() {
     rm -rf "$rec"
 }
 
+# the drives of part modes (Task 45b, below) run in real time on a thread or two: they start here, in the
+# background, and are judged in their place
+drives=
+case " $parts " in *" modes "*)
+    # the render oracle (two cases near the end) builds beside them, unless run_all.sh built it
+    ! { keep "drive drift" || keep "cameras boundaries"; } || (tool render_oracle) 2> "$out/render_oracle.txt" &
+    for mode in ta drift drag; do
+        keep "drive $mode" || continue
+        build rustyac cargo build --release --locked --quiet -p rustyac-game --bin rustyac
+        d=$root/drive_$mode; rm -rf "$d"; mkdir -p "$d"
+        layout=
+        if [ $mode = ta ]; then
+            car=ks_ferrari_f2004; track=spa; drive="--autodrive --duration 200"
+            session='NAME=Time Attack
+TYPE=5'
+        elif [ $mode = drag ]; then
+            car=bmw_m3_e30; track=ks_drag; layout=drag400; drive="--drag-drive --duration 120"
+            session='NAME=Drag Race
+TYPE=7
+MATCHES=3'
+        else
+            car=bmw_m3_e92_drift; track=drift; drive="--drift-drive --duration 25"
+            session='NAME=Drift
+TYPE=6'
+            printf '%s\n' '[ASSISTS]' IDEAL_LINE=0 AUTO_BLIP=1 STABILITY_CONTROL=0 AUTO_BRAKE=0 AUTO_SHIFTER=1 ABS=0 TRACTION_CONTROL=0 AUTO_CLUTCH=1 VISUALDAMAGE=0 DAMAGE=0 FUEL_RATE=1 TYRE_WEAR=1 TYRE_BLANKETS=0 SLIPSTREAM=1 > "$d/assists.ini"
+        fi
+        cat > "$d/race.ini" <<EOF
+[RACE]
+TRACK=$track
+CONFIG_TRACK=$layout
+MODEL=$car
+CARS=1
+[CAR_0]
+MODEL=$car
+SKIN=
+[SESSION_0]
+$session
+SPAWN_SET=START
+EOF
+        [ $mode = drag ] && sed -i 's/^CARS=1/CARS=2/' "$d/race.ini" && printf '%s\n' '[CAR_1]' MODEL=$car SKIN= '[SPECIAL_EVENT]' GUID=4545 '[CONDITION_0]' OBJECTIVE=1 '[CONDITION_1]' OBJECTIVE=2 '[CONDITION_2]' OBJECTIVE=3 >> "$d/race.ini"
+        [ $mode = drift ] && printf '%s\n' '[SPECIAL_EVENT]' GUID=4545 '[CONDITION_0]' OBJECTIVE=3 '[CONDITION_1]' OBJECTIVE=50 '[CONDITION_2]' OBJECTIVE=70 '[CONDITION_3]' OBJECTIVE=1000 >> "$d/race.ini"
+        rustyac target/release/rustyac.exe --headless --no-shm --no-audio --race-ini "$d/race.ini" $drive --race-seed 28000 --drawn-frames 45 --out-dir "$d/out" --track $track ${layout:+--layout $layout} --car $car > "$out/drive_$mode.txt" 2>&1 &
+        drives="$drives $mode:$!"
+    done
+esac
+
 if part car; then  # Task 9-13: every flat-road scenario of the F2004
     keep car && record f2004 all
     compare_dirs
@@ -297,42 +343,11 @@ if part modes; then  # Task 45: special-event files and goals, hotlap, Time Atta
     # state with the goal messages), each drift step through DriftModeComponent::step.
     # Task 45c: Drag at the drag strip (--drag-drive: AI drag drivers in both cars, goals of
     # 1, 2, 3 wins) through DragMode's update, new session, finish line and resetMatch
+    # (drives: started at the top of this script)
     for mode in ta drift drag; do
         keep "drive $mode" || continue
-        build rustyac cargo build --release --locked --quiet -p rustyac-game --bin rustyac
-        d=$root/drive_$mode; rm -rf "$d"; mkdir -p "$d"
-        layout=
-        if [ $mode = ta ]; then
-            car=ks_ferrari_f2004; track=spa; drive="--autodrive --duration 200"
-            session='NAME=Time Attack
-TYPE=5'
-        elif [ $mode = drag ]; then
-            car=bmw_m3_e30; track=ks_drag; layout=drag400; drive="--drag-drive --duration 120"
-            session='NAME=Drag Race
-TYPE=7
-MATCHES=3'
-        else
-            car=bmw_m3_e92_drift; track=drift; drive="--drift-drive --duration 25"
-            session='NAME=Drift
-TYPE=6'
-            printf '%s\n' '[ASSISTS]' IDEAL_LINE=0 AUTO_BLIP=1 STABILITY_CONTROL=0 AUTO_BRAKE=0 AUTO_SHIFTER=1 ABS=0 TRACTION_CONTROL=0 AUTO_CLUTCH=1 VISUALDAMAGE=0 DAMAGE=0 FUEL_RATE=1 TYRE_WEAR=1 TYRE_BLANKETS=0 SLIPSTREAM=1 > "$d/assists.ini"
-        fi
-        cat > "$d/race.ini" <<EOF
-[RACE]
-TRACK=$track
-CONFIG_TRACK=$layout
-MODEL=$car
-CARS=1
-[CAR_0]
-MODEL=$car
-SKIN=
-[SESSION_0]
-$session
-SPAWN_SET=START
-EOF
-        [ $mode = drag ] && sed -i 's/^CARS=1/CARS=2/' "$d/race.ini" && printf '%s\n' '[CAR_1]' MODEL=$car SKIN= '[SPECIAL_EVENT]' GUID=4545 '[CONDITION_0]' OBJECTIVE=1 '[CONDITION_1]' OBJECTIVE=2 '[CONDITION_2]' OBJECTIVE=3 >> "$d/race.ini"
-        [ $mode = drift ] && printf '%s\n' '[SPECIAL_EVENT]' GUID=4545 '[CONDITION_0]' OBJECTIVE=3 '[CONDITION_1]' OBJECTIVE=50 '[CONDITION_2]' OBJECTIVE=70 '[CONDITION_3]' OBJECTIVE=1000 >> "$d/race.ini"
-        rustyac target/release/rustyac.exe --headless --no-shm --no-audio --race-ini "$d/race.ini" $drive --race-seed 28000 --drawn-frames 45 --out-dir "$d/out" --track $track ${layout:+--layout $layout} --car $car > "$out/drive_$mode.txt" 2>&1
+        d=$root/drive_$mode
+        for p in $drives; do [ "${p%:*}" = $mode ] && wait "${p#*:}"; done
         frames=$(grep -cE "^(ta|dr|dg) " "$d/out/mode_frames.txt" 2>/dev/null)
         r=$("$CO" mode-micro --root "$root/modes" --mode-frames "$(cygpath -am "$d/out/mode_frames.txt")" 2>&1 | tail -n 1)
         if [ $mode = ta ]; then

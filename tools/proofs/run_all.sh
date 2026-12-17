@@ -29,13 +29,14 @@
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 all="physics fresh csp sound render gui python replays net browser ai_page shaders launcher dumps yebis_sweep"
-# the lanes, each one area after another, all lanes at once: two lanes load the game's code (the
-# render oracle's and the car oracle's), never two areas of one lane; the others never load it
-# (a render or GUI compare keeps about 1.5 of the 16 threads busy, Task P1). PROOF_LANES: other lanes;
+# the lanes, each one area after another, all lanes at once. The render oracle's areas stay in one lane
+# (two at once make its game side flaky); fresh and csp each have their own (Task Q4: the car oracle and
+# csp_oracle each write only their own scratch folder, CSP's cache one a run, Task Q2); a render or GUI
+# compare keeps about 1.5 of the 16 threads busy (Task P1). PROOF_LANES: other lanes;
 # a word <area>.<i> runs shard i of n of the area's cases (lib.sh's PROOF_SHARD, i from 1 to n, n the
 # number of such words in the lanes and the queue, PROOF_QUEUE below), merged into one row once every
 # lane is done
-lanes=${PROOF_LANES:-"render gui python yebis_sweep|fresh csp sound replays launcher|physics dumps shaders|net browser ai_page"}
+lanes=${PROOF_LANES:-"render gui python yebis_sweep|fresh|csp|physics dumps shaders sound replays launcher|net browser ai_page"}
 mode=full; tag=; changed=; want=; dry=; farm=; farm_fallback=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -178,15 +179,18 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -d "$(git rev-parse --show-toplevel 2> /d
 export CARGO_BUILD_JOBS=$jobs
 start_all=$(date +%s)
 
-# every program more than one area runs, built once here before any area starts (the areas skip
+# every program more than one lane runs, built once here before any area starts (the areas skip
 # what PROOF_BUILT names): no area relinks an exe another lane is running, and a source changed
-# during the run changes nothing in it
+# during the run changes nothing in it. csp_oracle too, though only csp runs it: csp is the longest lane,
+# and a lane builds with one job. What another lane alone runs (audio_oracle, and the render oracle when
+# no render area runs) its area builds while the others go on (Task Q4)
 cd "$repo" || exit 2
 built=
-for t in car_oracle chassis_compare render_oracle audio_oracle; do
+for t in car_oracle chassis_compare csp_oracle render_oracle; do
     case $t in
         car_oracle) uses="physics fresh csp replays" ;; chassis_compare) uses="physics fresh csp" ;;
-        render_oracle) uses="render gui python fresh yebis_sweep" ;; audio_oracle) uses="sound" ;;
+        csp_oracle) uses="csp" ;;
+        render_oracle) uses="render gui python yebis_sweep" ;;
     esac
     for u in $uses; do
         case " $pc_areas " in *" $u "*)
@@ -196,13 +200,12 @@ for t in car_oracle chassis_compare render_oracle audio_oracle; do
         esac
     done
 done
-case " $pc_areas " in *" fresh "*|*" sound "*|*" replays "*|*" browser "*|*" ai_page "*|*" dumps "*)
-    echo "building rustyac, replay_hash"
-    cargo build --release --locked --quiet -p rustyac-game --bin rustyac --bin replay_hash && built="$built rustyac replay_hash" ;;
-esac
-case " $pc_areas " in *" fresh "*|*" csp "*)
-    echo "building track_survey"
-    cargo build --release --locked --quiet -p rustyac-physics --bin track_survey && built="$built track_survey" ;;
+# in one cargo call: asked for apart, cargo compiles rustyac-physics once more for its own programs
+case " $pc_areas " in *" fresh "*|*" csp "*|*" sound "*|*" replays "*|*" browser "*|*" ai_page "*|*" dumps "*)
+    echo "building rustyac, replay_hash, track_survey, acd_check, inipp_flat"
+    cargo build --release --locked --quiet -p rustyac-game -p rustyac-physics --features rustyac-physics/lua \
+        --bin rustyac --bin replay_hash --bin track_survey --bin acd_check --bin inipp_flat 2> "$out/build.txt" &&
+        built="$built rustyac replay_hash track_survey acd_check inipp_flat" || cat "$out/build.txt" >&2 ;;
 esac
 case " $pc_areas " in *" launcher "*)
     echo "building rustyac-launcher"
@@ -310,6 +313,7 @@ LANES
     for a in $1; do merge "$a"; done
 }
 rm -f "$out"/rows/*.bad
+builds=$(( $(date +%s) - start_all ))
 # the farm half beside the PC's lanes (farm.sh)
 farm_pid=
 if [ -n "$farm_areas" ]; then farm_go > "$out/farm/go.txt" 2>&1 & farm_pid=$!; fi
@@ -427,5 +431,10 @@ n=$(grep -c '' "$out/vanished.txt")
 if [ "$n" -gt 0 ]; then printf '\n\033[31m%s cases vanished since the last %s run\033[0m (%s):\n' "$n" "$mode" "$out/vanished.txt"; sed 's/^/  /' "$out/vanished.txt"
 else printf '0 cases vanished since the last %s run\n' "$mode"; fi
 echo "end $(date +%s)" >> "$out/run.status"
-ls "$out"/rows/*.bad > /dev/null 2>&1 && exit 1
+# the run's line in the kept history (lock.sh, README.md): "builds" is the time before the first area
+res=passed; ! ls "$out"/rows/*.bad > /dev/null 2>&1 || res=failed
+proof_history "$repo" "$mode${changed:+ --changed}${farm:+ --farm}" "$areas" \
+    "$(for a in $areas; do cat "$out/rows/$a.row"; done | awk -F'|' '{ n += $3 } END { print n + 0 }')" \
+    "builds=$builds$(for a in $areas; do printf ' %s=%s' "$a" "$(cat "$out/rows/$a.secs" 2> /dev/null)"; done)" "$secs" "${proof_waited:-0}" $res
+[ $res = passed ] || exit 1
 pass_mark

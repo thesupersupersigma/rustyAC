@@ -6,7 +6,7 @@
 here=$(cd "$(dirname "$0")" && pwd)
 t=$here/../../target/lock_test
 rm -rf "$t"; mkdir -p "$t"; t=$(cd "$t" && pwd)
-export PROOF_LOCK_DIR=$t/proof.lock PROOF_SHORT_FLOOR=0
+export PROOF_LOCK_DIR=$t/proof.lock PROOF_SHORT_FLOOR=0 PROOF_HISTORY=$t/history.tsv
 unset PROOF_LOCKED PROOF_SHORT
 bad=0
 # run <name> <kind> <seconds>: a run of that kind in the background; <name>.on while it holds the lock
@@ -79,6 +79,8 @@ is "taken over once the program is gone" 100 s7
 wait
 run o1 short 5; wait
 has "a short run over its limit says so at its end" 'over the 3 s of one: run it as heavy' o1
+# the waits kept: h2's for h1 (at least 10 s), and none of h1, which waited for nobody
+if awk -F'\t' '$3 == "lock heavy" && $4 == "h2" && $8 >= 10 { f = 1 } $4 == "h1" || NF != 9 { b = 1 } END { exit !(f && !b) }' "$PROOF_HISTORY"; then echo "ok    the history keeps each wait"; else echo "WRONG the history: $(cat "$PROOF_HISTORY")"; bad=1; fi
 ls "$t"/proof.lock* > /dev/null 2>&1 && { echo "WRONG a lock is left: $(ls -d "$t"/proof.lock*)"; bad=1; }
 [ $bad = 0 ] && echo "all ok"
 exit $bad

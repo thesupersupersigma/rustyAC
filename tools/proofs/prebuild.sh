@@ -8,6 +8,7 @@
 #   manifest.txt   sha256 and path (from the repo root) of every program and file it needs, in
 #                  `sha256sum -c` form; such a run stops when one of them is not these bytes
 #   src/<tool>.txt what salt_of reads from git for tools/<tool> (its tree and diff)
+#   src/car_oracle.words the words of car_oracle's source (lib.sh's reads)
 #   tests/<name>.exe the test programs `cargo test --test <name>` would run
 #   dumps_tag      the release the dumps area holds this version against (its exe: target/proofs/old_exe)
 #   bash tools/proofs/prebuild.sh
@@ -58,6 +59,7 @@ for d in tools/*/Cargo.toml; do
     t=$(basename "$(dirname "$d")")
     { git ls-tree -r HEAD -- "tools/$t" | grep -v 'Cargo\.lock$'; git diff HEAD -- "tools/$t" ":!tools/$t/Cargo.lock"; } > $p/src/$t.txt
 done
+grep -rhoE '[A-Za-z0-9_.-]+' tools/car_oracle/src | sort -u > $p/src/car_oracle.words
 # shellcheck disable=SC2086
 sha256sum $files > $p/manifest.txt
 echo "$(grep -c '' $p/manifest.txt) files in $p/manifest.txt, $(du -csh $files | tail -n 1 | cut -f1)"
