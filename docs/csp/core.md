@@ -4692,6 +4692,23 @@ step with STRICT on, not a timing run; `--ai-cars 20` is the way to a grid), ite
 **Resume here (Resume 48):** S14's step 0 thermal and engine_rpm differences (tc_all's and tc_thermal's rows
 beside it), then items 5 to 8 of Resume 47.
 
+### C5l Resume 48: the moved pins, S14's owners
+
+**The two repinned rows (item 1).** Both test cars' tyres are VERSION 10, so every wheel of every step
+takes row 8 (`addTyreForcesV10`, +0x6a84a0; the game's breaks: tc_all 16000 entries in 4000 steps, tc_thermal
+15857), which is not ported. Under B3 `csp::tyre_loop` ran CSP's driver on them up to row 8's call and stopped
+there (`tyre_force::end` returns false): **no tyre force at all**, a car that sinks onto its body. Before B3
+they ran acs's tyre step (wrong, pinned, but drivable).
+- `tc_all`: before B3 step 0 `world_matrix[3]` (game -0.9870495, port -0.9870496); with B3 the missing forces
+  happened to leave [3] equal at step 0 and [4] became first (-1.2813062e-7 / -1.2841302e-7). B3 made it worse.
+- `tc_thermal`: the same no-force path; its first member stayed [3], only the value moved (-0.9870507 before
+  B3, -0.9870501 with it). A pin names the member, not the value, so the row stayed EXPECTED.
+- **Fix:** `CspTyres::load` returns `None` for tyres of `[HEADER] VERSION` 10 or more, with one log line
+  ("... VERSION 10 (row 8, addTyreForcesV10, not ported): acs's tyre step instead"), until row 8 is ported.
+  Both rows are back on their pre-B3 values exactly (tc_thermal -0.9870507 as in Resume 14), repinned on
+  step 0 `world_matrix[3]` with row 8 as the cause; S14 (row 8 entries 0) is unchanged. VRC alpha 2026 takes
+  row 8 too, so it is on acs's tyre step under `--csp-core` as well.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:

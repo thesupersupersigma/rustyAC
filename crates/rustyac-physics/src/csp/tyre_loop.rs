@@ -149,6 +149,12 @@ impl CspTyres {
             return Ok(None);
         }
         let extended = Extended::load(&tyres, &susp, false, true);
+        if extended.header_version >= 10 {
+            // shortcut: row 8 (addTyreForcesV10, +0x6a84a0) is not ported and would leave the car with no tyre
+            // forces; such a car keeps acs's tyre step until row 8 is in (C5l Resume 48)
+            eprintln!("CSP tyre step: {car_id}'s tyres are VERSION {} (row 8, addTyreForcesV10, not ported): acs's tyre step instead", extended.header_version);
+            return Ok(None);
+        }
         let smooth = super::tyre_ext::values(&tyres, "_EXTENSION", "SMOOTH_LOAD_SENS").is_none_or(|v| inipp::truthy(v.first()));
         let file = |name: &str| crate::data::read(&data_path.join(name)).ok().flatten();
         // shortcut: AC's isTyreLegal answers yes (no race restricts the compounds); upgrade with the server's LEGAL_TYRES
