@@ -83,6 +83,9 @@ pub struct Timing {
     /// Task 33: the last step's own time (`PhysicsEngine::step` alone), ms, as
     /// `PhysicsDriveThread::run` 0x140123150 measures it for `occupancy`
     pub last_step_ms: f64,
+    /// `sim.step` alone over the paced steps: mean and 99th percentile, microseconds (C5l Resume 48)
+    pub physics_mean_us: f64,
+    pub physics_p99_us: f64,
     /// Task 33: `physicsLateLoops`: the times the steps fell more than one step behind and had
     /// to catch up, after the first 30 s of the physics clock (one a run of late steps)
     pub late_loops: u32,
@@ -115,6 +118,7 @@ impl Timing {
         format!(
             "physics: {} steps in {:.3} s of wall time = {:.2} Hz (AC: 333.33), simulated - wall = {:+.3} ms\n\
              \x20        step time min / avg / max = {:.3} / {:.3} / {:.3} ms (the slowest: step {}, at {:.2} s, {})\n\
+             \x20        the physics step alone (paced) mean / 99 % = {:.3} / {:.3} ms\n\
              \x20        start after due time avg / max = {:.3} / {:.3} ms (the latest: step {}, at {:.2} s); more than 1 ms late: {} steps, more than a whole step (3 ms): {}\n\
              \x20        schedule restarts (over 100 ms behind): {}; spawn-sequence steps run unpaced: {}",
             self.paced_steps,
@@ -127,6 +131,8 @@ impl Timing {
             self.step_max_at,
             self.step_max_at as f64 * 0.003,
             if self.step_max_paced { "paced" } else { "in a spawn sequence, unpaced" },
+            self.physics_mean_us / 1000.0,
+            self.physics_p99_us / 1000.0,
             self.late_avg_us() / 1000.0,
             self.late_max_us / 1000.0,
             self.late_max_at,
@@ -396,6 +402,8 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
     let mut n: u32 = 0;
     let mut fresh = true;
     let mut timing = Timing { step_min_us: f64::MAX, ..Timing::default() };
+    // shortcut: every paced step's time is kept (1.3 KB a second of driving), a histogram if runs grow to days
+    let mut physics_us: Vec<f32> = Vec::new();
     let mut was_paused = false;
     let mut replay_at = 0;
     let mut drive_start = sim.steps;
@@ -617,6 +625,9 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
         // must not raise "CPU OCCUPANCY > 99%")
         if !config.video {
             timing.last_step_ms = begin.elapsed().as_secs_f64() * 1000.0;
+            if !burst {
+                physics_us.push(timing.last_step_ms as f32 * 1000.0);
+            }
         }
         if let Some(steam) = &mut steam {
             steam.events(&mut sim);
@@ -794,6 +805,11 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
     }
     if timing.step_min_us == f64::MAX {
         timing.step_min_us = 0.0;
+    }
+    if !physics_us.is_empty() {
+        timing.physics_mean_us = physics_us.iter().map(|&t| t as f64).sum::<f64>() / physics_us.len() as f64;
+        physics_us.sort_unstable_by(f32::total_cmp);
+        timing.physics_p99_us = physics_us[(physics_us.len() * 99 / 100).min(physics_us.len() - 1)] as f64;
     }
     *shared.timing.lock().unwrap() = timing;
     *shared.ff_report.lock().unwrap() = sim.car.device.source.ff_report();
