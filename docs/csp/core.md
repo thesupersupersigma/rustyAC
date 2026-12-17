@@ -4709,6 +4709,76 @@ they ran acs's tyre step (wrong, pinned, but drivable).
   step 0 `world_matrix[3]` with row 8 as the cause; S14 (row 8 entries 0) is unchanged. VRC alpha 2026 takes
   row 8 too, so it is on acs's tyre step under `--csp-core` as well.
 
+**S14 step 0 (item 2).**
+- Thermal practical temperature +0x4e8 / +0x4e4 (26.000122 game, 26.000046 port): **tyre path, fixed.** The
+  thermal model (Tyre+0x420) reads its car at model+0xd0 = Tyre+0x4f0 (`Thermal::add_input` sets `HeatIn.car`
+  from it; without a car `tyre_heat::add_thermal_input` heats against 26.0 instead of the road's 30).
+  `record::link_car` set Tyre+0x640 but not +0x4f0; the game holds the same car pointer in both. Now both are set.
+  `tyre_thermal_states` no longer differs at step 0 (the first thermal difference is step 2's thermal input,
+  after the body moved).
+- `engine_rpm` 3.3051593 game / 3.3055284 port: **CSP's `Engine::step` detour** (acs 0x1402880e0 → +0x5cbdc0
+  → +0x5bdfa0, physics_powertrain_aero.md; coverage row 51 "Engine extension", survey task C4b-3, Phase 1b
+  powertrain). Not the tyre path: every Tyre value is equal through step 1 and the wheel speeds are equal at
+  step 1; S14's engine.ini and drivetrain.ini have no CSP sections, and what C4a/R34 found (turbo density
+  1.1839, starter torque 20) is ported. The nine other BDC rows (below) show the shape: the game's step-0 value
+  is 3.3051593 for `LIMITER` 7800-7900 (S14, miata, r32, s13) and 3.3473868 for 8000-8700 (aristo, 350z, e36,
+  altezza, ae86, rx7), every car `INERTIA=0.13`, `MINIMUM=900`; the port gives 3.3055284 for all of them. So
+  the detour starts the engine from a value that depends on the rev limiter. Which part of the detour it is
+  was not narrowed. S14's pin stays here.
+- Display only, and who fills them (not physics; neither side's step reads them):
+  - `tyre_surface_def` `sector_id` 26 / 0 and `collision_category` 1 / 0: the game copies acs's SurfaceDef
+    through `getPhysicsState`; rustyAC's view fill on the CSP path leaves those two fields at 0.
+  - `normalized_spline_position`, `ground_plane`, and the low-passed `acc_g` / `wheel_angular_speed`: CSP's
+    `getPhysicsState` hook (+0x590220).
+  - `ride_height`: `Car::computeRideHeight`'s CSP detour (+0x5972b0); rustyAC's view also differs on Vanilla.
+  - `anti_squat` 0.30671757 / 0.31672966: `RaceEngineer::getAntiSquat`, player car only (telemetry.md);
+    rustyAC's view also differs on Vanilla.
+
+**S14 step 1 (item 3).** The first member is `world_matrix[4]` (2.2623846e-5 game / 2.2968368e-5 port). Step 1
+differs only in the body (world and suspension matrices, velocities, `acc_g`, `body_work_volume`); the tyre
+members (load, slip, dy, mz, nd_slip, wheel speed) first differ at step 2, after the body. Ruled out:
+`TORQUE_MODE_EX` (read at +0x7ee46b, 0 = acs's), the `Suspension::addForceAtPos` hook (+0x118a2d0, steer
+torque only), and axle torque reaction (S14 is DWB at both ends). The owner was not named in the one session
+allowed. Step 0's `engine_rpm` comes first, so the pin does not move.
+
+**Off-road join (item 5).** `r43/join43.sh 11` with `OWN=1` (the port's own builders carried) on the two
+off-road tapes, S14 swapped in (`re/scratch/taskC5l/r48/q48.sh`, surfaces by `r48/surf.py` from the game's
+states):
+- `collide_spa_kerb_strike` 5300 steps: 21200 checks, **0 differ**; grass (0.6, invalid) 14503 wheel-steps,
+  track asphalt (0.98) 6697.
+- `collide_spa_wall_gravel` 6600 steps: 26400 checks, **0 differ**; run-off `OUT` (0.96, invalid) 10943,
+  grip-1.0 road 6558, asphalt (0.98) 6294, grass 2605.
+- Not reached: kerb and sand/gravel. Spa has no sand or gravel surface at all (its surfaces.ini: asphalts,
+  CURB/KERB/GRILLE/BLOCK-CONCR with kerb.wav, carpet, grass cuts, OUT); the two tapes were recorded with the
+  F2004, and the S14 on the same inputs leaves the line before the kerbs. Covering them needs an S14 tape
+  over a kerb, and a track with a SAND surface in CSP's oracle.
+
+**Step time (item 6).** Under `--csp-core` the live game turns CSP's core away on any track with loose
+objects (`csp::choose_core`: the session's `track_objects` is always on outside replays), which is Spa,
+Monza, Vallelunga, Red Bull Ring, Brands Hatch. On those the run is Vanilla's physics. The rows and joins
+replay tapes, whose header has no objects, so they do run the core. Magione and Imola have none and run it.
+Measured there (`r48/time48.sh`, quiet lock, `RUSTYAC_CSP_STRICT` unset, S14, `--autodrive`, 60 s headless;
+the report's new line "the physics step alone (paced) mean / 99 %"):
+
+| cars | mean | 99 % | rate | Vanilla on Spa (the core turned away), for scale |
+|---|---|---|---|---|
+| 1 | 0.487 ms | 0.940 ms | 333.33 Hz | 0.106 / 0.176 ms |
+| 20 | **7.977 ms** | **12.286 ms** | 123.5 Hz, 35 s behind after 56 s | 0.833 / 1.532 ms |
+
+One car is well inside 3 ms; twenty are not (about 0.4 ms a CSP car a step, against 0.04 Vanilla). The cost is
+the driver itself (Resume 44: 125 us a wheel strict-off then, 35 us the target); making it fit is speed work for
+a later resume.
+
+**Super's drive (item 7).** Resume 47's drive on Spa was therefore Vanilla's physics with CSP's data (the
+`CSP:` banner says so). Started here once with a window, 10 s with `--autodrive` on Magione: no crash, the
+car pulled away (59.9 km/h in second gear at the end). Command: `target\release\rustyac.exe --csp --csp-core
+--car bdc_streetspec_s14_v4 --track magione` (or `--track imola`).
+
+**The nine other BDC cars (item 9),** `r48/rows.sh` (csp.sh's row case, `RUSTYAC_CSP_STRICT=1`): every one
+has row 8 entries 0, and the same first difference, step 0 `engine_rpm` (owner: the Engine detour above),
+then the view-only `tyre_surface_def` fields; 636-639 of 1106 values equal at every step. Not pinned (they have
+no csp case yet).
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
