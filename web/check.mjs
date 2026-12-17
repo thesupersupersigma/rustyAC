@@ -25,6 +25,8 @@
 //                                       not by closing it
 //        [--freeze 30@60]               30 s into the drive the page is frozen for 60 s (what
 //                                       a tab in the background or a sleeping laptop gets)
+//        [--cpu-profile <file>]         Chrome's CPU profile of the drive (after its first 5 s),
+//                                       a .cpuprofile file (DevTools' Performance panel reads it)
 //        [--menu]          do not wait for a drive: the menu with its content is enough
 //        [--launcher]      do not wait for a drive: AC's launcher in the page (?launcher=1) is enough
 //        [--script <file.js>]   run that file's text in the page at the end (the body of an
@@ -404,7 +406,16 @@ try {
       writeFileSync(resolve(shots, 'keys_start.jpg'), Buffer.from(data, 'base64'));
     }
     const [freezeAt, freezeFor] = option('--freeze', '').split('@').map(Number);
+    const cpuProfile = option('--cpu-profile');
+    let profiling = false;
     while (Date.now() < until) {
+      // (the drive's first 5 s hold the shader compiles)
+      if (cpuProfile && !profiling && Date.now() - drivingSince > 5000) {
+        await send('Profiler.enable');
+        await send('Profiler.setSamplingInterval', { interval: 200 });
+        await send('Profiler.start');
+        profiling = true;
+      }
       await sleep(250);
       now = await page();
       const drove = (Date.now() - drivingSince) / 1000;
@@ -443,6 +454,7 @@ try {
       }
       if (now.state !== 'driving') break;
     }
+    if (profiling) writeFileSync(resolve(cpuProfile), JSON.stringify((await answered(send('Profiler.stop'))).profile));
     const wantKeys = option('--keys', '').split(',').filter(Boolean);
     if (wantKeys.length && now.state === 'driving') {
       const shown = () => evaluate("['hud-tc', 'hud-abs', 'hud-bias'].map((id) => document.getElementById(id).textContent).join(' | ') + '  note: ' + (document.getElementById('hud-note').hidden ? '' : document.getElementById('hud-note').textContent)");
