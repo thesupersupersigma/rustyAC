@@ -192,6 +192,8 @@ pub fn link_car(heap: &mut Heap, e: usize, c: &CarImages) {
     heap.set_ptr(car + 0x138, c.physics);
     for w in 0..4 {
         heap.set_ptr(c.tyre(w) + 0x640, car);
+        // the thermal model's car (Tyre+0x420+0xd0): addThermalInput takes the road's temperature only with one
+        heap.set_ptr(c.tyre(w) + 0x4f0, car);
     }
     for (at, p) in [(0x308, 0), (0x310, 0), (0x318, car), (0x320, avatar)] {
         heap.set_ptr(e + at, p);
