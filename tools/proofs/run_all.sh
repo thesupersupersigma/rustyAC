@@ -30,13 +30,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 all="physics fresh csp sound render gui python replays net browser ai_page shaders launcher dumps yebis_sweep"
 # the lanes, each one area after another, all lanes at once. The render oracle's areas stay in one lane
-# (two at once make its game side flaky); fresh and csp each have their own (Task Q4: the car oracle and
-# csp_oracle each write only their own scratch folder, CSP's cache one a run, Task Q2); a render or GUI
+# (two at once make its game side flaky); fresh has its own and csp, the longest, two (Task Q4: the car oracle
+# and csp_oracle each write only their own scratch folder, CSP's cache one a run, Task Q2); a render or GUI
 # compare keeps about 1.5 of the 16 threads busy (Task P1). PROOF_LANES: other lanes;
 # a word <area>.<i> runs shard i of n of the area's cases (lib.sh's PROOF_SHARD, i from 1 to n, n the
 # number of such words in the lanes and the queue, PROOF_QUEUE below), merged into one row once every
 # lane is done
-lanes=${PROOF_LANES:-"render gui python yebis_sweep|fresh|csp|physics dumps shaders sound replays launcher|net browser ai_page"}
+lanes=${PROOF_LANES:-"render gui python yebis_sweep|fresh|csp.1|csp.2|physics dumps shaders sound replays launcher net|browser ai_page"}
 mode=full; tag=; changed=; want=; dry=; farm=; farm_fallback=
 while [ $# -gt 0 ]; do
     case "$1" in

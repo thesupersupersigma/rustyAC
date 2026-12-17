@@ -142,9 +142,9 @@ here. Today's keys stay, so `fresh` records nothing again after a move.
 Every program more than one lane runs (car_oracle, chassis_compare, the render oracle, rustyac.exe,
 replay_hash, track_survey, rustyac-launcher) is built once before any area starts, with 8 jobs (4 while
 `../rustyAC-web` exists), so no area relinks an exe another lane is running; what one lane alone runs its area
-builds. Then five lanes run side by side, the areas of a lane one after the other:
-`render gui python yebis_sweep` (the render oracle), `fresh`, `csp`, `physics dumps shaders sound replays launcher`
-and `net browser ai_page` (never loads the game's code); the lanes share the build jobs. `fresh`'s drives that run
+builds. Then six lanes run side by side, the areas of a lane one after the other:
+`render gui python yebis_sweep` (the render oracle), `fresh`, `csp.1` and `csp.2` (two halves of its cases), `physics dumps shaders sound replays launcher
+net` and `browser ai_page` (never loads the game's code); the lanes share the build jobs. `fresh`'s drives that run
 by the clock (`drive ta`, 200 s, `drag`, `drift`) go in the background from its start. Each area writes `times.tsv`
 (seconds per case). A case that
 cannot run is never dropped: the area counts it as skipped with its reason, and the run prints
