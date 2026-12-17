@@ -74,6 +74,11 @@ pub unsafe fn enter_prologue(context: usize, step: usize) {
             let bytes = std::slice::from_raw_parts(e as *const u8, 0x6f0);
             std::fs::write(format!("{prefix}_{}_{step}.bin", i.car_index), bytes).unwrap();
         }
+        // and every wheel's Tyre (tyre_image::SIZE bytes), for B3's loop (C5l Resume 47)
+        if steps.split(',').any(|s| s.trim().parse() == Ok(step)) {
+            let bytes = std::slice::from_raw_parts(t as *const u8, rustyac_physics::csp::tyre_image::SIZE);
+            std::fs::write(format!("{prefix}_t{w}_{}_{step}.bin", i.car_index), bytes).unwrap();
+        }
     }
     // noblanket: PhysicsEngine::allowTyreBlankets (car+0x138 → +0xb8) off for the run, the reset's gate
     if keys.split(',').any(|k| k == "noblanket") && car != 0 {
