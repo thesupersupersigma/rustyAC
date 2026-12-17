@@ -18,6 +18,17 @@ proof_short_limit=${PROOF_SHORT_LIMIT:-120}
 # csp_oracle run's peak: 0.6 GB for a join, 2.1 GB for the largest case of csp.sh, Task Q2)
 proof_short_floor=${PROOF_SHORT_FLOOR:-10}
 
+# proof_history <repo> <what it was> <areas or what it ran> <cases> <each area's seconds> <wall clock s>
+# <s waiting for the lock> <passed|failed|->: one line, tab-separated, at the end of history.tsv in the git
+# store both checkouts share (README.md); PROOF_HISTORY: another file; none without git (the proof farm)
+proof_history() {
+    h=${PROOF_HISTORY:-$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2> /dev/null)/rustyac-proofs/history.tsv}
+    [ "$h" != /rustyac-proofs/history.tsv ] && mkdir -p "$(dirname "$h")" || return 0
+    [ -s "$h" ] || printf 'date\tcheckout\tmode\tareas\tcases\tarea seconds\twall s\tlock wait s\tresult\n' > "$h"
+    c=$(basename "$1"); shift
+    (IFS=$'\t'; printf '%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"$'\t'"$c"$'\t'"$*") >> "$h"
+}
+
 proof_unlock() {
     [ -n "$proof_lock_mine" ] || return 0
     rm -rf "$proof_lock_mine"
@@ -146,7 +157,8 @@ proof_lock() {
     mkdir -p "$(dirname "$proof_lock_dir")"
     lock_said=-60 lock_from=$SECONDS lock_cpu=
     until proof_try "$@"; do proof_waiting; sleep 2; done
-    lock_from=$SECONDS
+    proof_waited=$((SECONDS - lock_from)) lock_from=$SECONDS
+    [ "$proof_waited" -lt 5 ] || proof_history "$1" "lock $3" "$2" - - - "$proof_waited" -
     export PROOF_LOCKED=$3
     trap proof_unlock EXIT
     trap 'exit 130' INT TERM
@@ -159,6 +171,7 @@ proof_quiet_on() {
     true 2> /dev/null > "$proof_lock_dir/quiet.$$" || return 0
     lock_said=-60 lock_from=$SECONDS lock_cpu= lock_why=", before a quiet case"
     while proof_held "$proof_lock_dir.short.1" || proof_held "$proof_lock_dir.short.2"; do proof_waiting; sleep 2; done
+    [ $((SECONDS - lock_from)) -lt 5 ] || proof_history "${repo:-$PWD}" "lock quiet case" "${area:--}" - - - $((SECONDS - lock_from)) -
 }
 proof_quiet_off() { rm -f "$proof_lock_dir/quiet.$$"; }
 

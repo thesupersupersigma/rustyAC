@@ -48,6 +48,52 @@ compare_dirs() {
     rm -rf "$rec"
 }
 
+# the drives of part modes (Task 45b, below) run in real time on a thread or two: they start here, in the
+# background, and are judged in their place
+drives=
+case " $parts " in *" modes "*)
+    # the render oracle (two cases near the end) builds beside them, unless run_all.sh built it
+    ! { keep "drive drift" || keep "cameras boundaries"; } || (tool render_oracle) 2> "$out/render_oracle.txt" &
+    for mode in ta drift drag; do
+        keep "drive $mode" || continue
+        build rustyac cargo build --release --locked --quiet -p rustyac-game --bin rustyac
+        d=$root/drive_$mode; rm -rf "$d"; mkdir -p "$d"
+        layout=
+        if [ $mode = ta ]; then
+            car=ks_ferrari_f2004; track=spa; drive="--autodrive --duration 200"
+            session='NAME=Time Attack
+TYPE=5'
+        elif [ $mode = drag ]; then
+            car=bmw_m3_e30; track=ks_drag; layout=drag400; drive="--drag-drive --duration 120"
+            session='NAME=Drag Race
+TYPE=7
+MATCHES=3'
+        else
+            car=bmw_m3_e92_drift; track=drift; drive="--drift-drive --duration 25"
+            session='NAME=Drift
+TYPE=6'
+            printf '%s\n' '[ASSISTS]' IDEAL_LINE=0 AUTO_BLIP=1 STABILITY_CONTROL=0 AUTO_BRAKE=0 AUTO_SHIFTER=1 ABS=0 TRACTION_CONTROL=0 AUTO_CLUTCH=1 VISUALDAMAGE=0 DAMAGE=0 FUEL_RATE=1 TYRE_WEAR=1 TYRE_BLANKETS=0 SLIPSTREAM=1 > "$d/assists.ini"
+        fi
+        cat > "$d/race.ini" <<EOF
+[RACE]
+TRACK=$track
+CONFIG_TRACK=$layout
+MODEL=$car
+CARS=1
+[CAR_0]
+MODEL=$car
+SKIN=
+[SESSION_0]
+$session
+SPAWN_SET=START
+EOF
+        [ $mode = drag ] && sed -i 's/^CARS=1/CARS=2/' "$d/race.ini" && printf '%s\n' '[CAR_1]' MODEL=$car SKIN= '[SPECIAL_EVENT]' GUID=4545 '[CONDITION_0]' OBJECTIVE=1 '[CONDITION_1]' OBJECTIVE=2 '[CONDITION_2]' OBJECTIVE=3 >> "$d/race.ini"
+        [ $mode = drift ] && printf '%s\n' '[SPECIAL_EVENT]' GUID=4545 '[CONDITION_0]' OBJECTIVE=3 '[CONDITION_1]' OBJECTIVE=50 '[CONDITION_2]' OBJECTIVE=70 '[CONDITION_3]' OBJECTIVE=1000 >> "$d/race.ini"
+        rustyac target/release/rustyac.exe --headless --no-shm --no-audio --race-ini "$d/race.ini" $drive --race-seed 28000 --drawn-frames 45 --out-dir "$d/out" --track $track ${layout:+--layout $layout} --car $car > "$out/drive_$mode.txt" 2>&1 &
+        drives="$drives $mode:$!"
+    done
+esac
+
 if part car; then  # Task 9-13: every flat-road scenario of the F2004
     keep car && record f2004 all
     compare_dirs
@@ -180,7 +226,7 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         d=$root/cameras/$seed
         mkdir -p "$d"
         "$CO" start-camera-micro --seed "$seed" --steps 60000 --root "$d" > "$out/cameras_$seed.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example start_camera_check -- "$d/start_camera.tape" "$d/free_camera.tape" "$d/driving_camera.tape" "$d/track_camera.tape" "$ac" "$d/random_camera.tape" "$seed" "$d/orbit_camera.tape" "$d/trackir_init.tape" >> "$out/cameras_$seed.txt" 2>&1
+        example start_camera_check "$d/start_camera.tape" "$d/free_camera.tape" "$d/driving_camera.tape" "$d/track_camera.tape" "$ac" "$d/random_camera.tape" "$seed" "$d/orbit_camera.tape" "$d/trackir_init.tape" >> "$out/cameras_$seed.txt" 2>&1
         for what in "start camera" "free camera" "driving cameras" "track cameras" "random camera" "orbit cameras" "trackir start"; do
             r=$(grep "^$what: " "$out/cameras_$seed.txt")
             case "$r" in *IDENTICAL*) verdict "cameras $seed $what" IDENTICAL ;; *) verdict "cameras $seed $what" DIFFERENT "${r:-no result}" ;; esac
@@ -198,7 +244,7 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         d=$root/steam/$seed
         mkdir -p "$d"
         "$CO" steam-micro --seed "$seed" --root "$d" > "$out/steam_$seed.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example steam_check -- "$d/steam.tape" "$seed" >> "$out/steam_$seed.txt" 2>&1
+        example steam_check "$d/steam.tape" "$seed" >> "$out/steam_$seed.txt" 2>&1
         r=$(grep '^steam start: ' "$out/steam_$seed.txt" | tail -1)
         case "$r" in *IDENTICAL*) verdict "steam $seed" IDENTICAL "$r" ;; *) verdict "steam $seed" DIFFERENT "${r:-no result}" ;; esac
     done
@@ -208,7 +254,7 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         d=$root/mirror/$seed
         mkdir -p "$d"
         "$CO" mirror-micro --seed "$seed" --root "$d" > "$out/mirror_$seed.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example mirror_check -- "$d/mirror.tape" "$seed" >> "$out/mirror_$seed.txt" 2>&1
+        example mirror_check "$d/mirror.tape" "$seed" >> "$out/mirror_$seed.txt" 2>&1
         r=$(grep '^virtual mirror: ' "$out/mirror_$seed.txt" | tail -1)
         case "$r" in *IDENTICAL*) verdict "mirror $seed" IDENTICAL "$r" ;; *) verdict "mirror $seed" DIFFERENT "${r:-no result}" ;; esac
     done
@@ -218,7 +264,7 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         d=$root/achievements/$seed
         mkdir -p "$d"
         "$CO" achievements-micro --seed "$seed" --root "$(cygpath -am "$d")" > "$out/achievements_$seed.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example achievements_check -- "$d/achievements.tape" "$d/port" "$ac" >> "$out/achievements_$seed.txt" 2>&1
+        example achievements_check "$d/achievements.tape" "$d/port" "$ac" >> "$out/achievements_$seed.txt" 2>&1
         r=$(grep -E '^(IDENTICAL|DIFFERENT)' "$out/achievements_$seed.txt" | tail -1)
         case "$r" in IDENTICAL*) verdict "achievements $seed" IDENTICAL "$r" ;; *) verdict "achievements $seed" DIFFERENT "${r:-no result}" ;; esac
     done
@@ -233,7 +279,7 @@ if part clutch && keep clutch; then
     "$CO" multi --scenario ai_handover_manual --track magione --steps 10000 --threads 0,1,8 --out "$d/ai" --root "$root" >> "$out/clutch.txt" 2>&1
     n=$(grep -cE '^ai_handover_manual threads [0-9]+: IDENTICAL' "$out/clutch.txt")
     [ "$n" = 3 ] && ! grep -q DIFFERENT "$out/clutch.txt" && verdict "clutch ai_handover_manual" IDENTICAL || verdict "clutch ai_handover_manual" DIFFERENT "$(why "$out/clutch.txt" 'DIFFERENT|rror|panic')"
-    cargo run --release --locked --quiet -p rustyac-game --example clutch_check -- "$d/clutch.tape" "$d/ai/ai_handover_manual.mcrec" >> "$out/clutch.txt" 2>&1
+    example clutch_check "$d/clutch.tape" "$d/ai/ai_handover_manual.mcrec" >> "$out/clutch.txt" 2>&1
     for what in "clutch server" "clutch ai"; do
         r=$(grep "^$what: " "$out/clutch.txt")
         case "$r" in *IDENTICAL*) verdict "$what" IDENTICAL "$r" ;; *) verdict "$what" DIFFERENT "${r:-$(why "$out/clutch.txt" 'rror|panic')}" ;; esac
@@ -257,10 +303,10 @@ if part ffb && keep ffb; then
         CAR_ORACLE_DAMPER="$k" CAR_ORACLE_FF="$(cygpath -am "$d")/forces.txt" "$CO" run --track spa --scenario spa_lap --car ks_ferrari_f2004 --out "$d/drive" --root "$root" >> "$out/ffb.txt" 2>&1
         rm -rf "$d/drive"
         "$CO" ff-micro --root "$(cygpath -am "$d")" >> "$out/ffb.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example ffb_check -- "$d/ff.tape" >> "$out/ffb.txt" 2>&1
+        example ffb_check "$d/ff.tape" >> "$out/ffb.txt" 2>&1
     done
     "$CO" fanatec-micro --root "$(cygpath -am "$root/ffb/fanatec")" >> "$out/ffb.txt" 2>&1
-    cargo run --release --locked --quiet -p rustyac-game --example fanatec_check -- "$root/ffb/fanatec/fanatec.tape" >> "$out/ffb.txt" 2>&1
+    example fanatec_check "$root/ffb/fanatec/fanatec.tape" >> "$out/ffb.txt" 2>&1
     # Task R3: the gyro's and the low-speed force's keys, read by the game's PhysicsEngine constructor
     # from 60 files, and a lap with ENABLE_GYRO=1, SPEED_KMH=400, MIN_VALUE=0.3 step by step
     "$CO" ff-keys-micro --root "$(cygpath -am "$root/ffb/keys")" >> "$out/ffb.txt" 2>&1
@@ -297,42 +343,11 @@ if part modes; then  # Task 45: special-event files and goals, hotlap, Time Atta
     # state with the goal messages), each drift step through DriftModeComponent::step.
     # Task 45c: Drag at the drag strip (--drag-drive: AI drag drivers in both cars, goals of
     # 1, 2, 3 wins) through DragMode's update, new session, finish line and resetMatch
+    # (drives: started at the top of this script)
     for mode in ta drift drag; do
         keep "drive $mode" || continue
-        build rustyac cargo build --release --locked --quiet -p rustyac-game --bin rustyac
-        d=$root/drive_$mode; rm -rf "$d"; mkdir -p "$d"
-        layout=
-        if [ $mode = ta ]; then
-            car=ks_ferrari_f2004; track=spa; drive="--autodrive --duration 200"
-            session='NAME=Time Attack
-TYPE=5'
-        elif [ $mode = drag ]; then
-            car=bmw_m3_e30; track=ks_drag; layout=drag400; drive="--drag-drive --duration 120"
-            session='NAME=Drag Race
-TYPE=7
-MATCHES=3'
-        else
-            car=bmw_m3_e92_drift; track=drift; drive="--drift-drive --duration 25"
-            session='NAME=Drift
-TYPE=6'
-            printf '%s\n' '[ASSISTS]' IDEAL_LINE=0 AUTO_BLIP=1 STABILITY_CONTROL=0 AUTO_BRAKE=0 AUTO_SHIFTER=1 ABS=0 TRACTION_CONTROL=0 AUTO_CLUTCH=1 VISUALDAMAGE=0 DAMAGE=0 FUEL_RATE=1 TYRE_WEAR=1 TYRE_BLANKETS=0 SLIPSTREAM=1 > "$d/assists.ini"
-        fi
-        cat > "$d/race.ini" <<EOF
-[RACE]
-TRACK=$track
-CONFIG_TRACK=$layout
-MODEL=$car
-CARS=1
-[CAR_0]
-MODEL=$car
-SKIN=
-[SESSION_0]
-$session
-SPAWN_SET=START
-EOF
-        [ $mode = drag ] && sed -i 's/^CARS=1/CARS=2/' "$d/race.ini" && printf '%s\n' '[CAR_1]' MODEL=$car SKIN= '[SPECIAL_EVENT]' GUID=4545 '[CONDITION_0]' OBJECTIVE=1 '[CONDITION_1]' OBJECTIVE=2 '[CONDITION_2]' OBJECTIVE=3 >> "$d/race.ini"
-        [ $mode = drift ] && printf '%s\n' '[SPECIAL_EVENT]' GUID=4545 '[CONDITION_0]' OBJECTIVE=3 '[CONDITION_1]' OBJECTIVE=50 '[CONDITION_2]' OBJECTIVE=70 '[CONDITION_3]' OBJECTIVE=1000 >> "$d/race.ini"
-        rustyac target/release/rustyac.exe --headless --no-shm --no-audio --race-ini "$d/race.ini" $drive --race-seed 28000 --drawn-frames 45 --out-dir "$d/out" --track $track ${layout:+--layout $layout} --car $car > "$out/drive_$mode.txt" 2>&1
+        d=$root/drive_$mode
+        for p in $drives; do [ "${p%:*}" = $mode ] && wait "${p#*:}"; done
         frames=$(grep -cE "^(ta|dr|dg) " "$d/out/mode_frames.txt" 2>/dev/null)
         r=$("$CO" mode-micro --root "$root/modes" --mode-frames "$(cygpath -am "$d/out/mode_frames.txt")" 2>&1 | tail -n 1)
         if [ $mode = ta ]; then

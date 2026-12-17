@@ -115,25 +115,45 @@ salt_of() {
 # (docs/proof_farm.md, F2). A result made on one path never stands in for the other.
 maths_path=$(python -c "import ctypes; print('FMA3' if ctypes.CDLL('msvcr120')._set_FMA3_enable(1) else 'SSE2')")
 [ -n "$maths_path" ] || { echo "MSVCR120.dll's maths path is unknown (python, ctypes, msvcr120.dll)" >&2; exit 2; }
-# install_key: the game's files every case may read: acs.exe's bytes and the names, sizes and
-# times of system/, content/cars and content/tracks, and the maths path when it is not FMA3 (so
-# the PC's keys stay what they were); once an area, here (its callers run in $(...) subshells,
-# which would each walk the install again: 22 s on the farm VM)
+# install_key: the game's files every case may read: acs.exe's bytes, the names, sizes and times of
+# system/, and the maths path when it is not FMA3; once an area, here (its callers run in $(...)
+# subshells). The cars and tracks are in each recording's own key (reads, below): until Task Q4 all of
+# them were in here, so one new mod or skin recorded everything again, and every area walked their
+# 46,000 files first (5 to 6 min when Windows had not read them lately)
 install_key() {
-    if [ -z "$PROOF_INSTALL_KEY" ]; then
-        PROOF_INSTALL_KEY=$({ sha1sum "$ac/acs.exe" | cut -c1-40
-            (cd "$ac" && find system content/cars content/tracks -type f -printf '%p %s %T@\n' | sort)
-            [ "$maths_path" = FMA3 ] || echo "maths $maths_path"; } | sha1sum | cut -c1-16)
-        export PROOF_INSTALL_KEY
-    fi
+    [ -n "$PROOF_INSTALL_KEY" ] || PROOF_INSTALL_KEY=$({ sha1sum "$ac/acs.exe" | cut -c1-40
+        (cd "$ac" && find system -type f -printf '%p %s %T@\n' | sort)
+        [ "$maths_path" = FMA3 ] || echo "maths $maths_path"; } | sha1sum | cut -c1-16)
     echo "$PROOF_INSTALL_KEY"
 }
 install_key > /dev/null
 cache_salt=$(salt_of car_oracle)
-# cache_key <words...>: the key of one recording (its arguments, the content of any file named in them)
+# reads <text...>: the name, size and time of every file of each car and track folder (content/, cardata/)
+# whose name is anywhere in the text or in the source of car_oracle (its defaults, its scenarios' cars);
+# a name inside a longer one counts too (one folder too many only records again)
+oracle_src=$repo/tools/car_oracle/src
+[ -z "$RUSTYAC_PREBUILT" ] || oracle_src=$repo/target/prebuilt/src/car_oracle.words
+[ -e "$oracle_src" ] || { echo "missing: $oracle_src (the names in a recording's key)" >&2; exit 2; }
+reads() {
+    if [ ! -d "$out/reads" ]; then
+        mkdir -p "$out/reads"
+        grep -rhoE '[A-Za-z0-9_.-]+' "$oracle_src" | sort -u > "$out/reads/words.txt"
+        (cd "$ac" && printf '%s\n' content/cars/*/ content/tracks/*/; cd "$repo" && printf '%s\n' cardata/*/) > "$out/reads/folders.txt"
+    fi
+    { printf '%s\n' "$@"; cat "$out/reads/words.txt"; } | awk '
+        NR == FNR { text = text "\n" $0; next }
+        { n = split($0, p, "/"); if (index(text, p[n - 1])) print }' - "$out/reads/folders.txt" | while read -r d; do
+        l=$out/reads/$(echo "$d" | tr '/ ' '__')
+        [ -f "$l" ] || (case $d in cardata/*) cd "$repo" ;; *) cd "$ac" ;; esac && find "$d" -type f -printf '%p %s %T@\n' | sort) > "$l"
+        cat "$l"
+    done
+}
+# cache_key <words...>: the key of one recording (its arguments, the content of any file named in them,
+# the cars and tracks they and that file's text name)
 cache_key() {
     { echo "${key_salt:-$cache_salt}"; printf '%s
-' "$@"; for a in "$@"; do [ -f "$a" ] && cat "$a"; done; } | sha1sum | cut -c1-16
+' "$@"; for a in "$@"; do [ -f "$a" ] && cat "$a"; done
+        reads "$@" "$(for a in "$@"; do [ -f "$a" ] && sed '/^end\r*$/q' "$a" | tr -d '\000'; done)"; } | sha1sum | cut -c1-16
 }
 # cache_get <dir> <into>: the kept recording into <into>; fails when there is none or when re-recording
 cache_get() {
@@ -183,7 +203,7 @@ cache_put() {
 # ones once and names them in PROOF_BUILT
 tool() {
     case " $PROOF_BUILT " in *" $1 "*) return 0 ;; esac
-    cargo build --release --locked --quiet --manifest-path "tools/$1/Cargo.toml" || { echo "tools/$1 does not build" >&2; exit 2; }
+    CARGO_BUILD_JOBS=${PROOF_TOOL_JOBS:-$CARGO_BUILD_JOBS} cargo build --release --locked --quiet --manifest-path "tools/$1/Cargo.toml" || { echo "tools/$1 does not build" >&2; exit 2; }
 }
 # build <name> <command...>: one build of rustyAC's own programs, skipped when run_all.sh made it
 # already (PROOF_BUILT): an area never rebuilds a program another area is running
@@ -191,6 +211,14 @@ build() {
     b=$1; shift
     case " $PROOF_BUILT " in *" $b "*) return 0 ;; esac
     "$@" || { echo "$b does not build" >&2; exit 2; }
+}
+
+# example <name> <args...>: an example of rustyac-game, run as its own program: `cargo run` waits for any
+# other lane's build in target/ even when there is nothing to build (12 min beside shaders, Task Q4)
+example() {
+    build "$1" cargo build --release --locked --quiet -p rustyac-game --example "$1"
+    _x=$1; shift
+    "target/release/examples/$_x.exe" "$@"
 }
 
 # verdict <case> <IDENTICAL|DIFFERENT> [detail]: one line in the tally

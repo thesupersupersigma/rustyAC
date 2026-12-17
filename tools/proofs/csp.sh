@@ -165,8 +165,9 @@ for mode in off csp; do
 done
 
 if keep layouts; then
-    target/release/track_survey.exe > "$out/survey_off.md" 2>&1
+    target/release/track_survey.exe > "$out/survey_off.md" 2>&1 & s=$!
     target/release/track_survey.exe --csp > "$out/survey_csp.md" 2>&1
+    wait $s
     # rows that changed: each one of the six (those installed), refused before and loaded now; a layout not
     # in the list passes when it is refused as CSP-only without --csp and loads with it, named (Task C5j)
     changed=$(diff "$out/survey_off.md" "$out/survey_csp.md" | grep '^> ' | sed 's/^> | `\([^`]*\)`.*/\1/' | tr -d ' ' | sort | tr '\n' ' ')
