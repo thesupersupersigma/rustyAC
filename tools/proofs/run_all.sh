@@ -201,7 +201,7 @@ for t in car_oracle chassis_compare csp_oracle render_oracle; do
     done
 done
 # in one cargo call: asked for apart, cargo compiles rustyac-physics once more for its own programs
-ex=; case " $pc_areas " in *" fresh "*) ex=$(sed -nE 's/^[^#]* ?example ([a-z_]+_check) .*/\1/p' "$here/fresh.sh" | sort -u) ;; esac
+ex=; case " $pc_areas " in *" fresh "*) ex=$(sed -nE 's/^[^#]* ?example ([a-z_]+_check) .*/\1/p' "$here/fresh.sh" | sort -u | tr "\n" " ") ;; esac
 case " $pc_areas " in *" fresh "*|*" csp "*|*" sound "*|*" replays "*|*" browser "*|*" ai_page "*|*" dumps "*)
     b="rustyac replay_hash track_survey acd_check inipp_flat"
     echo "building "$b $ex
