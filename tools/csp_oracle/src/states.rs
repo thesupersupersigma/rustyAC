@@ -40,7 +40,17 @@ pub fn compare(game: &str, port: &str, cars: usize) {
         let mut first: Vec<(String, Difference)> = Vec::new();
         for step in 0..steps {
             let at = step * per_step + car * GAME_SIZE;
-            let state = |bytes: &[u8]| CarPhysicsState::from_game_bytes(&bytes[at..at + GAME_SIZE]).expect("a state");
+            let state = |bytes: &[u8]| {
+                let mut s = CarPhysicsState::from_game_bytes(&bytes[at..at + GAME_SIZE]).expect("a state");
+                // the game copies the surface's whole name buffer: past the name's end it carries CSP's
+                // table index (+0x7c) or what the track's loading left, as car_oracle's replay compare skips
+                for d in &mut s.tyre_surface_def {
+                    if let Some(end) = d.wav_string.iter().position(|c| *c == 0) {
+                        d.wav_string[end..].fill(0);
+                    }
+                }
+                s
+            };
             let lines = |s: &CarPhysicsState| -> Vec<(String, String)> {
                 members(s).into_iter().flat_map(|(name, text)| {
                     text.lines().enumerate().map(|(k, l)| (format!("{name}[{k}]"), l.trim().to_string())).collect::<Vec<_>>()

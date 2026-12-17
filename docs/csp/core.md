@@ -4604,6 +4604,9 @@ S14, 300 steps, join 11, OWN:
 +124 (written by +0x1189620 into the manager's map, dword 47 of the node, from a global counter) with it: every
 mesh read index 0. It now keeps +0x7c..0x80; the steps hash on Spa went from c10e43c68b19e525 to 6693365d74cdeebb
 (CSP's real entries: asphalt kinds, grass, kerbs). Every csp proof before this ran on that one entry on both sides.
+The car state copies the surface's whole name buffer, so the index now shows in its tail (`wav_string[62]`): `csp_oracle
+--compare-states` skips the name past its end as car_oracle's replay compare does (the quick run's five csp rows
+that turned DIFFERENT on it are IDENTICAL again, the vanilla one back on its pin).
 
 Left the game's in the join (not B2's to build): the car's places in the wet world (CSP's car avatars
 +0x28213d8; csp_oracle's game has none, the list is empty, so rustyAC's cannot be compared here), the weather
