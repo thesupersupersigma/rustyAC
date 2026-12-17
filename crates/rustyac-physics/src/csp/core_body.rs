@@ -231,6 +231,12 @@ impl CspBody {
     }
 }
 
+/// +0x934ec0 (the slot beside [`vector_to_world`]): R^T v in doubles, in CSP's order of sums.
+pub fn vector_from_world(r: &[f64; 12], v: &Vec3f) -> Vec3f {
+    let (x, y, z) = (v.x as f64, v.y as f64, v.z as f64);
+    Vec3f::new(((y * r[4] + x * r[0]) + z * r[8]) as f32, ((y * r[5] + x * r[1]) + z * r[9]) as f32, ((y * r[6] + x * r[2]) + z * r[10]) as f32)
+}
+
 /// dwrite.dll 4305's +0x934f90 (a body interface slot, body +0x48 → its R at +0x158): R v in doubles,
 /// each row rounded to f32. Proven in process (oracle kind `+`, C5l Resume 30).
 pub fn vector_to_world(r: &[f64; 12], v: &Vec3f) -> Vec3f {

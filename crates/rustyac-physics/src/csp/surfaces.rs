@@ -85,7 +85,8 @@ pub fn def_image(s: &crate::track::TrackSurface, index: u32) -> [u8; 200] {
     for (at, v) in floats {
         b[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
-    for (at, v) in [(0x94, d.sector_id as u32), (0x9c, d.collision_category), (0xc4, d.user_pointer), (124, index)] {
+    // +0xc4 (`userPointer`) stays 0: the game's is the drawn mesh, which a physics-only track has not
+    for (at, v) in [(0x94, d.sector_id as u32), (0x9c, d.collision_category), (124, index)] {
         b[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
     (b[0xa0], b[0xb0]) = (d.is_valid_track as u8, d.is_pitlane as u8);

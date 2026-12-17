@@ -2174,6 +2174,9 @@ unsafe fn surface_table(dll: usize, folder: &std::path::Path) {
         format!("entry {k} at {}", bytes.join(" "))
     }).collect();
     let kinds: Vec<u8> = game.iter().map(|e| e[16]).collect();
+    // CSP's per-track surface patches (+0x6ee8e0's lazy list at +0x28599c8, 16 bytes a rule; guard +0x28599c4)
+    let patches = (read::<usize>(dll + 0x285_99d0) - read::<usize>(dll + 0x285_99c8)) / 16;
+    println!("B2 surface patches: {patches} rules for this track (list built: {})", read::<i32>(dll + 0x285_99c4) != 0);
     println!("B2 surfaces (csp::surfaces against +0x28173a0): game {n} entries, port {}, types {kinds:?}, differ {}{}", table.entries.len(), differ.len(), if differ.is_empty() { String::new() } else { format!(": {}", differ.join("; ")) });
     if std::env::var_os("CSP_ORACLE_SURFACES").is_some() {
         stop(if differ.is_empty() && n == table.entries.len() { 0 } else { 1 }, "the surface table compared");

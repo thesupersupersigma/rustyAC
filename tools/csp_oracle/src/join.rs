@@ -856,15 +856,14 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
     let mine = RefCell::new(Vec::new());
     let trails = RefCell::new(Trails(trails));
     let (rain, cars, feel, avatar) = crate::wet::world(dll, e);
+    let (rain, cars, feel, avatar) = if crate::rays::own_track() { own_wet(car_of(t), (rain, cars, feel, avatar)) } else { (rain, cars, feel, avatar) };
     let (tyre, hub_, car_) = (RefCell::new(port_tyre(t)), RefCell::new(GameHub(read(t + 0x3a0), &mine)), RefCell::new(GameCar(read(t + 0x640), &mine)));
     let mut hub_body = 0usize;
     std::mem::transmute::<usize, extern "C" fn(usize, *mut usize) -> *mut usize>(dll + 0x5f_4420)(read::<usize>(t + 0x3a0), &mut hub_body);
-    let turn = |at: usize| move |v: [f32; 3]| {
-        let f: extern "C" fn(usize, *mut f32, *const f32) -> *mut f32 = std::mem::transmute(read::<usize>(read::<usize>(hub_body) + at));
-        let mut r = [0f32; 3];
-        f(hub_body, r.as_mut_ptr(), v.as_ptr());
-        r
-    };
+    if own() {
+        frame_tally(read::<usize>(rayproc_frame_slot(read::<usize>(t + 0x3a0)).unwrap_or(0)) != hub_body && hub_body != 0);
+    }
+    let turn = |at: usize| move |v: [f32; 3]| frame_turn(dll, hub_body, at, v);
     let (to_local, to_world) = (turn(0x68), turn(0x60));
     let cosmic = |f: [f32; 3], at: [f32; 3]| mine.borrow_mut().push((0x110, [f, at].concat().into_iter().map(f32::to_bits).collect()));
     let susp = read::<usize>(read::<usize>(read::<usize>(t + 0x640) + 0x2c88) + 8 * read::<i32>(t + 0x628) as usize);
@@ -901,13 +900,7 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
             let game = (r[8] as u8 != 0).then(|| (r[0] as u64 | (r[1] as u64) << 32, v(2), v(5)));
             if crate::rays::own_track() { crate::rays::own_track_ray(dll, o, d, len, game) } else { game }
         }),
-        to_local: &|v| {
-            let body = read::<usize>(car + 0x118);
-            let f: extern "C" fn(usize, *mut f32, *const f32) -> *mut f32 = std::mem::transmute(read::<usize>(read::<usize>(body) + 0x68));
-            let mut r = [0f32; 3];
-            f(body, r.as_mut_ptr(), v.as_ptr());
-            r
-        },
+        to_local: &|v| frame_turn(dll, read::<usize>(car + 0x118), 0x68, v),
         end: EndEnv {
             tyre: &tyre,
             hub: &hub_,
@@ -926,7 +919,7 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
             avatar,
             finish: FinishEnv {
                 brakes_limit: read::<u8>(dll + 0x280_3206) != 0,
-                altitude: air.map_or(read(dll + 0x27f_a4e0), |a| a.0),
+                altitude: air.map_or_else(|| if crate::rays::own_track() { crate::rays::own_altitude(dll, read(dll + 0x27f_a4e0)) } else { read(dll + 0x27f_a4e0) }, |a| a.0),
                 conditions: (conds != 0 && !air.is_some_and(|a| a.1)).then(|| [read(conds + 0x100), read(conds + 0x104), read(conds + 0x164)]),
                 y: read(place + 0x41c),
                 height: &|| {
@@ -1145,6 +1138,80 @@ pub fn finish() -> String {
         let at = |q: usize| ns.get(ns.len() * q / 100).map_or(0.0, |&v| v as f64 / 1e3);
         line += &format!(" {name} median {:.1} us, 90% {:.1} us, 99% {:.1} us, longest {:.1} us;", at(50), at(90), at(99), ns.last().map_or(0.0, |&v| v as f64 / 1e3));
     }
-    let own = format!("{own}{line}\n{}", crate::rays::own_line());
+    let f = FRAMES.lock().unwrap();
+    let ww = WET_WORLD.lock().unwrap();
+    let frames = if f[0] + f[2] + f[4] == 0 { String::new() } else { format!("B2 frames: hub bodies {} ({} differ), turns {} ({} differ), other slots {}\n", f[0], f[1], f[2], f[3], f[4]) };
+    let frames = if ww.0[0] == 0 { frames } else { format!("{frames}B2 wet world: {} ({} differ)\n{}", ww.0[0], ww.0[1], ww.1) };
+    let own = format!("{own}{line}\n{frames}{}", crate::rays::own_line());
     format!("{built}{own}tyre step join ({what}): {} checks over {} steps (wheel speed changed in {}), {} differ{caught}\n{}", t.checks, t.steps, t.moving, t.wrong, t.lines.iter().map(|l| format!("{l}\n")).collect::<String>())
+}
+
+/// B2's frames: how many hub bodies +0x5f4420's port picked (and how many differently), the
+/// turns done with rustyAC's transforms on the body's R, how many differed, how many slots were not
+/// the two known (left to the game)
+static FRAMES: Mutex<[usize; 5]> = Mutex::new([0; 5]);
+fn frame_tally(wrong: bool) {
+    let mut f = FRAMES.lock().unwrap();
+    f[0] += 1;
+    f[1] += wrong as usize;
+}
+/// +0x5f4420's port: the hub body's slot in the suspension by its type byte (+54)
+unsafe fn rayproc_frame_slot(s: usize) -> Option<usize> {
+    match read::<u8>(s + 54) {
+        1 | 2 | 5 => Some(s + 64),
+        3 => Some(s + 96),
+        4 => Some(s + 56),
+        _ => None,
+    }
+}
+/// a body's vector turn (vtable +0x68 world to local, +0x60 local to world): the game's call; under
+/// OWN rustyAC's (core_body's) on the body's R (its +0x48, +0x158), counted against the game's
+unsafe fn frame_turn(dll: usize, body: usize, at: usize, v: [f32; 3]) -> [f32; 3] {
+    let slot = read::<usize>(read::<usize>(body) + at);
+    let f: extern "C" fn(usize, *mut f32, *const f32) -> *mut f32 = std::mem::transmute(slot);
+    let mut game = [0f32; 3];
+    f(body, game.as_mut_ptr(), v.as_ptr());
+    if !own() {
+        return game;
+    }
+    use rustyac_physics::csp::core_body::{vector_from_world, vector_to_world};
+    let r: [f64; 12] = read(read::<usize>(body + 0x48) + 0x158);
+    let x = rustyac_physics::vecmath::Vec3f::new(v[0], v[1], v[2]);
+    let mine = match slot - dll {
+        0x93_4ec0 => vector_from_world(&r, &x),
+        0x93_4f90 => vector_to_world(&r, &x),
+        _ => {
+            FRAMES.lock().unwrap()[4] += 1;
+            return game;
+        }
+    };
+    let mine = [mine.x, mine.y, mine.z];
+    let mut f = FRAMES.lock().unwrap();
+    f[2] += 1;
+    f[3] += (mine.map(f32::to_bits) != game.map(f32::to_bits)) as usize;
+    mine
+}
+
+unsafe fn car_of(t: usize) -> usize {
+    read::<usize>(t + 0x640)
+}
+
+/// B2's wet world from rustyAC's side, counted against the game's (`wet::world`): no rain (rustyAC
+/// has no CSP weather), the exponent's three debug-page globals at their image values (+0x27462a8:
+/// 0, 0.001, 0.0005), no water source. The cars' places stay the game's: CSP takes them from its car
+/// avatars (+0x28213d8, each [[a]+0x1168]+0x1120), which csp_oracle's game has none of (empty list),
+/// so what rustyAC would give there cannot be compared here.
+/// shortcut: the places are the game's (empty), upgrade with a game side that has car avatars
+static WET_WORLD: Mutex<([usize; 2], String)> = Mutex::new(([0; 2], String::new()));
+unsafe fn own_wet(_car: usize, game: crate::wet::World) -> crate::wet::World {
+    let mine: crate::wet::World = (0.0, game.1.clone(), [0.0, 0.001, 0.0005], None);
+    let mut w = WET_WORLD.lock().unwrap();
+    w.0[0] += 1;
+    if format!("{mine:?}") != format!("{game:?}") {
+        w.0[1] += 1;
+        if w.0[1] <= 2 {
+            w.1 += &format!("  wet world: mine {mine:?}, game {game:?}\n");
+        }
+    }
+    mine
 }

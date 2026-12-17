@@ -736,8 +736,10 @@ pub(crate) struct OwnTrack {
     /// the game's SurfaceDef of each mesh: the surface ids the driver hands on are named by them,
     /// as the game's memory the join compares holds them
     ptrs: Vec<usize>,
-    /// batches, surfaces, track casts, sinks, 200-byte images, entries: asked, differ
-    counts: [[usize; 2]; 6],
+    /// `csp::air::track_altitude` from the track's files
+    altitude: f32,
+    /// batches, surfaces, track casts, sinks, 200-byte images, entries, altitudes: asked, differ
+    counts: [[usize; 2]; 7],
     /// the first differences
     log: String,
 }
@@ -772,7 +774,13 @@ unsafe fn with_own<T>(dll: usize, f: impl FnOnce(&mut OwnTrack) -> T) -> T {
             }
             let core = rustyac_physics::csp::core_track::core(&track).expect("the track's core");
             let ptrs = list(dll).into_iter().map(|m| crate::rayproc::surface(m)).collect();
-            let mut own = OwnTrack { scene, track, table, core, ptrs, counts: [[0; 2]; 6], log: String::new() };
+            // the air's altitude (+0x27fa4e0) from the track's own files: surfaces.ini's key and AC_PIT_0
+            let ini = rustyac_physics::data::ini::IniReader::load(&folder.join("data/surfaces.ini")).ok();
+            let key = ini.as_ref().and_then(|i| [("_EXTENSION", "PIT_ALTITUDE"), ("ALTITUDE", "BASE")].into_iter().find(|(s, k)| i.has_key(s, k)).map(|(s, k)| i.get_string(s, k)));
+            let pit_y = track.helper_nodes.iter().find(|n| n.name == "AC_PIT_0").map(|n| n.world.m[3][1]);
+            let id = folder.file_name().expect("the track folder has a name").to_string_lossy().into_owned();
+            let altitude = rustyac_physics::csp::air::track_altitude(key.as_deref(), &id, "", pit_y);
+            let mut own = OwnTrack { scene, track, table, core, ptrs, altitude, counts: [[0; 2]; 7], log: String::new() };
             // each mesh's +124 in the game against the table index of its KEY
             let mut seen = std::collections::BTreeMap::new();
             for m in 0..own.ptrs.len() {
@@ -894,9 +902,18 @@ pub(crate) unsafe fn own_track_ray(dll: usize, o: [f32; 3], d: [f32; 3], len: f3
 pub(crate) fn own_line() -> String {
     OWN_TRACK.with(|o| {
         o.borrow().as_ref().map_or(String::new(), |o| {
-            let names = ["batches", "surfaces", "track casts", "sinks", "surface bytes", "entries"];
+            let names = ["batches", "surfaces", "track casts", "sinks", "surface bytes", "entries", "altitudes"];
             let parts: Vec<String> = names.iter().zip(o.counts).map(|(n, c)| format!("{n} {} ({} differ)", c[0], c[1])).collect();
             format!("B2 own track: {} meshes; {}\n{}", o.track.surfaces.len(), parts.join(", "), o.log)
         })
+    })
+}
+
+/// the air's altitude from rustyAC's track, counted against the game's +0x27fa4e0 (`game`)
+pub(crate) unsafe fn own_altitude(dll: usize, game: f32) -> f32 {
+    with_own(dll, |o| {
+        let mine = o.altitude;
+        o.tally(6, mine.to_bits() != game.to_bits(), || format!("altitude {mine}, game {game}"));
+        mine
     })
 }

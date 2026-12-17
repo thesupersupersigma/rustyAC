@@ -4572,22 +4572,72 @@ game's bytes. Ten BDC cars (`b1cars.sh`, Spa, 300 steps, join 11, OWN, STRICT=al
 `PhysicsEngine::step` hands each `Car::step` to its LLTP pool, and the trails have no lock, so in the wet CSP's result
 for cars within 100 m of each other depends on thread timing. B3 needs no grouping.
 
-**B2's own track (paused here).** `CSP_ORACLE_JOIN_TRACK=1` (join46.sh `TRACK=1`, `TRK=montreal` with
-`LAP=oracle/game/t18_montreal__ks_ferrari_f2004_trk_lap.ryin`) feeds the driver from rustyAC's own track:
-`core_track`'s scene and `CspCore::tyre_ray` for the ray batch and the track caster, `csp::surfaces::Table` for the
-hit's entry, `surfaces::def_image` for the surface's 200 bytes; the game's `SurfaceDef` pointers stay only as the names
-of the ids (heap t+0x410). Batch + surface entry alone (S14, 300 steps): Spa 455 meshes, 1294 batches and 19139
-surfaces 0 differ, join 0 differ; Montreal 223 meshes, 1242 batches and 19242 surfaces 0 differ, join 0 differ. With the
-track caster too (Spa, 300 steps): 1106 casts 0 differ, 94 sinks 0 differ; but the 200 bytes differ at +0x7c and +0xc4
-and the join then differs in 1114 of 1200 (the mix's +0x7c): the game's bytes there are 0 where the image has the table
-index and the `userPointer`. A dump of +124 over the oracle's per-mesh pointers (`rayproc::surface` of the mesh list,
-read when the own track is built) also gave 0 on all 455 meshes, which does not agree with the surface entries
-matching (they go through +124): either those pointers or that moment are wrong. Unresolved.
+**B2's rest: the driver on rustyAC's own track.** `CSP_ORACLE_JOIN_TRACK=1` (join46.sh `TRACK=1`; `TRK=montreal`
+with `LAP=oracle/game/t18_montreal__ks_ferrari_f2004_trk_lap.ryin`, a tape's track must be the run's) feeds the driver
+from rustyAC's own track, each answer counted against the game's, which stays the check:
+- the ray batch and the track caster: `core_track`'s scene and `CspCore::tyre_ray`;
+- the hit's surface: `csp::surfaces::Table` by the mesh's `KEY`; its 200 bytes: `surfaces::def_image` (acs's
+  `SurfaceDef` members, CSP's table index at +124, `userPointer` 0: the game's is the drawn mesh);
+- the frames (+0x5f4420: the hub body by the suspension's type byte +54; with OWN): `core_body::vector_from_world` /
+  `vector_to_world` on the body's R (wrapper +0x48, +0x158), the hub body's and the car body's;
+- the air's altitude: `csp::air::track_altitude` from the track's surfaces.ini and AC_PIT_0;
+- the wet world: no rain, the exponent's three debug-page globals at their image values (+0x27462a8: 0, 0.001,
+  0.0005, read only by the debug page's sliders), no water source.
 
-**Resume here (Resume 46, going on): B2's rest.** Settle the 200 bytes' +0x7c / +0xc4 (which object the
-game's mix bytes come from, and whether `def_image` should leave them 0), then the frames, the
-air, the wet world; then item 4. `re/scratch/taskC5l/r46/surfall.sh <tracks...>` (written, not run) sweeps the
-installed tracks for CSP's "[SFX] Found surface type patch" line.
+S14, 300 steps, join 11, OWN:
+
+| | Spa | Montreal |
+|---|---|---|
+| meshes | 455 | 223 |
+| ray batches | 1294, 0 differ | 1242, 0 differ |
+| surfaces (entry) | 19139, 0 differ | 19242, 0 differ |
+| track casts | 1106, 0 differ | 1158, 0 differ |
+| sinks | 94, 0 differ | 42, 0 differ |
+| 200-byte surfaces | 21629, 0 differ | 21680, 0 differ |
+| hub bodies / turns | 1200 / 3600, 0 differ | 1200 / 3600, 0 differ |
+| altitudes | 1200, 0 differ | 1200, 0 differ |
+| wet world | 1200, 0 differ | 1200, 0 differ |
+| tyre step join | 1200 checks, 0 differ | 1200 checks, 0 differ |
+
+**csp_oracle's game had every track surface on WALL's entry.** The track build's `clean_surfaces`
+(tools/car_oracle/src/track.rs) zeroed each `SurfaceDef` from the wav name's end to 0x80, and so CSP's table index at
++124 (written by +0x1189620 into the manager's map, dword 47 of the node, from a global counter) with it: every
+mesh read index 0. It now keeps +0x7c..0x80; the steps hash on Spa went from c10e43c68b19e525 to 6693365d74cdeebb
+(CSP's real entries: asphalt kinds, grass, kerbs). Every csp proof before this ran on that one entry on both sides.
+
+Left the game's in the join (not B2's to build): the car's places in the wet world (CSP's car avatars
++0x28213d8; csp_oracle's game has none, the list is empty, so rustyAC's cannot be compared here), the weather
+(the conditions +0x2814e40: road and ambient temperature, wind), CSP's config bytes, acs's own car (the tyre, hub,
+suspension and car objects the driver reads, the D-load function, the thermal patches).
+
+**Item 4: the whole step on rustyAC's own inputs.** `re/scratch/taskC5l/r46/item4.sh <cars>`: OWN (B1's builders'
+blocks), TRACK=1 (all of B2 above), STRICT=all (the inventory), 300 steps on Spa beside the game, every byte of the
+driver's blocks compared:
+
+| car | steps hash | join | unwritten reads | panics | B2 counts |
+|---|---|---|---|---|---|
+| S14 | 6693365d74cdeebb | 1200 checks, 0 differ | 0 | 0 | all 0 differ |
+| 350Z | 1d4c44938ef07790 | 1200 checks, 0 differ | 0 | 0 | all 0 differ |
+| AE86 | 05284e6eb9525eac | 1200 checks, 0 differ | 0 | 0 | all 0 differ |
+
+S14 on Montreal the same way: 1200 checks 0 differ, 0 unwritten reads (hash 7d5de66226e817fe).
+
+**Per-track surface patches (+0x6ee8e0).** A lazy static: its first call reads CSP's embedded rule table (sections by
+track and track/layout; `ALTER_SPECIAL_SURFACES=1` in surfaces_fx.ini, on by default) into a list at +0x28599c8 (16
+bytes a rule: a name test and a type byte); each later call tests a surface name against the rules and gives the
+type. The "[SFX] Found surface type patch" line is written only when CSP's log is verbose, so no line proves nothing;
+csp_oracle's surface check now prints the list's size (`B2 surface patches: N rules`). `r46/surfall.sh` over every
+installed track (32): 0 rules on all 30 that load, the table 0 differ on each. Two stop before the table:
+monaco_2017 (its surfaces.ini has KEY=OFFTRACK and KEY=OFFTRACK-PIT; for the mesh `02OFFTRACK-PIT` acs takes the
+OFFTRACK-PIT one, rustyAC's track loader `get_surface` takes "more than one match: the default": a rustyAC track
+loader gap, not CSP's) and vhe_hockenheim (layouts only, no layout-less track). Unproven (no installed proof track
+has a rule): the patch rules themselves and the type they give.
+
+**Resume here (Resume 47): B3 and B4.** B2 is done; the step runs on rustyAC's own inputs with 0 differ on S14, 350Z
+and AE86 (Spa) and S14 (Montreal). Still the game's: the cars' places in the wet world (no avatars in csp_oracle's
+game), the weather conditions, CSP's config bytes, acs's own car. B3 (wet trails): CSP runs +0x8cc4c0 on its LLTP
+workers with no lock (C5l-S item 2), so B3 makes the same call in the same place, no grouping. The monaco_2017
+`get_surface` gap belongs to the track loader (not C5l).
 
 ### Left for the renderer phase (C5l)
 
