@@ -16,6 +16,8 @@ packaging/*                   none
 things/*                      none
 # the media scripts (D2) only drive builds and record; no proof reads them
 tools/media/*                 none
+# the by-hand checks of past tasks (Task 41, W8): no area runs them
+tools/web_checks/*            none
 LICENSE*                      none
 THIRD_PARTY_NOTICES.txt       none
 .gitignore                    none

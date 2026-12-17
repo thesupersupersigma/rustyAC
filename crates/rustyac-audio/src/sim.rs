@@ -180,6 +180,11 @@ pub struct AudioWorld {
     pub cars: Vec<CarSound>,
     /// The cars' states of the frame before (what `Sim::update` still sees when it ranks them).
     previous: Vec<CarFrame>,
+    /// The browser only (docs/platform_differences.md): no `renderAudio` for a car that was not
+    /// there the frame before either. The game stops and sets the volumes of every event of such a
+    /// car each frame; they are stopped since its first frame away, and come back started and set
+    /// together on its first frame there. Off in the desktop game and in every proof.
+    pub skip_absent: bool,
 }
 
 /// What one frame of the sound is given.
@@ -208,7 +213,7 @@ pub fn frame_dt(seconds: f64) -> f32 {
 
 impl AudioWorld {
     pub fn new(engine: AudioEngine, track: Option<TrackAudio>, cars: Vec<CarSound>) -> AudioWorld {
-        AudioWorld { engine, track, cars, previous: Vec::new() }
+        AudioWorld { engine, track, cars, previous: Vec::new(), skip_absent: false }
     }
 
     /// `Sim::stepPhysicsEvent` @ 0x14019ebd0: collision events go to the car they name.
@@ -330,7 +335,10 @@ impl AudioWorld {
         if let Some(track) = self.track.as_mut() {
             track.render(&mut self.engine);
         }
-        for (car, frame) in self.cars.iter_mut().zip(input.cars) {
+        for (i, (car, frame)) in self.cars.iter_mut().zip(input.cars).enumerate() {
+            if self.skip_absent && !frame.node_active && self.previous.get(i).is_some_and(|before| !before.node_active) {
+                continue;
+            }
             if let Some(audio) = car.audio.as_mut() {
                 audio.render_audio(&mut self.engine, frame, &input.sim, input.dt);
             }

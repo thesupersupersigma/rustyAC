@@ -312,6 +312,7 @@ All **checks**: for the project's tests and for developers.
 | `--pit-click <control>@<s>` | | A click in the old mouse pit menu after this many seconds: `tyre:2`, `fuel_up`, `confirm` ... |
 | `--audio-oracle-camera <cockpit\|chase\|trackside>` | | The place the sound is heard from, as the sound test tool sets it. |
 | `--audio-script <log>` | | Another run's answers to the sound engine's state questions. |
+| `--audio-live-page` | | The sound as the browser's live drive does it: no work for cars not there, no occlusion walk (`docs/platform_differences.md`). With `--sound-tape`: a check that the mix stays the same. |
 
 ### Options that only work together
 

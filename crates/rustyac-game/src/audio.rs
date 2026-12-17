@@ -341,6 +341,9 @@ pub struct AudioOptions {
     pub cfg_dir: Option<PathBuf>,
     /// Task 41b: keep a sound tape of the frames (see [`GameAudio::take_tape`])
     pub tape: bool,
+    /// The browser's live drive: the game's sound work that cannot change what is heard there is
+    /// left out ([`AudioWorld::skip_absent`], `AudioEngine::skip_occlusion`)
+    pub live_page: bool,
 }
 
 impl AudioOptions {
@@ -554,8 +557,11 @@ impl GameAudio {
                 if silent.is_empty() { String::new() } else { format!("; no sound bank for {}", silent.join(", ")) }
             );
         }
+        let mut world = AudioWorld::new(engine, track_audio, sounds);
+        world.skip_absent = options.live_page;
+        world.engine.skip_occlusion = options.live_page;
         Ok(GameAudio {
-            world: AudioWorld::new(engine, track_audio, sounds),
+            world,
             feed,
             last: None,
             camera: None,

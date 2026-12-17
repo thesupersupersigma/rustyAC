@@ -85,6 +85,10 @@ pub struct AudioEngine {
     events: Vec<Option<AudioEvent>>,
     /// `registeredEvents`: creation order; `update` walks it.
     registered: Vec<EventId>,
+    /// The browser's live drive only (docs/platform_differences.md): `update` leaves out its walk
+    /// of the events. The page's FMOD has no geometry, so the walk would give every event its base
+    /// volume, which FMOD already has (`event_set_base_volume` sets both; both start at 1).
+    pub skip_occlusion: bool,
     start_up_time: f32,
     time_from_start: f32,
     /// `freeEvents`: path as given -> events of the pool nobody holds
@@ -154,6 +158,7 @@ impl AudioEngine {
             banks: Vec::new(),
             events: Vec::new(),
             registered: Vec::new(),
+            skip_occlusion: false,
             start_up_time: 0.9,
             time_from_start: 0.0,
             free_events: BTreeMap::new(),
@@ -715,19 +720,21 @@ impl AudioEngine {
         let mut l = Attributes3d::default();
         // SAFETY: valid pointers; the events' own instances.
         unsafe {
-            let r = f::studio_get_listener_attributes(Handle(self.system), 0, Out(&mut l));
-            self.chk("getListenerAttributes", r);
-            for &id in &self.registered {
-                let event = self.ev(id);
-                let base = event.base_volume;
-                let mut a = Attributes3d::default();
-                let r = f::event_get_3d_attributes(Handle(event.instance), Out(&mut a));
-                self.chk("get3DAttributes", r);
-                let (mut direct, mut reverb) = (0.0f32, 0.0f32);
-                let r = f::system_get_geometry_occlusion(Handle(self.low), In(&l.position), In(&a.position), Out(&mut direct), Out(&mut reverb));
-                self.chk("getGeometryOcclusion", r);
-                let r = f::event_set_volume(Handle(event.instance), (1.0 - direct) * base);
-                self.chk("setVolume", r);
+            if !self.skip_occlusion {
+                let r = f::studio_get_listener_attributes(Handle(self.system), 0, Out(&mut l));
+                self.chk("getListenerAttributes", r);
+                for &id in &self.registered {
+                    let event = self.ev(id);
+                    let base = event.base_volume;
+                    let mut a = Attributes3d::default();
+                    let r = f::event_get_3d_attributes(Handle(event.instance), Out(&mut a));
+                    self.chk("get3DAttributes", r);
+                    let (mut direct, mut reverb) = (0.0f32, 0.0f32);
+                    let r = f::system_get_geometry_occlusion(Handle(self.low), In(&l.position), In(&a.position), Out(&mut direct), Out(&mut reverb));
+                    self.chk("getGeometryOcclusion", r);
+                    let r = f::event_set_volume(Handle(event.instance), (1.0 - direct) * base);
+                    self.chk("setVolume", r);
+                }
             }
             let r = f::studio_update(Handle(self.system));
             self.chk("Studio update", r);
