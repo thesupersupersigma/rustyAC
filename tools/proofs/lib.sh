@@ -203,7 +203,7 @@ cache_put() {
 # ones once and names them in PROOF_BUILT
 tool() {
     case " $PROOF_BUILT " in *" $1 "*) return 0 ;; esac
-    cargo build --release --locked --quiet --manifest-path "tools/$1/Cargo.toml" || { echo "tools/$1 does not build" >&2; exit 2; }
+    CARGO_BUILD_JOBS=${PROOF_TOOL_JOBS:-$CARGO_BUILD_JOBS} cargo build --release --locked --quiet --manifest-path "tools/$1/Cargo.toml" || { echo "tools/$1 does not build" >&2; exit 2; }
 }
 # build <name> <command...>: one build of rustyAC's own programs, skipped when run_all.sh made it
 # already (PROOF_BUILT): an area never rebuilds a program another area is running
@@ -211,6 +211,14 @@ build() {
     b=$1; shift
     case " $PROOF_BUILT " in *" $b "*) return 0 ;; esac
     "$@" || { echo "$b does not build" >&2; exit 2; }
+}
+
+# example <name> <args...>: an example of rustyac-game, run as its own program: `cargo run` waits for any
+# other lane's build in target/ even when there is nothing to build (12 min beside shaders, Task Q4)
+example() {
+    build "$1" cargo build --release --locked --quiet -p rustyac-game --example "$1"
+    _x=$1; shift
+    "target/release/examples/$_x.exe" "$@"
 }
 
 # verdict <case> <IDENTICAL|DIFFERENT> [detail]: one line in the tally

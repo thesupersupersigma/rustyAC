@@ -226,7 +226,7 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         d=$root/cameras/$seed
         mkdir -p "$d"
         "$CO" start-camera-micro --seed "$seed" --steps 60000 --root "$d" > "$out/cameras_$seed.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example start_camera_check -- "$d/start_camera.tape" "$d/free_camera.tape" "$d/driving_camera.tape" "$d/track_camera.tape" "$ac" "$d/random_camera.tape" "$seed" "$d/orbit_camera.tape" "$d/trackir_init.tape" >> "$out/cameras_$seed.txt" 2>&1
+        example start_camera_check "$d/start_camera.tape" "$d/free_camera.tape" "$d/driving_camera.tape" "$d/track_camera.tape" "$ac" "$d/random_camera.tape" "$seed" "$d/orbit_camera.tape" "$d/trackir_init.tape" >> "$out/cameras_$seed.txt" 2>&1
         for what in "start camera" "free camera" "driving cameras" "track cameras" "random camera" "orbit cameras" "trackir start"; do
             r=$(grep "^$what: " "$out/cameras_$seed.txt")
             case "$r" in *IDENTICAL*) verdict "cameras $seed $what" IDENTICAL ;; *) verdict "cameras $seed $what" DIFFERENT "${r:-no result}" ;; esac
@@ -244,7 +244,7 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         d=$root/steam/$seed
         mkdir -p "$d"
         "$CO" steam-micro --seed "$seed" --root "$d" > "$out/steam_$seed.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example steam_check -- "$d/steam.tape" "$seed" >> "$out/steam_$seed.txt" 2>&1
+        example steam_check "$d/steam.tape" "$seed" >> "$out/steam_$seed.txt" 2>&1
         r=$(grep '^steam start: ' "$out/steam_$seed.txt" | tail -1)
         case "$r" in *IDENTICAL*) verdict "steam $seed" IDENTICAL "$r" ;; *) verdict "steam $seed" DIFFERENT "${r:-no result}" ;; esac
     done
@@ -254,7 +254,7 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         d=$root/mirror/$seed
         mkdir -p "$d"
         "$CO" mirror-micro --seed "$seed" --root "$d" > "$out/mirror_$seed.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example mirror_check -- "$d/mirror.tape" "$seed" >> "$out/mirror_$seed.txt" 2>&1
+        example mirror_check "$d/mirror.tape" "$seed" >> "$out/mirror_$seed.txt" 2>&1
         r=$(grep '^virtual mirror: ' "$out/mirror_$seed.txt" | tail -1)
         case "$r" in *IDENTICAL*) verdict "mirror $seed" IDENTICAL "$r" ;; *) verdict "mirror $seed" DIFFERENT "${r:-no result}" ;; esac
     done
@@ -264,7 +264,7 @@ if part cameras; then  # Tasks 34, 46 and 46b: the game's start, free (F7), cock
         d=$root/achievements/$seed
         mkdir -p "$d"
         "$CO" achievements-micro --seed "$seed" --root "$(cygpath -am "$d")" > "$out/achievements_$seed.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example achievements_check -- "$d/achievements.tape" "$d/port" "$ac" >> "$out/achievements_$seed.txt" 2>&1
+        example achievements_check "$d/achievements.tape" "$d/port" "$ac" >> "$out/achievements_$seed.txt" 2>&1
         r=$(grep -E '^(IDENTICAL|DIFFERENT)' "$out/achievements_$seed.txt" | tail -1)
         case "$r" in IDENTICAL*) verdict "achievements $seed" IDENTICAL "$r" ;; *) verdict "achievements $seed" DIFFERENT "${r:-no result}" ;; esac
     done
@@ -279,7 +279,7 @@ if part clutch && keep clutch; then
     "$CO" multi --scenario ai_handover_manual --track magione --steps 10000 --threads 0,1,8 --out "$d/ai" --root "$root" >> "$out/clutch.txt" 2>&1
     n=$(grep -cE '^ai_handover_manual threads [0-9]+: IDENTICAL' "$out/clutch.txt")
     [ "$n" = 3 ] && ! grep -q DIFFERENT "$out/clutch.txt" && verdict "clutch ai_handover_manual" IDENTICAL || verdict "clutch ai_handover_manual" DIFFERENT "$(why "$out/clutch.txt" 'DIFFERENT|rror|panic')"
-    cargo run --release --locked --quiet -p rustyac-game --example clutch_check -- "$d/clutch.tape" "$d/ai/ai_handover_manual.mcrec" >> "$out/clutch.txt" 2>&1
+    example clutch_check "$d/clutch.tape" "$d/ai/ai_handover_manual.mcrec" >> "$out/clutch.txt" 2>&1
     for what in "clutch server" "clutch ai"; do
         r=$(grep "^$what: " "$out/clutch.txt")
         case "$r" in *IDENTICAL*) verdict "$what" IDENTICAL "$r" ;; *) verdict "$what" DIFFERENT "${r:-$(why "$out/clutch.txt" 'rror|panic')}" ;; esac
@@ -303,10 +303,10 @@ if part ffb && keep ffb; then
         CAR_ORACLE_DAMPER="$k" CAR_ORACLE_FF="$(cygpath -am "$d")/forces.txt" "$CO" run --track spa --scenario spa_lap --car ks_ferrari_f2004 --out "$d/drive" --root "$root" >> "$out/ffb.txt" 2>&1
         rm -rf "$d/drive"
         "$CO" ff-micro --root "$(cygpath -am "$d")" >> "$out/ffb.txt" 2>&1
-        cargo run --release --locked --quiet -p rustyac-game --example ffb_check -- "$d/ff.tape" >> "$out/ffb.txt" 2>&1
+        example ffb_check "$d/ff.tape" >> "$out/ffb.txt" 2>&1
     done
     "$CO" fanatec-micro --root "$(cygpath -am "$root/ffb/fanatec")" >> "$out/ffb.txt" 2>&1
-    cargo run --release --locked --quiet -p rustyac-game --example fanatec_check -- "$root/ffb/fanatec/fanatec.tape" >> "$out/ffb.txt" 2>&1
+    example fanatec_check "$root/ffb/fanatec/fanatec.tape" >> "$out/ffb.txt" 2>&1
     # Task R3: the gyro's and the low-speed force's keys, read by the game's PhysicsEngine constructor
     # from 60 files, and a lap with ENABLE_GYRO=1, SPEED_KMH=400, MIN_VALUE=0.3 step by step
     "$CO" ff-keys-micro --root "$(cygpath -am "$root/ffb/keys")" >> "$out/ffb.txt" 2>&1

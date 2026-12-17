@@ -25,7 +25,7 @@
 # ERROR (a crash, running out of memory or an error exit of either side: run once more, alone, after
 # all lanes, and the new verdict replaces it).
 # The areas run in lanes (below); the shared programs are built first with 8 jobs, then what an
-# area builds for itself with 2 jobs a lane (CARGO_BUILD_JOBS), 8 in all.
+# area builds for itself with half of them (a quarter for a tool).
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 all="physics fresh csp sound render gui python replays net browser ai_page shaders launcher dumps yebis_sweep"
@@ -201,11 +201,14 @@ for t in car_oracle chassis_compare csp_oracle render_oracle; do
     done
 done
 # in one cargo call: asked for apart, cargo compiles rustyac-physics once more for its own programs
+ex=; case " $pc_areas " in *" fresh "*) ex=$(sed -nE 's/^[^#]* ?example ([a-z_]+_check) .*/\1/p' "$here/fresh.sh" | sort -u) ;; esac
 case " $pc_areas " in *" fresh "*|*" csp "*|*" sound "*|*" replays "*|*" browser "*|*" ai_page "*|*" dumps "*)
-    echo "building rustyac, replay_hash, track_survey, acd_check, inipp_flat"
+    b="rustyac replay_hash track_survey acd_check inipp_flat"
+    echo "building "$b $ex
+    # shellcheck disable=SC2046
     cargo build --release --locked --quiet -p rustyac-game -p rustyac-physics --features rustyac-physics/lua \
-        --bin rustyac --bin replay_hash --bin track_survey --bin acd_check --bin inipp_flat 2> "$out/build.txt" &&
-        built="$built rustyac replay_hash track_survey acd_check inipp_flat" || cat "$out/build.txt" >&2 ;;
+        $(printf -- '--bin %s ' $b) $([ -z "$ex" ] || printf -- '--example %s ' $ex) 2> "$out/build.txt" &&
+        built="$built $b $ex" || cat "$out/build.txt" >&2 ;;
 esac
 case " $pc_areas " in *" launcher "*)
     echo "building rustyac-launcher"
@@ -220,9 +223,9 @@ if [ "${free_kb:-0}" -lt 12582912 ] && [ "$(echo "$picked_lanes" | grep -c .)" -
     echo "$((free_kb / 1048576)) GB free: fewer lanes"
     picked_lanes=$(echo "$picked_lanes" | paste -d' ' - -)
 fi
-n=$(( $(echo "$picked_lanes" | grep -c .) + pullers ))
-[ "$n" -gt 0 ] || n=1
-export CARGO_BUILD_JOBS=$(( jobs / n > 0 ? jobs / n : 1 ))
+# cargo lets one build at a time into target/, whatever the lanes: it gets half the jobs; a tool (its own
+# target folder; two at most build in the lanes, the render and the audio oracle) a quarter
+export CARGO_BUILD_JOBS=$(( jobs > 1 ? jobs / 2 : 1 )) PROOF_TOOL_JOBS=$(( jobs > 3 ? jobs / 4 : 1 ))
 # run.status: what tools/proof_tui watches (the mode, the start, each lane; "end" when done); a lane
 # that takes from the queue is "lane @<k>", its words in lanes/<k>.lane as it takes them
 { echo "mode $mode"; echo "start $start_all"; } > "$out/run.status"

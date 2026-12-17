@@ -144,7 +144,8 @@ replay_hash, track_survey, rustyac-launcher) is built once before any area start
 `../rustyAC-web` exists), so no area relinks an exe another lane is running; what one lane alone runs its area
 builds. Then six lanes run side by side, the areas of a lane one after the other:
 `render gui python yebis_sweep` (the render oracle), `fresh`, `csp.1` and `csp.2` (two halves of its cases), `physics dumps shaders sound replays launcher
-net` and `browser ai_page` (never loads the game's code); the lanes share the build jobs. `fresh`'s drives that run
+net` and `browser ai_page` (never loads the game's code); of the jobs the one build cargo allows at a time in `target/` gets
+half, a tool's own a quarter. An example runs as its own program (lib.sh's `example`): `cargo run` waits for every build in `target/`. `fresh`'s drives that run
 by the clock (`drive ta`, 200 s, `drag`, `drift`) go in the background from its start. Each area writes `times.tsv`
 (seconds per case). A case that
 cannot run is never dropped: the area counts it as skipped with its reason, and the run prints
