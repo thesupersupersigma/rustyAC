@@ -357,7 +357,9 @@ impl GameTrack {
                 get_surface(avatar, surface, wstring(acs, &ours.name));
                 if plan.clean_surfaces {
                     let end = (0..64).position(|k| rd::<u16>(surface, 2 * k) == 0).map_or(0x80, |k| 2 * k);
-                    for (from, to) in [(end, 0x80), (0xa1, 0xa4), (0xb1, 0xb4), (0xc4, SURFACE_SIZE)] {
+                    // +0x7c..0x80 is kept: CSP's surface table index (written over the name's last two
+                    // characters in the manager's map, so a real game's mesh carries it)
+                    for (from, to) in [(end.min(0x7c), 0x7c), (0xa1, 0xa4), (0xb1, 0xb4), (0xc4, SURFACE_SIZE)] {
                         surface.add(from).write_bytes(0, to - from);
                     }
                 }
