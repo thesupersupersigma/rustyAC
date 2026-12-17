@@ -16,11 +16,10 @@ gateway (`crates/rustyac-gateway`, `docs/port/multiplayer_web.md`).
      in the page (it has its own panel).
   2. The traffic cars made tyre smoke because the server assumes every traffic car has 0.65 m tyres.
      That is a server setting: each traffic car now gets its own tyre size (below).
-- **How many traffic cars:** on this PC Full mode gives about 30 frames a second with 10 traffic cars and
-  25 with 20 (three runs each, Part 3). What slows it is AC's own car sound: the page plays a car's sound
-  for every place in the server's list, used or not, on the browser's one thread. With the sound off, 20
-  traffic cars run at 46. The server stays at **10 round each player, 20 at most**; its 28 places gave 24
-  frames a second on Black Cat County. Fewer places would be faster, for fewer players.
+- **How many traffic cars:** Part 3 found the page slowed by AC's own sound bookkeeping, done for every
+  place in the server's list, used or not (24 frames a second on Black Cat County). **Part 4 took it out
+  for the browser** (section 9): the same server now gives **45 frames a second** with the sound on, and
+  what is heard is the same. The server stays at **10 round each player, 20 at most**, 28 places.
 - **"Out of order" was the server:** the desktop's count of the browser car's updates "out of order"
   counts updates the server never passed on. Kunos' server passes on every one (100 % of the browser's);
   the traffic server passes on only the newest each 55 ms, and only 4 a second for a player more than
@@ -313,8 +312,112 @@ the `servers.json` line.
 - Tyre smoke itself was not measured (the size comes from the cars' data and the server's formula).
 - Frame rates on any other PC. On this one the spread between rounds (28 to 45 fps at 4 slots) is bigger
   than some differences between cells; the Debug view was not measured again in Part 3.
-- The sound's cost per empty slot is read from the fit and the Black Cat County run (21.3 ms for 28 slots,
-  11 of them driving), not measured slot by slot.
+- Part 4's frame rates are this PC's only; the live page's sound was checked on one 12 s tape (section
+  9), and on the desktop's FMOD 1.08, not on the page's FMOD 2.03 (the page's call log is not kept in a
+  live drive). The places that come and go (a traffic car placed or taken away) were in that tape only as
+  far as the server did it in 12 s.
 - The page on Black Cat County: one run of 5 minutes, one player.
 - The skipped ids (section 3) were measured on the Windows build of the traffic server on this PC; on
   Linux in Docker its 55 ms sleep may jitter less, and the share in order may differ.
+
+## 9. Part 4: the page's sound for cars that are not there
+
+**In short:** on the traffic server's Black Cat County (28 places, one player and ten traffic cars there)
+the page went from **27.1 to 44.6 frames a second** on this PC, with what is heard unchanged. The cost was
+not the cars far away: it was AC's own bookkeeping, done for every sound event of every place each frame,
+which the page pays for in microseconds a call where the game's DLL pays next to nothing.
+
+### What the game does (acs.exe)
+
+- **Every place has its sounds.** The game builds a car, with its `CarAudioFMOD` and its FMOD events (about
+  33 a car), for every entry-list place, taken or not.
+- **A place nobody is in, every frame.** `Game::onIdle` (0x140242730) calls `Game::renderAudio`
+  (0x140242dc0), which walks the object tree and skips only objects whose own `isActive` is off; the car's
+  sound object stays on. `CarAudioFMOD::renderAudio` (0x1400669b0) runs `startStopEvents` (0x1400678c0) and
+  `setEventVolumes` (0x140067330) for every car, then returns (0x140066a16) when the car's node is not
+  active (`car->carNode->isActive`: an empty place, or a car whose newest state is over 5 s old,
+  `NetCarStateProvider::update` 0x14011d950). So such a car's events are stopped and given their volumes
+  every frame, but get no position or parameters. `startStopEvents` also asks `isWithinRange` for its
+  outside engine first: the "is it there" test comes after.
+- **Every event of every place, every frame.** `AudioEngine::update` (0x1401fc080) walks every event ever
+  made: its 3D attributes, `getGeometryOcclusion` between it and the listener, then
+  `setVolume(base × (1 − direct occlusion))`. That is the per-place cost Part 3 measured.
+- **A car too far: no distance cut in the updates.** A car that is there gets its positions and
+  parameters every frame however far it is. Distance only decides what plays: `Sim::update` (0x14019ef90)
+  ranks the cars that are there by distance to the listener; the outside engine, horn, outside traction
+  control and limiter play for the 7 nearest (`listenerPriority < 7`), the turbo for the 6 nearest, and the
+  outside engine and horn only within the event's own range (`AudioEvent::isWithinRange` 0x1401fa1c0: the
+  listener's distance times the roll-off scale against the event's maximum distance). The other events of
+  a car that is not the player's (wind, wheels, dirt, bodywork, gearbox) play only for the focused car.
+
+### Where the page's time went
+
+A CPU profile of the page (`web/check.mjs --cpu-profile`, a site built with names kept; ms per second
+of drive, profiled at 15 fps) and a count of FMOD calls per frame (a scratch copy of `web/sound.js`):
+
+| | before |
+|---|---|
+| the sound's frame (`AudioWorld::frame`) | 446 ms of 950 |
+| ... in FMOD calls through `web/sound.js` | 440 |
+| FMOD calls a frame | about 3,100 |
+| ... of them `AudioEngine::update`'s walk | 946 `get3DAttributes` (each its own crossing from the wasm into JavaScript) + 936 `setVolume` |
+| ... the places nobody is in (stops and volumes) | about 600 (17 places × about 35, from the code) |
+| FMOD Studio's own update | 35 ms of 446 |
+
+FMOD's HTML5 build answers each call through JavaScript (`get3DAttributes` fills a JavaScript object,
+about 10 µs a call), on the page's one thread.
+
+### The fix (the browser's live drive only)
+
+`AudioOptions::live_page` (`crates/rustyac-game/src/audio.rs`), set by the page (`web.rs`) unless the drive
+keeps a sound tape (a proof), leaves out two things (`docs/platform_differences.md`, "The sound's per-frame
+bookkeeping"):
+
+1. **`AudioWorld::skip_absent`** (`crates/rustyac-audio/src/sim.rs`): no `renderAudio` for a car that was not
+   there the frame before either. Its first frame away still runs (every event stopped); it comes back
+   started and given its volumes in one frame, before FMOD's update, as in the game.
+2. **`AudioEngine::skip_occlusion`** (`crates/rustyac-audio/src/engine.rs`): no walk in `update`. The page's
+   FMOD has no geometry (its HTML5 build has no `addPolygon`; the wasm answers occlusion 0), so the walk
+   would set each event to its base volume, which FMOD already has: `event_set_base_volume` sets both, and
+   both start at 1.
+
+The desktop game and every proof do all the game does. `--audio-live-page` gives the desktop the page's
+way, for the check below.
+
+### What is heard
+
+The mix can't be compared as a WAV: two plain desktop mixes of the same tape (FMOD 1.08's offline writer)
+already differ about 0.8 s in. So the check is on FMOD's calls. The page's sound tape on the traffic server
+(Black Cat County, 12 s, 28 places, 17 not there), heard on the desktop as the game and with
+`--audio-live-page`, each with `--audio-log`:
+
+```
+python tools/web_checks/w8/live_page_check.py game.log live.log
+game 1063952 lines, live 253434; left out: 439445 question, 64469 stop of a stopped event, 306604 volume it has
+IDENTICAL apart from calls that change nothing
+```
+
+Every call the live way makes, answers included, is the game's, in the game's order; every call it
+leaves out is a question (an FMOD `get`), a stop of an event that is stopped, or a volume the event already
+has (the checker tracks both from the game's own calls; its self-test checks that a stop of a playing
+event and a new volume are caught). The tape: `re/scratch/taskW8/p4/out/heard/page.soundtape`
+(`re/scratch/taskW8/p4/heard.sh` makes it again).
+
+### Frames a second
+
+Black Cat County as committed (`server/traffic/cfg`), Full mode, medium, sound on, 90 s each, before and
+after in turns (A B A B A B), each run under the quiet lock (`re/scratch/taskW8/p4/ab.sh`):
+
+| site | fps runs 1 / 2 / 3 | mean | work ms (physics, draw, sound, submit) | cars within 100 m / 300 m |
+|---|---|---|---|---|
+| before (`101612b6`) | 27.1 / 27.0 / 27.4 | **27.1** | 36.0 (3.9, 8.0, 18.3, 5.7) | 1.1 / 3.9 |
+| after | 43.6 / 44.8 / 45.4 | **44.6** | 21.6 (2.6, 8.1, 5.2, 5.7) | 1.2 / 4.0 |
+
+No kick in any run. A first try that left out only the places nobody is in (and answered the 3D getters
+from what the page last set, since dropped) gave 26.7 against 27.6: the walk was the cost.
+
+**What the frame costs now:** the picture's draw calls (8.1 ms) and its encode and submit (5.7) are the
+largest; the sound is 5.2 ms (the cars that are there: their positions, parameters, volumes, and FMOD's
+update: 5.2 ms for the 11 cars there). So the entry list's size no longer sets the frame rate: a place
+nobody is in costs nothing a frame after its first. **`AiPerPlayerTargetCount: 10` and the committed 28
+places stay as they are.** FMOD in a worker is sized in `docs/enhanced/speed_ideas.md` (not done).
