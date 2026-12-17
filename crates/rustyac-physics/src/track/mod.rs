@@ -90,6 +90,9 @@ pub struct Track {
     pub ai_recorder: std::sync::OnceLock<Result<ai_line::AiSplineRecorder, String>>,
     /// Task C5i-a: the track in CSP's core, made when CSP mode first asks ([`Track::csp_core`]).
     pub csp_core: std::sync::OnceLock<Result<Arc<crate::csp::core_track::CspCore>, String>>,
+    /// Task C5l Resume 47: the track side of CSP's extended tyre step ([`crate::csp::tyre_loop::TrackSide::of`]).
+    #[cfg(feature = "embree")]
+    pub csp_tyres: std::sync::OnceLock<Result<Arc<crate::csp::tyre_loop::TrackSide>, String>>,
     /// The lines a recording made during the session, which replace both of the above
     /// ([`Track::ai`], [`Track::ai_line`]).
     pub live_ai: ai_line::LiveAi,

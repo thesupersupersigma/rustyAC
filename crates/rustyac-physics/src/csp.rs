@@ -61,6 +61,8 @@ pub mod inipp_lua;
 pub mod lua_env;
 #[cfg(feature = "lua")]
 pub mod lua_natives;
+#[cfg(feature = "embree")]
+pub mod tyre_loop;
 
 use crate::data::ini::IniReader;
 use std::path::Path;

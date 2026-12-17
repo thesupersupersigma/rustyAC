@@ -499,6 +499,10 @@ pub struct RollingChassis {
     pub core: PhysicsCore,
     /// `Car::physicsGUID`: the number of cars the engine had when this one was built.
     pub physics_guid: u32,
+    /// Task C5l Resume 47: CSP's extended tyre step for a `VERSION=extended-N` car on CSP's core
+    /// (`--csp --csp-core`), in place of acs's `Tyre::step`
+    #[cfg(feature = "embree")]
+    csp_tyres: Option<Box<crate::csp::tyre_loop::CspTyres>>,
     /// The car is one of a [`crate::engine::PhysicsEngine`]'s: `core` is its working copy, and
     /// what belongs to the one world (new shapes, the contact groups) is the engine's to change.
     pub in_engine: bool,
@@ -1099,6 +1103,8 @@ impl RollingChassis {
         let mut chassis = RollingChassis {
             core,
             physics_guid,
+            #[cfg(feature = "embree")]
+            csp_tyres: None,
             in_engine: false,
             env,
             ground,
@@ -1313,6 +1319,10 @@ impl RollingChassis {
         // CarColliderManager::init: after the first mass refresh, before the setup items
         chassis.install_box_colliders()?;
         chassis.setup_manager = SetupManager::init(&chassis, data_path)?;
+        #[cfg(feature = "embree")]
+        if let Some(track) = chassis.ground.track().filter(|_| crate::csp::core()) {
+            chassis.csp_tyres = crate::csp::tyre_loop::CspTyres::load(data_path, track, chassis.physics_guid as usize)?.map(Box::new);
+        }
         Ok(chassis)
     }
 
@@ -2006,6 +2016,10 @@ impl RollingChassis {
             let p = self.core.get_position(self.body);
             air.density = crate::csp::air::air_density(air.altitude, p.y, e.ambient_temperature, e.road_temperature, e.wind_speed, crate::csp::air::plane_height(&air.plane, &p));
         }
+        #[cfg(feature = "embree")]
+        if let Some(csp) = &mut self.csp_tyres {
+            csp.place = self.core.get_position(self.body);
+        }
         // the first car softens its joints' error correction below 1 m/s
         if self.env.is_first_car {
             let v = self.core.get_velocity(self.body);
@@ -2192,8 +2206,14 @@ impl RollingChassis {
             suspension.step(&mut self.core, dt);
         }
         // 4: tyres; force feedback right after the fourth
+        #[cfg(feature = "embree")]
+        self.csp_prepare();
         for index in 0..self.tyres.len() {
             self.step_tyre(index, dt);
+        }
+        #[cfg(feature = "embree")]
+        if let Some(csp) = &mut self.csp_tyres {
+            csp.after_tyres();
         }
         self.on_tyres_step_completed();
         if !self.is_controls_locked && !self.black_flagged {
@@ -2252,6 +2272,10 @@ impl RollingChassis {
                 self.gear_changer = changer;
                 drivetrain.step(self, dt);
                 self.drivetrain = Some(drivetrain);
+                #[cfg(feature = "embree")]
+                if let Some(csp) = &mut self.csp_tyres {
+                    csp.after_drivetrain(&self.tyres);
+                }
             }
             None => feed.drivetrain(self),
         }
@@ -2913,6 +2937,10 @@ impl RollingChassis {
 
     /// `Tyre::step` @ 0x140283800 of one wheel, with its hub, the road and the car.
     fn step_tyre(&mut self, index: usize, dt: f32) {
+        #[cfg(feature = "embree")]
+        if self.csp_tyres.is_some() {
+            return self.step_tyre_csp(index, dt);
+        }
         let mut tyre = std::mem::take(&mut self.tyres[index]);
         let trace = self.trace.is_some().then(|| {
             let body_velocity = self.core.get_velocity(self.body);
@@ -2982,6 +3010,80 @@ impl RollingChassis {
             tyre.status.pressure_dynamic = (tyre.thermal_model.core_temp - 26.0) * per_degree + at_26;
         }
         self.tyres[index] = tyre;
+    }
+
+    /// Task C5l Resume 47: the car's fields CSP's tyre step reads, before the tyres.
+    #[cfg(feature = "embree")]
+    fn csp_prepare(&mut self) {
+        let Some(mut csp) = self.csp_tyres.take() else { return };
+        // the avatar's CarPhysicsState as Car::getPhysicsState fills the two members CSP reads
+        let mut state = crate::car_physics_state::CarPhysicsState::default();
+        for (w, tyre) in self.tyres.iter().enumerate() {
+            let max = tyre.model_data.max_wear_km;
+            state.wear[w] = if max == 0.0 {
+                -1.0
+            } else {
+                let x = tyre.status.virtual_km / max as f64;
+                if 1.0 <= x { 1.0 } else { x as f32 }
+            };
+            state.sus_damage[w] = self.suspensions[w].get_damage();
+        }
+        let fields = crate::csp::record::CarFields {
+            torque_mode_ex: self.torque_mode_ex as i32,
+            sleeping_frames: self.sleeping_frames,
+            frames_to_sleep: self.frames_to_sleep,
+            last_steer_position: self.last_steer_position,
+            speed: self.speed,
+            index: self.physics_guid as i32,
+            id: self.physics_guid,
+            allow_tyre_blankets: self.env.allow_tyre_blankets,
+            air_temperature: self.env.ambient_temperature,
+        };
+        csp.prepare(&fields, &state.to_game_bytes(), &mut self.tyres);
+        self.csp_tyres = Some(csp);
+    }
+
+    /// Task C5l Resume 47: CSP's record tyre step (+0x6a0570) of one wheel in place of `Tyre::step`.
+    #[cfg(feature = "embree")]
+    fn step_tyre_csp(&mut self, index: usize, dt: f32) {
+        let mut csp = self.csp_tyres.take().expect("an extended car");
+        let tyre = RefCell::new(std::mem::take(&mut self.tyres[index]));
+        let previous = std::mem::replace(&mut self.core.source, ForceSource::Tyre);
+        let sleeping = self.sleeping_frames > self.frames_to_sleep;
+        let e = self.env;
+        let suspension = self.suspensions[index].as_mut();
+        // acs's suspension +0x36 is 1 on every Vanilla type (C5l Resume 25: not the ini TYPE); 5 is CSP's COSMIC
+        let (kind, hub_body, travel) = (1, suspension.hub(), suspension.get_status().travel);
+        let axis = arr(&suspension.get_steer_basis(&self.core).1);
+        let cell = RefCell::new(&mut self.core);
+        let v3 = |v: [f32; 3]| Vec3f::new(v[0], v[1], v[2]);
+        let hub = RefCell::new(HubPort { core: &cell, suspension, trace: None, asked: [false; 3] });
+        let car = RefCell::new(CarPort { core: &cell, body: self.body, env: &self.env, torque_mode_ex: self.torque_mode_ex, sleeping, speed: self.speed, calls: Vec::new() });
+        let m = hub.borrow_mut().get_hub_world_matrix().m;
+        let to_local = |v| arr(&cell.borrow().world_to_local_normal(self.body, &v3(v)));
+        let hub_to_local = |v| arr(&cell.borrow().world_to_local_normal(hub_body, &v3(v)));
+        let hub_to_world = |v| arr(&cell.borrow().local_to_world_normal(hub_body, &v3(v)));
+        let track = self.ground.track().expect("CSP's tyre step needs the track");
+        csp.step(&crate::csp::tyre_loop::Wheel {
+            index,
+            dt,
+            tyre: &tyre,
+            hub: &hub,
+            car: &car,
+            to_local: &to_local,
+            hub_body: Some((&hub_to_local, &hub_to_world)),
+            hub_matrix: std::array::from_fn(|i| m[i / 4][i % 4]),
+            kind,
+            axis,
+            travel,
+            weather: [e.ambient_temperature, e.road_temperature, e.wind_speed],
+            plane: e.csp_air.map_or([0.0; 4], |a| a.plane),
+            track,
+        });
+        drop((hub, car));
+        self.core.source = previous;
+        self.tyres[index] = tyre.into_inner();
+        self.csp_tyres = Some(csp);
     }
 
     /// `Car::getSteerFF` @ 0x140272180: the steering torque of the two front wheels as a

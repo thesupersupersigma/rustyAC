@@ -86,7 +86,7 @@ rustyac-audio = { path = "../rustyac-audio" }
 rustyac-ode = { path = "../rustyac-ode", features = ["embree"] }
 # CSP's car configs flattened as CSP's INIpp does, `$"..."` values on LuaJIT (Task C6a-2c; LuaJIT
 # built by rustyac-lua's build.rs from a clone, Visual Studio's C++ tools)
-rustyac-physics = { path = "../rustyac-physics", features = ["lua"] }
+rustyac-physics = { path = "../rustyac-physics", features = ["lua", "embree"] }
 
 # Off Windows and the browser: AC's renderer only with the `wgpu` feature (native Full mode)
 [target.'cfg(not(any(windows, all(target_arch = "wasm32", target_os = "unknown"))))'.dependencies]
