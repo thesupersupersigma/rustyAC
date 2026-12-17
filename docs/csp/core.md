@@ -4642,6 +4642,56 @@ game), the weather conditions, CSP's config bytes, acs's own car. B3 (wet trails
 workers with no lock (C5l-S item 2), so B3 makes the same call in the same place, no grouping. The monaco_2017
 `get_surface` gap belongs to the track loader (not C5l).
 
+### C5l Resume 47: B3, the driver in rustyAC's own loop; S14's row
+
+**The csp area, fresh (item 2).** 80 cases: 75 IDENTICAL, 5 EXPECTED, 0 different, before any B3 code was built
+(log `re/scratch/taskC5l/r47/csp_area.log`). Four cases did not run because B3's first edits landed while the run
+was building rustyac (rule: never edit what a running proof builds); they ran again in the closing quick run.
+
+**B3 (item 3).** `csp::tyre_loop` (feature `embree`, on for the Windows game build): at car load
+`CspTyres::load` runs the loaders and B1's builders when `tyre_gen` says the car is extended (`None` otherwise:
+the car stays Vanilla); the track's side (`TrackSide`: the Embree scene of CSP's ray meshes, CSP's surface table,
+the altitude) is built once a track (`Track::csp_tyres`). Each car step, in `RollingChassis::step`:
+`csp_prepare` before the tyres (the car's fields; on the first step the Tyres' images, the ray providers, the
+thermal patches' arrays, the axle rows), `step_tyre_csp` in the place of `step_tyre` (the driver, piece 1 to
+11, on the port's own hub, car and track), `after_tyres` (`count_step`, CSP's `stepComponents` hook) and
+`after_drivetrain` after the drivetrain (`drivetrain_copy`). The trails and the cars' places are statics with
+no grouping, as CSP's workers use them. All of it only when `csp::core()` is on (`--csp --csp-core`).
+
+Two config inputs were missing, both found from the S14 row's first difference:
+- **Tyre+0x829** (getDY / getDX read the load curve as a cubic spline): CSP's Tyre init hook +0x69de90 sets
+  it from the car's tyres.ini `[_EXTENSION] SMOOTH_LOAD_SENS`, default 1 (0 logs "Using linear
+  interpolation on tire load sensitivity curves"). The same hook zeroes +0x54, +0x62c, +0x419, +0x53c, +0x5a2,
+  +0x5a4, sets +0x654 from a global and +0x64e from `[COMPOUND_DEFAULT] INDEX`; the driver reads none of
+  those but +0x54 and +0x5a4 (0 here too, STRICT=all inventory).
+- **The lateral rays' promotion:** +0x8bbf40 runs when general.ini `[PHYSICS_EXPERIMENTS]
+  EXTRA_CONTACT_POINTS` is on (the default CSP ships: 1), and makes a missing `LATERAL_RAYS` 3. Off, S14's
+  wheels cast 26 rays; the game casts 176 (25 centre, three sets of 50 lateral). `Extended::load` now gets
+  `promoted = true`. Still a shortcut: the user's own general.ini is not read.
+
+**S14's row (item 4).** `re/scratch/taskC5l/r47/s14.sh` (rebuild, replay the row tape, `--compare-states`):
+4000 steps, 637 of 1106 values equal at every step. Step 0's world matrix and every Tyre member but two now
+equal the game's (the Tyre images at step 1's entry compared byte for byte, `CSP_ORACLE_EDUMP` now also
+writes each wheel's Tyre). What is left at step 0:
+- the thermal model: practical temperature (+0x4e8) 26.000122 game, 26.000046 port, and +0x4e4
+  (0.97300011 / 0.97300005) on the fronts: the thermal step's inputs not yet compared;
+- `engine_rpm` 3.3051593 game, 3.3055284 port (the drivetrain on equal Tyres: not looked at);
+- view only: `tyre_surface_def` sector_id 26 / collision_category 1 in the game, 0 in the port (rustyAC's
+  view fill on the CSP path), `anti_squat`, and the csp view list (ground plane, spline position, ride height).
+From step 1 the body follows (world_matrix[4] 2.26e-5 / 2.30e-5).
+
+**Closing quick run** (`run_all.sh --quick --changed`, 58 min): physics 9, fresh 67, sound 4, replays 6, net 20,
+browser 22, ai_page 6, launcher 2, dumps 6 all identical (the Vanilla areas unchanged); csp 85 cases, 83 as before
+and two rows whose first difference moved with B3, repinned and EXPECTED on a rerun: S14 (step 0 `engine_rpm`)
+and tc_all (step 0 world_matrix[4], was [3]; not looked at). tc_thermal's row is unchanged (still step 0
+world_matrix[3]): why B3 does not move it is not looked at.
+
+**Not done this session:** item 5 (off-road drive), item 6 (step time: the replay's own line says 0.29 ms a
+step with STRICT on, not a timing run; `--ai-cars 20` is the way to a grid), item 8.
+
+**Resume here (Resume 48):** S14's step 0 thermal and engine_rpm differences (tc_all's and tc_thermal's rows
+beside it), then items 5 to 8 of Resume 47.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
