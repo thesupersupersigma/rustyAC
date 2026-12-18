@@ -3,6 +3,7 @@
   "about": "The multiplayer servers the page offers. url: the WebSocket gateway of the server (crates/rustyac-gateway): a path on this site (/net/spa becomes wss://<this site>/net/spa) or a whole ws:// or wss:// address. cars: the models the server has, for the page's car list (any of them may be asked for). track (and layout): what the server runs, for AC's launcher's online list. password: true when the server asks for one.",
   "servers": [
     { "id": "spa", "name": "Spa (Ferrari F2004, BMW Z4 GT3)", "url": "/net/spa", "cars": ["ks_ferrari_f2004", "bmw_z4_gt3"], "track": "spa" },
-    { "id": "laguna_seca", "name": "Laguna Seca (Ferrari F2004, BMW Z4 GT3)", "url": "/net/laguna_seca", "cars": ["ks_ferrari_f2004", "bmw_z4_gt3"], "track": "ks_laguna_seca" }
+    { "id": "laguna_seca", "name": "Laguna Seca (Ferrari F2004, BMW Z4 GT3)", "url": "/net/laguna_seca", "cars": ["ks_ferrari_f2004", "bmw_z4_gt3"], "track": "ks_laguna_seca" },
+    { "id": "traffic", "name": "Black Cat County, traffic (BMW M3 E30, Toyota GT86, Alfa Giulietta)", "url": "/net/traffic", "cars": ["bmw_m3_e30", "ks_toyota_gt86", "alfa_romeo_giulietta_qv"], "track": "ks_black_cat_county", "layout": "layout_long" }
   ]
 }

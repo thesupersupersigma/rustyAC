@@ -267,15 +267,18 @@ Its game port is not published: players reach it only through the gateway's WebS
    $ai = "C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\content\tracks\ks_black_cat_county\layout_long\ai"
    New-Item -ItemType Directory -Force dist-server\content\tracks\ks_black_cat_county\layout_long | Out-Null
    Copy-Item -Recurse -Force $ai dist-server\content\tracks\ks_black_cat_county\layout_long\
-   scp -r dist-server tsss-server:/srv/rustyac/
+   scp -r dist-server tsss-server:rustyac/
    ```
+
+   The pack's place on the server is `AC_PACK_DIR` of `server/.env`: on tsss-server `~/rustyac/dist-server`
+   (not `/srv/rustyac/dist-server`, the kit's example), and the compose file reads it from there.
 
 2. **On the server: the code, the folders, the start.** `server/.env` (the kit's) gives `GATEWAY_BIND`
    and `GATEWAY_ORIGINS`.
 
    ```sh
    cd ~/rustyac-src && git pull
-   chmod -R u=rwX,go=rX /srv/rustyac/dist-server
+   chmod -R u=rwX,go=rX ~/rustyac/dist-server
    sudo mkdir -p /srv/rustyac/traffic/cache /srv/rustyac/traffic/logs
    sudo cp -r ~/rustyac-src/server/traffic/cfg /srv/rustyac/traffic/
    cd ~/rustyac-src/server/traffic
@@ -283,15 +286,21 @@ Its game port is not published: players reach it only through the gateway's WebS
    docker compose logs --tail 30 traffic-server   # look for "Server startup completed"
    ```
 
+   The copy `/srv/rustyac/traffic/cfg` is root's (the server writes into it). To change a file there later
+   without sudo, write it through the container and restart:
+   `docker cp ~/rustyac-src/server/traffic/cfg/extra_cfg.yml traffic-traffic-server-1:/data/cfg/`, then
+   `docker compose --env-file ../.env restart traffic-server`.
+
    An admin password, if wanted: `ADMIN_PASSWORD=` in `/srv/rustyac/traffic/cfg/server_cfg.ini` (the copy,
    never the repo), then `docker compose restart traffic-server`.
 
-3. **Cloudflare Tunnel:** one more route above the site's own entry, as for Spa and Laguna Seca
-   (`docs/port/multiplayer_web.md`, "Cloudflare Tunnel routes"): `rustyac` / your domain, path
-   `net/traffic`, service `http://localhost:9692` (or `<GATEWAY_BIND>:9692`).
+3. **Cloudflare Tunnel:** one more route, as for Spa and Laguna Seca (`docs/port/multiplayer_web.md`,
+   "Cloudflare Tunnel routes"): `rustyac` / your domain, path `net/traffic`, service
+   `http://localhost:9692` (or `<GATEWAY_BIND>:9692`). **A new route lands at the bottom of the list, below
+   the site's own entry, which then answers for it: move it above that entry.**
 
-4. **The page's list:** add this line to `web/servers.json` (after the Laguna Seca line, with a comma
-   after that one), commit, push, and redeploy the site in Coolify:
+4. **The page's list:** `web/servers.json` holds this line (since Part 5); push, and redeploy the site in
+   Coolify:
 
    ```json
    { "id": "traffic", "name": "Black Cat County, traffic (BMW M3 E30, Toyota GT86, Alfa Giulietta)", "url": "/net/traffic", "cars": ["bmw_m3_e30", "ks_toyota_gt86", "alfa_romeo_giulietta_qv"], "track": "ks_black_cat_county", "layout": "layout_long" }
