@@ -18,6 +18,8 @@ things/*                      none
 tools/media/*                 none
 # the by-hand checks of past tasks (Task 41, W8): no area runs them
 tools/web_checks/*            none
+# the traffic server's lane maker (Task W8 Part 5): its own --test, no area reads it
+tools/traffic/*               none
 LICENSE*                      none
 THIRD_PARTY_NOTICES.txt       none
 .gitignore                    none
@@ -73,6 +75,8 @@ re/gold/launcher/*            launcher
 crates/rustyac-physics/src/csp/*            csp
 crates/rustyac-physics/src/bin/inipp_flat.rs csp
 crates/rustyac-physics/src/bin/acd_check.rs  csp
+# track_info: a by-hand tool (a recording or lane points laid over the port's track), no proof runs it
+crates/rustyac-physics/src/bin/track_info.rs none
 crates/rustyac-ode/src/csp_*                csp
 # the track's models.ini and track_skins.ini: the render oracle draws them (quick/render.txt's r22c_13)
 crates/rustyac-physics/src/track/loader.rs  physics fresh csp sound replays net browser ai_page dumps render

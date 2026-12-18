@@ -11,11 +11,21 @@ EnableLegacyPluginInterface: false
 EnableAi: true
 AiParams:
   AutoAssignTrafficCars: false
-  # 10 traffic cars round each player, at most 20 in all: one AI state per traffic slot of
-  # entry_list.ini (no slot stands for several cars). The page's frame rate in docs/port/traffic_web.md.
-  AiPerPlayerTargetCount: 10
-  MaxAiTargetCount: 20
+  # 20 traffic cars round each player, about 40 in all (Super, 2026-12-17: more packed). entry_list.ini has 20
+  # traffic slots, so above 20 a slot stands for several cars far apart (the server's overbooking: each player
+  # is sent the one nearest to him). The page's frame rate in docs/port/traffic_web.md was measured with 10.
+  AiPerPlayerTargetCount: 20
+  MaxAiTargetCount: 40
   MaxPlayerDistanceToAiSplineMeters: 30
+  # where traffic lives round a player (Super, 2026-12-17: still hardly any cars). The line's points are 1.53 m
+  # apart on this track, so the server's defaults (spawn 100-400 points ahead, keep within 200 m) held cars
+  # only from about 150 to 300 m ahead: three or four in sight. Now kept from 150 m behind to 650 m ahead,
+  # spawned 107 to 643 m ahead, never nearer than 90 m.
+  PlayerRadiusMeters: 400
+  PlayerPositionOffsetMeters: 250
+  MinSpawnDistancePoints: 70
+  MaxSpawnDistancePoints: 420
+  SpawnSafetyDistanceToPlayerMeters: 90
   PlayerAfkTimeoutSeconds: 600
   # each car's own tyre (data.acd tyres.ini, default compound, 2 x RADIUS); the server's 0.65 m
   # made the wheels turn too slowly for the road speed, and the clients drew tyre smoke
@@ -26,3 +36,10 @@ AiParams:
       TyreDiameterMeters: 0.6252
     - Model: alfa_romeo_giulietta_qv
       TyreDiameterMeters: 0.641
+  # a Kunos AI line is one lane: the server's own spacing there is 50 to 100 m between traffic cars,
+  # which looked like three cars on the road; each gap is drawn between the two numbers, so a wide
+  # range gives bunches and holes (Super, 2026-12-17)
+  LaneCountSpecificOverrides:
+    1:
+      MinAiSafetyDistanceMeters: 12
+      MaxAiSafetyDistanceMeters: 60
