@@ -41,6 +41,7 @@
 #   join tyre step  the tyre step's driver (csp::tyre_driver, C5l) on the game's state, 300 steps: BDC S14 to piece 11 as it drives
 #                  and wet with every path forced, tc_cosmic to piece 8 with the branches no BDC car takes forced, BDC S14 on the
 #                  builders' blocks carried 300 steps (own, C5l Resume 43); locals and memory, 0 differ
+#   join montreal  the same join to piece 11, BDC S14 on two whole Montreal tapes (oracle/csp_tapes): kerb strike and sand trap
 #   smoke          rustyAC's own CSP mode (Task C5i-a), on CSP's core (--csp-core): both proof cars driven at Spa, the drive replayed twice
 # Quick keys (tools/proofs/quick/csp.txt): the case names above; many run in a quick run only when their code changed.
 area=csp
@@ -633,6 +634,25 @@ elif keep "join tyre step"; then
     done
     if [ -z "$bad" ]; then verdict "join tyre step" IDENTICAL "300 steps each: $said, 0 differ"
     else verdict "join tyre step" DIFFERENT "${bad#; }"; fi
+fi
+
+# join montreal (C5l Resume 50): the same join, pieces 1..=11, BDC S14 on two whole Montreal tapes (oracle/csp_tapes, car_oracle's
+# trk_kerb_strike and mtl_sand): kerbs and the sand trap, the surfaces Spa's lap never touches
+if keep "join montreal"; then
+    bad=; said=
+    for tape in mtl_kerb_strike mtl_sand; do
+        n=join_$tape; f=oracle/csp_tapes/$tape.ryin
+        [ -f "$f" ] || { bad="$bad; $n: no tape $f"; continue; }
+        RUSTYAC_CSP_STRICT=1 CSP_ORACLE_JOIN=11 CSP_ORACLE_EXT="$(cygpath -wa "$out/runs")\\$n.ext.bin" CSP_ORACLE_LOADER=use CSP_ORACLE_BREAK=6a05f0\&,6a5bda\&,6a4d88\& \
+            oracle "$n" --car bdc_streetspec_s14_v4 --track "$ac/content/tracks/montreal" --drive "$(cygpath -w "$(drive "$f")")" --workers 0 --cars 1 --steps 6000
+        t=$(tr -d '\r' < "$out/runs/$n.txt")
+        line=$(echo "$t" | grep -a -m1 "^tyre step join (pieces 1..=11): ")
+        echo "$t" | grep -q '^drove [0-9]* steps' || bad="$bad; $n: $(why "$out/runs/$n.txt" 'error|panic|exit')"
+        echo "$line" | grep -qE ': [1-9][0-9]* checks .* 0 differ;' || bad="$bad; $n: ${line:-no join line}"
+        said="$said${said:+; }$n $(echo "$line" | grep -oE '[0-9]+ checks over [0-9]+ steps')"
+    done
+    if [ -z "$bad" ]; then verdict "join montreal" IDENTICAL "pieces 1..=11: $said, 0 differ"
+    else verdict "join montreal" DIFFERENT "${bad#; }"; fi
 fi
 
 # generic: every port of csp::ram::PORTS by its address (csp_oracle kind @, generic.rs, Task Q3), tc_cosmic's calls

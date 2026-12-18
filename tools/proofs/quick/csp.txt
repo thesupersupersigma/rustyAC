@@ -27,6 +27,7 @@ ode rss_formula_rss_3_v6_2026 if changed: crates/rustyac-physics/src/csp/* crate
 island .* if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
 (world|collision) .* 1 if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
 join tyre step if changed: crates/rustyac-physics/src/csp/* crates/rustyac-ode/* crates/rustyac-math/* tools/csp_oracle/* tools/proofs/csp.sh
+join montreal if changed: crates/rustyac-physics/src/csp/* crates/rustyac-ode/* crates/rustyac-math/* tools/csp_oracle/* tools/proofs/csp.sh
 # also when the track code changed
 layouts if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh crates/rustyac-physics/src/track/* crates/rustyac-physics/src/bin/track_survey.rs
 wav .* if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh crates/rustyac-physics/src/track/* crates/rustyac-physics/src/bin/track_survey.rs
