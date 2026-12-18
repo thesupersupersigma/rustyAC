@@ -10,6 +10,7 @@
 //! arguments: the call log of this file is compared with the game's own, call by call.
 //! An FMOD error never changes what the game does next (it prints a line); neither here.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
@@ -39,7 +40,14 @@ pub struct AudioEvent {
     pub base_pitch: f32,
     pub path: String,
     reverb_response: i32,
+    /// `AudioEngine::skip_stopped`: the engine's clock at the stop that ended it (none once it
+    /// is started again), and the 3D attributes held back since
+    stopped_at: Cell<Option<f32>>,
+    held_3d: Cell<Option<Attributes3d>>,
 }
+
+/// shortcut: a stopped event's fade-out is taken to be over after this many seconds, upgrade to asking FMOD's playback state if a bank ever fades longer
+const STOPPED_TAIL: f32 = 5.0;
 
 struct BankEntry {
     path: String,
@@ -89,6 +97,14 @@ pub struct AudioEngine {
     /// of the events. The page's FMOD has no geometry, so the walk would give every event its base
     /// volume, which FMOD already has (`event_set_base_volume` sets both; both start at 1).
     pub skip_occlusion: bool,
+    /// The browser's live drive only (docs/platform_differences.md): an event stopped for
+    /// [`STOPPED_TAIL`] seconds is not stopped again and its 3D attributes are held back; the
+    /// newest are set before it starts again, and `event_is_within_range` reads them. And the
+    /// listener's attributes are the ones last set, not asked from FMOD.
+    pub skip_stopped: bool,
+    clock: f32,
+    /// the listener attributes FMOD last took
+    listener: Cell<Option<Attributes3d>>,
     start_up_time: f32,
     time_from_start: f32,
     /// `freeEvents`: path as given -> events of the pool nobody holds
@@ -159,6 +175,9 @@ impl AudioEngine {
             events: Vec::new(),
             registered: Vec::new(),
             skip_occlusion: false,
+            skip_stopped: false,
+            clock: 0.0,
+            listener: Cell::new(None),
             start_up_time: 0.9,
             time_from_start: 0.0,
             free_events: BTreeMap::new(),
@@ -444,6 +463,8 @@ impl AudioEngine {
             base_pitch: 1.0,
             path: path.to_string(),
             reverb_response,
+            stopped_at: Cell::new(None),
+            held_3d: Cell::new(None),
         };
         // SAFETY: valid out-pointers; all three calls are made whatever the one before said.
         unsafe {
@@ -488,6 +509,7 @@ impl AudioEngine {
 
     /// `AudioEvent::start` @ 0x1401fbf40
     pub fn event_start(&self, e: EventId) {
+        self.wake(e);
         let instance = Handle(self.ev(e).instance);
         // SAFETY: FMOD calls on the event's instance (FMOD rejects a null one).
         unsafe {
@@ -500,6 +522,13 @@ impl AudioEngine {
 
     /// `AudioEvent::stop` @ 0x1401fc040 (always "allow fade out")
     pub fn event_stop(&self, e: EventId) {
+        if self.idle(e) {
+            return;
+        }
+        let event = self.ev(e);
+        if self.skip_stopped && event.stopped_at.get().is_none() {
+            event.stopped_at.set(Some(self.clock));
+        }
         // SAFETY: as above.
         let r = unsafe { f::event_stop(Handle(self.ev(e).instance), STOP_ALLOWFADEOUT) };
         self.chk("stop", r);
@@ -507,6 +536,7 @@ impl AudioEngine {
 
     /// `AudioEvent::resume` @ 0x1401fb320
     pub fn event_resume(&self, e: EventId, resume: bool) {
+        self.wake(e);
         // SAFETY: as above.
         let r = unsafe { f::event_set_paused(Handle(self.ev(e).instance), !resume) };
         self.chk("setPaused", r);
@@ -539,12 +569,16 @@ impl AudioEngine {
         let mut max_distance = 0.0f32;
         // SAFETY: valid out-pointers.
         unsafe {
-            let r = f::studio_get_listener_attributes(Handle(self.system), 0, Out(&mut l));
-            self.chk("getListenerAttributes", r);
+            self.ask_listener(&mut l);
             let r = f::system_get_3d_settings(Handle(self.low), Out(std::ptr::null_mut()), Out(std::ptr::null_mut()), Out(&mut rolloff));
             self.chk("get3DSettings", r);
-            let r = f::event_get_3d_attributes(Handle(event.instance), Out(&mut a));
-            self.chk("get3DAttributes", r);
+            match event.held_3d.get() {
+                Some(held) => a = held,
+                None => {
+                    let r = f::event_get_3d_attributes(Handle(event.instance), Out(&mut a));
+                    self.chk("get3DAttributes", r);
+                }
+            }
             let r = f::description_get_maximum_distance(Handle(event.description), Out(&mut max_distance));
             self.chk("getMaximumDistance", r);
         }
@@ -576,18 +610,38 @@ impl AudioEngine {
             return;
         }
         let a = attributes_of(m, velocity);
+        if self.idle(e) {
+            self.ev(e).held_3d.set(Some(a));
+            return;
+        }
         // SAFETY: plain data in.
         let r = unsafe { f::event_set_3d_attributes(Handle(self.ev(e).instance), In(&a)) };
         self.chk("set3DAttributes", r);
     }
 
+    /// [`AudioEngine::skip_stopped`]: the event has been stopped long enough to be silent.
+    fn idle(&self, e: EventId) -> bool {
+        self.skip_stopped && self.ev(e).stopped_at.get().is_some_and(|at| self.clock - at > STOPPED_TAIL)
+    }
+
+    /// Before an event starts again: what was held back while it was stopped.
+    fn wake(&self, e: EventId) {
+        let event = self.ev(e);
+        event.stopped_at.set(None);
+        if let Some(a) = event.held_3d.take() {
+            // SAFETY: plain data in.
+            let r = unsafe { f::event_set_3d_attributes(Handle(event.instance), In(&a)) };
+            self.chk("set3DAttributes", r);
+        }
+    }
+
     /// `AudioEvent::set3DAttributes()` @ 0x1401fb520: the event sits on the listener.
     pub fn event_set_3d_at_listener(&self, e: EventId) {
         let mut a = Attributes3d::default();
+        self.ev(e).held_3d.set(None);
         // SAFETY: valid pointers.
         unsafe {
-            let r = f::studio_get_listener_attributes(Handle(self.system), 0, Out(&mut a));
-            self.chk("getListenerAttributes", r);
+            self.ask_listener(&mut a);
             let r = f::event_set_3d_attributes(Handle(self.ev(e).instance), In(&a));
             self.chk("set3DAttributes", r);
         }
@@ -633,6 +687,22 @@ impl AudioEngine {
         // SAFETY: plain data in.
         let r = unsafe { f::studio_set_listener_attributes(Handle(self.system), 0, In(&a)) };
         self.chk("setListenerAttributes", r);
+        self.listener.set((r == 0).then_some(a));
+    }
+
+    /// FMOD's listener attributes: asked, or with [`AudioEngine::skip_stopped`] the ones it
+    /// last took (40 cars asked 160 times a frame, each through JavaScript in the page).
+    ///
+    /// # Safety
+    /// As the FMOD call.
+    unsafe fn ask_listener(&self, a: &mut Attributes3d) {
+        match self.listener.get().filter(|_| self.skip_stopped) {
+            Some(set) => *a = set,
+            None => {
+                let r = f::studio_get_listener_attributes(Handle(self.system), 0, Out(a));
+                self.chk("getListenerAttributes", r);
+            }
+        }
     }
 
     /// `AudioEngine::setDistanceScale` @ 0x1401fb790: FMOD's roll-off scale.
@@ -646,8 +716,7 @@ impl AudioEngine {
     pub fn listener_position(&self) -> Vec3 {
         let mut a = Attributes3d::default();
         // SAFETY: a valid out-pointer.
-        let r = unsafe { f::studio_get_listener_attributes(Handle(self.system), 0, Out(&mut a)) };
-        self.chk("getListenerAttributes", r);
+        unsafe { self.ask_listener(&mut a) };
         [a.position.x, a.position.y, a.position.z]
     }
 
@@ -657,8 +726,7 @@ impl AudioEngine {
         let mut rolloff = 0.0f32;
         // SAFETY: valid out-pointers.
         unsafe {
-            let r = f::studio_get_listener_attributes(Handle(self.system), 0, Out(&mut a));
-            self.chk("getListenerAttributes", r);
+            self.ask_listener(&mut a);
             let r = f::system_get_3d_settings(Handle(self.low), Out(std::ptr::null_mut()), Out(std::ptr::null_mut()), Out(&mut rolloff));
             self.chk("get3DSettings", r);
         }
@@ -714,6 +782,7 @@ impl AudioEngine {
     /// `AudioEngine::update` @ 0x1401fc080: the volume ramp, then for every live event the
     /// occlusion between it and the listener as its volume, then FMOD's own update.
     pub fn update(&mut self, dt: f32) {
+        self.clock += dt;
         if self.playing && (self.master_volume < self.target_volume || self.master_volume > self.target_volume) {
             self.ramp_volume(dt);
         }

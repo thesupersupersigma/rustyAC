@@ -5,30 +5,57 @@ live page (`rustyac.exe --sound-tape <tape> --audio-wav <wav> --audio-log <log> 
 this checks that the live log is the game's log with only calls that change nothing left out:
   - questions (FMOD's `get` calls: an event's or the listener's 3D attributes, the occlusion ...);
   - a stop of an event that is stopped (never started, or stopped since its last start);
-  - a volume an event already has (FMOD's starts at 1, 0x3f800000).
-Every other line, answers included, must be the same and in the same order.
+  - a volume an event already has (FMOD's starts at 1, 0x3f800000);
+  - the 3D attributes of an event that is stopped (Part 6): the newest of them must then be set in the live
+    log before the event's next start (`event_set_timeline_position`, `event_start` or `event_set_paused`).
+Every other line, answers included, must be the same and in the same order. And every answer the game got
+about an event's or the listener's 3D attributes must be what was last set (the live drive answers such
+questions itself).
   python tools/web_checks/w8/live_page_check.py <game.log> <live.log>
 """
 import sys
 
 
+STARTS = ('event_set_timeline_position', 'event_start', 'event_set_paused')
+
+
 def check(game, live):
     """(lines left out by kind, None) or (counts so far, the first line that may not be left out)."""
-    volume, playing = {}, set()
-    left = {'question': 0, 'stop of a stopped event': 0, 'volume it has': 0}
+    volume, playing, held, last3d = {}, set(), {}, {}
+    left = {'question': 0, 'stop of a stopped event': 0, 'volume it has': 0, '3D attributes of a stopped event': 0}
     j = 0
     for i, line in enumerate(game):
         words = line.split(' ')
         call, handle = words[0], words[1] if len(words) > 1 else ''
+        # the live drive sets the newest attributes it held back, right before the event starts again
+        if handle in held and call in STARTS and j < len(live) and live[j] == held[handle] != line:
+            j += 1
+            del held[handle]
         same = j < len(live) and live[j] == line
+        # what FMOD answers about 3D attributes is what it last took
+        if call == 'event_set_3d_attributes' and line.endswith('-> 0'):
+            last3d[handle] = words[2]
+        elif call == 'studio_set_listener_attributes' and line.endswith('-> 0'):
+            last3d['listener ' + words[2]] = words[3]
+        elif call in ('event_get_3d_attributes', 'studio_get_listener_attributes') and ' -> 0 ' in line:
+            key = handle if call[0] == 'e' else 'listener ' + words[2]
+            if key in last3d and last3d[key] != words[-1]:
+                return left, f'game line {i + 1}: FMOD answers {words[-1]}, not the {last3d[key]} last set: {line[:120]}'
         if same:
             j += 1
+            if call == 'event_set_3d_attributes':
+                held.pop(handle, None)
+            elif call == 'event_start' and handle in held:
+                return left, f'game line {i + 1}: {handle} starts in the live log without the 3D attributes held back ({held[handle][:100]})'
         elif '_get_' in call:
             left['question'] += 1
         elif call == 'event_stop' and handle not in playing:
             left['stop of a stopped event'] += 1
         elif call == 'event_set_volume' and volume.get(handle, '3f800000') == words[2]:
             left['volume it has'] += 1
+        elif call == 'event_set_3d_attributes' and handle not in playing:
+            left['3D attributes of a stopped event'] += 1
+            held[handle] = line
         else:
             return left, f'game line {i + 1} is left out but changes something: {line[:160]} (live line {j + 1}: {live[j][:160] if j < len(live) else "<end>"})'
         # FMOD's state after the game's call (the live drive's is the same: it left out only no-ops)
@@ -48,9 +75,19 @@ def selftest():
     game = ['# frame 0', 'event_start h5 -> 0', 'event_set_volume h5 3f000000 -> 0', 'event_stop h6 0 -> 0',
             'event_get_3d_attributes h5 -> 0 x', 'event_set_volume h5 3f000000 -> 0', 'event_set_volume h7 3f800000 -> 0']
     live = ['# frame 0', 'event_start h5 -> 0', 'event_set_volume h5 3f000000 -> 0']
-    assert check(game, live) == ({'question': 1, 'stop of a stopped event': 1, 'volume it has': 2}, None)
+    assert check(game, live) == ({'question': 1, 'stop of a stopped event': 1, 'volume it has': 2, '3D attributes of a stopped event': 0}, None)
     assert check(game[:3] + ['event_stop h5 0 -> 0'], game[:3])[1] is not None  # a stop of a playing event
     assert check(game[:3] + ['event_set_volume h5 3f800000 -> 0'], game[:3])[1] is not None  # a new volume
+    # 3D attributes held back while stopped: the newest come before the next start, or it is caught
+    at = lambda h, w: f'event_set_3d_attributes {h} {w} -> 0'
+    game = ['event_start h5 -> 0', at('h5', 'a'), 'event_stop h5 0 -> 0', at('h5', 'b'), at('h5', 'c'), 'event_get_3d_attributes h5 -> 0 c',
+            'event_set_timeline_position h5 0 -> 0', 'event_start h5 -> 0', at('h5', 'd')]
+    live = game[:3] + [at('h5', 'c')] + game[6:]
+    assert check(game, live) == ({'question': 1, 'stop of a stopped event': 0, 'volume it has': 0, '3D attributes of a stopped event': 1}, None)
+    assert 'held back' in check(game, game[:3] + game[6:])[1]  # started where it was two sets ago
+    assert check(game, game[:3] + [at('h5', 'b')] + game[6:])[1] is not None  # not the newest
+    assert check(game[:1] + [at('h5', 'b')], game[:1])[1] is not None  # a playing event's attributes
+    assert 'answers' in check(game[:5] + ['event_get_3d_attributes h5 -> 0 b'], game[:3])[1]
 
 
 if __name__ == '__main__':
