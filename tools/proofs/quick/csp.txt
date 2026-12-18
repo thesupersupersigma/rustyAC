@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # run_all.sh --quick: every case of the csp area (about 6 min; see csp.sh for the keys), the tyre step's join
-# only when a file it checks changed
-[^j].*
+# only when a file it checks changed (and the other rows below)
+[^jr].*
+refused .*
+# rows: every car's but the BDC cars', of those S14 and 350Z always (one LIMITER band each); the other eight
+# when CSP's code changed (C5l Resume 50)
+row ([^b].*|bdc_streetspec_(s14|350z)_v4) .*
+row bdc_streetspec_(ae86|altezza|aristo|e36|miata|r32|rx7|s13)_v4 lap if changed: crates/rustyac-physics/src/csp/* crates/rustyac-ode/* crates/rustyac-math/* tools/csp_oracle/*
 join tyre step if changed: crates/rustyac-physics/src/csp/* crates/rustyac-ode/* crates/rustyac-math/* tools/csp_oracle/* tools/proofs/csp.sh

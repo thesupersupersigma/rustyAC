@@ -491,7 +491,7 @@ done
 # ride height taken over its ground plane)
 view='actions_state'
 csp_view='ground_plane|normalized_spline_position|acc_g|wheel_angular_speed|ride_height'
-for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "tc_thermal lap 4000" "tc_inertia lap 4000" "tc_inertia vanilla 4000" "tc_all lap 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
+for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc_streetspec_s14_v4 lap 4000" "bdc_streetspec_350z_v4 lap 4000" "bdc_streetspec_ae86_v4 lap 4000" "bdc_streetspec_altezza_v4 lap 4000" "bdc_streetspec_aristo_v4 lap 4000" "bdc_streetspec_e36_v4 lap 4000" "bdc_streetspec_miata_v4 lap 4000" "bdc_streetspec_r32_v4 lap 4000" "bdc_streetspec_rx7_v4 lap 4000" "bdc_streetspec_s13_v4 lap 4000" "tc_thermal lap 4000" "tc_inertia lap 4000" "tc_inertia vanilla 4000" "tc_all lap 4000" "ks_ferrari_f2004 wall 6667" "ks_ferrari_f2004 two 1600"; do
     set -- $row; car=$1; kind=$2; steps=$3
     keep "row $car $kind" || continue
     tape=$lap; [ $kind = wall ] && tape=oracle/game/collide_spa_wall_high.ryin
