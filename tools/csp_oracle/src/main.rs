@@ -1598,6 +1598,12 @@ unsafe extern "system" fn break_hit(pointers: *const *const usize) -> i32 {
         if dump == 'd' {
             (0..12).for_each(|i| line.push_str(&format!(" {}", read::<f64>(rdx + i * 8))));
         }
+        if std::env::var_os("CSP_ORACLE_XMM").is_some() {
+            // Task C9: the low float of xmm0..xmm15 and the eight floats at rsp+0x28 (a callee's out vector)
+            let rsp = read::<usize>(context + 0x98);
+            (0..16).for_each(|i| line.push_str(&format!(" x{i}={:?}", read::<f32>(context + 0x1a0 + 16 * i))));
+            (0..8).for_each(|i| line.push_str(&format!(" s{:x}={:?}", 0x28 + 4 * i, read::<f32>(rsp + 0x28 + 4 * i))));
+        }
         if let Some(target) = indirect_target(context, at, original) {
             line.push_str(&format!(" -> {}", stub_place(target)));
         }
@@ -3014,8 +3020,20 @@ unsafe fn drive(acs: &Acs, engine: *mut u8, cars: &[*mut u8], ryin: &str, steps:
             arm_breaks(DLL_BASE.load(Ordering::Relaxed));
         }
         BREAK_STEP.store(i, Ordering::Relaxed);
-        if let (0, Some(dll), Some(_)) = (i, csp, std::env::var_os("CSP_ORACLE_WATCH_OBJ")) {
-            watch_object(read::<usize>(read::<usize>(read::<usize>(dll + 0x281_7d90) + 0xe0) + 0x210));
+        if let (0, Some(dll), Some(which)) = (i, csp, std::env::var_os("CSP_ORACLE_WATCH_OBJ")) {
+            if which == "rec" {
+                // Task C9: car 0's record as the engine detour finds it (dwrite+0x5be0be), watched from 8 bytes
+                // lower: its "+0x490" lines are the record's +0x488 (RAM_EFFECT_LUT's input)
+                let (begin, end) = (read::<usize>(dll + 0x282_13f0), read::<usize>(dll + 0x282_13f8));
+                let g = read::<usize>(dll + 0x281_7d90);
+                let rec = if g != 0 && read::<u8>(dll + 0x26b_ad10) != 0 { read::<usize>(g + 0xe0) } else if end > begin { read::<usize>(begin) } else { 0 };
+                println!("C9 record of car 0: {rec:#x}");
+                if rec != 0 {
+                    watch_object(rec - 8);
+                }
+            } else {
+                watch_object(read::<usize>(read::<usize>(read::<usize>(dll + 0x281_7d90) + 0xe0) + 0x210));
+            }
         }
         if i == 0 && !BREAKS.lock().unwrap().is_empty() {
             // names the bodies in the log's geom dumps
