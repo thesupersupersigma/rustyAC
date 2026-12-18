@@ -10,6 +10,10 @@
 //! the game's car drove, is the car where the game says along the lap, is the start line
 //! where the game's lap clock restarts. It checks what the oracle cannot (the oracle hands
 //! the game the meshes this port read from the files).
+//!
+//! `track_info <track folder> [layout] --points <csv>` says what is under each point of a
+//! `name,x,y,z` file (the traffic lanes of `tools/traffic/make_lanes.py`): the surface, and how
+//! far above or below the road the point is.
 
 use std::path::PathBuf;
 
@@ -19,17 +23,18 @@ use rustyac_physics::vecmath::Vec3f;
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let mut recording = None;
-    if let Some(at) = args.iter().position(|a| a == "--telemetry") {
+    let mut option = |name: &str| {
+        let at = args.iter().position(|a| a == name)?;
         if at + 1 >= args.len() {
-            eprintln!("--telemetry needs a CSV file");
+            eprintln!("{name} needs a CSV file");
             std::process::exit(2);
         }
-        recording = Some(args.remove(at + 1));
         args.remove(at);
-    }
+        Some(args.remove(at))
+    };
+    let (recording, lanes) = (option("--telemetry"), option("--points"));
     let Some(folder) = args.first() else {
-        eprintln!("usage: track_info <track folder> [layout] [--telemetry <csv of ac_telemetry.py>]");
+        eprintln!("usage: track_info <track folder> [layout] [--telemetry <csv of ac_telemetry.py>] [--points <csv of name,x,y,z>]");
         std::process::exit(2);
     };
     // a name instead of a folder: under the game's content/tracks (AC_ROOT, else Steam's usual place)
@@ -77,12 +82,43 @@ fn main() {
     for (kind, (count, hits, drop)) in &kinds {
         println!("helper nodes AC_{kind}: {count}, {hits} with ground within 90 m below (largest drop {drop:.3} m)");
     }
-    if let Some(recording) = recording {
-        if let Err(message) = telemetry(&track, &recording) {
+    for result in [recording.map(|path| telemetry(&track, &path)), lanes.map(|path| points(&track, &path))] {
+        if let Some(Err(message)) = result {
             eprintln!("{message}");
             std::process::exit(1);
         }
     }
+}
+
+/// What is under each point of a `name,x,y,z` file, one line a name: the surfaces by `KEY`
+/// (valid track or not) and the point's height over the road.
+fn points(track: &Track, path: &str) -> Result<(), String> {
+    type Found = (std::collections::BTreeMap<String, u32>, Vec<f32>, u32);
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut names: std::collections::BTreeMap<&str, Found> = Default::default();
+    for row in text.lines() {
+        let cells: Vec<&str> = row.split(',').collect();
+        let xyz: Vec<f32> = cells.iter().skip(1).filter_map(|c| c.parse().ok()).collect();
+        let (&[name, ..], &[x, y, z]) = (&cells[..], &xyz[..]) else { return Err(format!("{path}: not name,x,y,z: {row}")) };
+        let found = names.entry(name).or_default();
+        match track.ray_cast_hit(&Vec3f::new(x, y + 2.0, z), &Vec3f::new(0.0, -1.0, 0.0), 10.0) {
+            Some(hit) => {
+                let surface = &track.surfaces[hit.contact.mesh];
+                let key = if surface.key.is_empty() { "(default)" } else { &surface.key };
+                *found.0.entry(format!("{key}{}", if hit.surface_def.is_valid_track { "" } else { " (not track)" })).or_default() += 1;
+                found.1.push((y - hit.contact.pos[1]).abs());
+            }
+            None => found.2 += 1,
+        }
+    }
+    println!();
+    println!("the points of {path} over this track:");
+    for (name, (surfaces, mut height, none)) in names {
+        let (middle, most, largest) = spread(&mut height);
+        let surfaces: Vec<String> = surfaces.iter().map(|(key, count)| format!("{key} {count}")).collect();
+        println!("  {name}: {} points, {none} with no ground within 8 m below; on {}; off the road's height: half within {middle:.3} m, 99 % within {most:.3} m, largest {largest:.3} m", height.len() as u32 + none, surfaces.join(", "));
+    }
+    Ok(())
 }
 
 /// The middle, the 99th hundredth and the largest of some sizes.
