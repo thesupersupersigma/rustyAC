@@ -639,7 +639,11 @@ not sent a ping response for over 15 seconds"):
 ### The settings that fill it
 
 `server/highway/cfg/` is the highway: the traffic server's files with these changes
-(`server/traffic/cfg/` stays the one-lane set-up the live server runs).
+(`server/traffic/cfg/` is the one-lane set-up, the way back). **Since 2026-12-18 it is what the live server
+runs, with five lanes** (Super: five lanes, 40 cars a player): `make_lanes.py --lanes 5 --lane-width 2.4
+--margin 0.3`, `LaneWidthMeters: 2.4`, `AiPerPlayerTargetCount: 40`, the overrides under `5`. Every point
+of the five lanes is on ROAD or OLD (`track_info --points`); the tool warns that the road is narrower than
+12.6 m at 60 of 7284 points. The bullets below are Part 5's four lanes, as they were tried on this PC.
 
 - **Slots:** 40 traffic slots for up to 40 cars round one player (the three models in turn), 8 player
   slots, 48 places. `AiPerPlayerTargetCount`: 40 in the drive above, **15 as committed** (the browser,
@@ -693,41 +697,35 @@ No kick in any run, no lost connection. (Part 4's 44.6 was 10 traffic cars on on
 The lanes are made on the PC and copied into the server's pack; the config goes in through the container
 (the cfg copy on the server is root's). Each block starts where it says.
 
-1. **PC (PowerShell): make the lanes and copy them.**
+1. **PC (PowerShell): make the lanes and copy them and the config.**
 
    ```powershell
    cd C:\Users\thesupersupersigma\Desktop\project5\rustyAC-web
    $line = "C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\content\tracks\ks_black_cat_county\layout_long\ai\fast_lane.ai"
-   python tools\traffic\make_lanes.py $line dist-lanes\highway --lanes 4
-   scp -r dist-lanes\highway tsss-server:rustyac/lanes_highway
-   scp server\highway\cfg\extra_cfg.yml server\highway\cfg\entry_list.ini server\highway\cfg\server_cfg.ini tsss-server:rustyac/
+   python tools\traffic\make_lanes.py $line dist-lanes\lanes5 --lanes 5 --lane-width 2.4 --margin 0.3
+   scp -r dist-lanes\lanes5 tsss-server:rustyac/lanes5
+   scp -r server\highway\cfg tsss-server:rustyac/highway5
    ```
 
    (`dist-lanes\` is not in git: add nothing from it. If `server_cfg.ini` on the server has an admin
    password, put it into the copied file before the next step.)
 
-2. **Server: the lanes in place of Kunos' line, the config, restart.**
+2. **Server: the switch.** `server/highway/go_highway5.sh` (in the server's clone after a pull) moves
+   Kunos' `ai` folder to `ai_kunos` once, puts the five lanes in `ai`, keeps each config file's one-lane
+   copy as `<file>.bak-onelane` in the container, copies the three files in, restarts the traffic server
+   and prints its log's lines about lanes and errors:
 
    ```sh
-   cd ~/rustyac/dist-server/content/tracks/ks_black_cat_county/layout_long
-   mv ai ai_kunos
-   mv ~/rustyac/lanes_highway ai
-   cd ~/rustyac
-   docker cp extra_cfg.yml traffic-traffic-server-1:/data/cfg/
-   docker cp entry_list.ini traffic-traffic-server-1:/data/cfg/
-   docker cp server_cfg.ini traffic-traffic-server-1:/data/cfg/
-   cd ~/rustyac-src/server/traffic
-   docker compose --env-file ../.env restart traffic-server
-   docker compose logs --tail 40 traffic-server   # "Adjacent lane detection", then "Server startup completed"
+   bash ~/rustyac-src/server/highway/go_highway5.sh   # "Adjacent lane detection completed", "Server startup completed"
    ```
 
 3. **Nothing to change in the page:** the cars, the track and the address are the same.
 
-**Back to one lane:** `mv ai ai_lanes; mv ai_kunos ai` in the layout's folder, the three files of
-`server/traffic/cfg` copied in the same way, restart.
+**Back to one lane:** `bash ~/rustyac-src/server/highway/back_onelane.sh` (Kunos' `ai` back, the made
+lanes to `~/rustyac/lanes_made/ai`, the three `.bak-onelane` files back, restart).
 
 **Two lanes each way instead** (as the road is painted): `--lanes 2 --two-way` in step 1, and in
-`extra_cfg.yml` `TwoWayTraffic: true` (the group key stays 4).
+`extra_cfg.yml` `TwoWayTraffic: true`, `LaneWidthMeters: 3` and the overrides' key 4.
 
 ### A mod map
 
