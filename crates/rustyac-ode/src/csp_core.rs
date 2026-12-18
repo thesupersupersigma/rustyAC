@@ -645,15 +645,43 @@ impl Core {
     /// below. `None`: Embree missed (hit byte and mesh cleared, point and normal left as they were).
     pub fn cast(&mut self, org: [f32; 3], dir: [f32; 3], length: f32, tyre: bool) -> Result<Option<TrackRay>, Unhandled> {
         self.tyre_seen |= tyre;
-        #[cfg(feature = "embree")]
-        if self.embree_ready() {
-            match self.scene.as_ref().unwrap().cast(org, dir, length, tyre, self.below) {
-                Cast::Miss => return Ok(None),
-                Cast::Hit { point, normal, mesh } => return Ok(Some(TrackRay { point, normal, mesh: Some(mesh as usize) })),
-                Cast::Ode => {}
-            }
+        if let Some(hit) = self.embree_cast(org, dir, length, tyre) {
+            return Ok(hit);
         }
         self.clean_track()?;
+        self.ode_cast(org, dir, length)
+    }
+
+    /// [`Core::cast`] of a tyre ray without its two writes, for a core only rays use (CSP mode's
+    /// track copy, `CspCore`): its track space was cleaned once and nothing moves in it, and a tyre
+    /// ray marks the first tyre ray before it looks at Embree. Many threads at once, no lock.
+    pub fn tyre_cast(&self, org: [f32; 3], dir: [f32; 3], length: f32) -> Result<Option<TrackRay>, Unhandled> {
+        if let Some(hit) = self.embree_cast(org, dir, length, true) {
+            return Ok(hit);
+        }
+        if self.col.track.iter().any(|&t| self.col.geoms[t].flags & GEOM_DIRTY != 0) {
+            return Err(Unhandled("a ray core's track space not clean"));
+        }
+        self.ode_cast(org, dir, length)
+    }
+
+    /// Embree's half of [`Core::cast`]: `None` when ODE's ray decides.
+    fn embree_cast(&self, org: [f32; 3], dir: [f32; 3], length: f32, tyre: bool) -> Option<Option<TrackRay>> {
+        #[cfg(feature = "embree")]
+        if let Some(scene) = self.scene.as_ref().filter(|_| self.tyre_seen || tyre) {
+            return match scene.cast(org, dir, length, tyre, self.below) {
+                Cast::Miss => Some(None),
+                Cast::Hit { point, normal, mesh } => Some(Some(TrackRay { point, normal, mesh: Some(mesh as usize) })),
+                Cast::Ode => None,
+            };
+        }
+        #[cfg(not(feature = "embree"))]
+        let _ = (org, dir, length, tyre);
+        None
+    }
+
+    /// ODE's half of [`Core::cast`], on a clean track space.
+    fn ode_cast(&self, org: [f32; 3], dir: [f32; 3], length: f32) -> Result<Option<TrackRay>, Unhandled> {
         let ray = Ray { flags: RAY_FIRST_CONTACT | RAY_BACKFACE_CULL, category: !0, collide: !0, length: length as f64 };
         Ok(Some(match csp_raycast::cast(&self.col, org, dir, &ray)? {
             None => TrackRay { point: [0.0; 3], normal: [0.0, 1.0, 0.0], mesh: None },
