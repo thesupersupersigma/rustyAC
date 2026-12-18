@@ -4779,6 +4779,88 @@ has row 8 entries 0, and the same first difference, step 0 `engine_rpm` (owner: 
 then the view-only `tyre_surface_def` fields; 636-639 of 1106 values equal at every step. Not pinned (they have
 no csp case yet).
 
+### C5l Resume 49: twenty cars in parallel, loose objects sized, step 1's owner
+
+**Twenty CSP cars (item 2): the cause was one lock, fixed.** `step_cars` does take its worker path (8 workers
+from `[THREADING] THREADS=-1` on 16 CPUs; opponents are `DeviceRef::Anywhere`), but `csp::tyre_loop`'s wheel
+step took the global `TRAILS` lock (CSP's water trails, +0x8cc4c0's list) before building its `Env` and held
+it until `tyre_driver::step` returned: every wheel of every car ran behind one another. Now the lock is only
+taken inside `wet_grip` around the trails' two calls (`Env.trails` / `WetEnv.trails` are a `&Mutex<Trails>`;
+csp_oracle's `join.rs` and `wet.rs` hold theirs in a Mutex too). No bit can move with the cars' order:
+rustyAC has no rain, so a wheel lays no water and `Trails::cleared` reads 0 (CSP itself writes the trails
+from its workers with no lock). `r49/time49.sh` (quiet lock, `RUSTYAC_CSP_STRICT` unset, S14, Magione,
+`--autodrive`, 60 s headless), physics step alone (paced) mean / 99 %:
+
+| run | before | after |
+|---|---|---|
+| CSP core, 1 car | 0.441 / 0.952 ms | 0.493 / 0.895 ms |
+| CSP core, 20 cars | **8.352 / 13.264 ms** (117.9 Hz, 35.7 s behind) | **2.217 / 3.621 ms** (331.6 Hz) |
+| `--csp` (acs's tyres), 20 cars | 0.779 / 1.278 ms | 0.844 / 1.855 ms |
+
+What is left between 2.2 and acs's 0.8: every tyre ray still locks `CspCore`'s one `rays: Mutex<Core>`
+(docs/enhanced/speed_ideas.md).
+
+**Live core on tracks with loose objects (item 3): not done, sized.** `choose_core` refuses them because none
+of CSP's `PhysicsObject` side is ported: the constructor hook +0x68d500 (1,039 lines: `OPTIMIZE_COLLIDERS`
+welds and reduces each object's collider triangles before acs builds it, so the mesh the core collides
+against is CSP's, not the kn5's; the `ks_barcelona` AC_POBJECT_026-028 special case), `setWorldMatrix`
++0x68f230 (stops the body), the pose sync +0x68b330 (4-pose ring, awake flag +0x161, collision mask 0x1f
+awake / 0x0c asleep: what an object collides with changes with its sleep) and `CUSTOM_POBJECTS_MOTION`. The
+port has `create_track_object` asserting `csp.is_none()`; csp_oracle has never run a session with objects
+(rows and tapes have none) and its port feeder knows no object body. Size: the oracle side with Spa's 6
+objects (one session), the hooks above (one and a half to two), object bodies and their trimesh geoms in
+`csp_core` (box against a moving trimesh, the object against the track) and a Spa row to 0 differ (one to
+two): **3.5 to 5 sessions.** Release wording: "CSP physics on tracks without loose objects" (Magione, Imola;
+Spa, Monza, Vallelunga, Red Bull Ring, Brands Hatch and the rest with objects run Vanilla's physics with
+CSP's data, and the banner says so).
+
+**Step 1's body by method (item 4): CSP's Engine detour.** `r49/force.sh`: csp_oracle fed every CSP core
+call to the port (`CSP_ORACLE_PORT=1`, the wrappers with `p`) with `CSP_CORE_TRACE`, and rustyac replaying the
+row tape with `CSP_CORE_TRACE`; `r49/fcmp.py` lists each world step's force, torque and stop calls side by
+side (`ZERO=skip` drops calls with a zero vector, which add nothing). The feeder's unported calls (+0x936e30,
++0x9340e0, +0x934f90, +0x92f0f0) are getters, not forces. Step 0: the same 9 non-zero calls. Step 1: the first
+difference is a call the game makes and the port never does, `add_torque` on the car body,
+[-1.6707289e-5, 4.0151823e-5, 2.7151405e-6], right after the body's local forces at [0, 0.33, -2.1]; the
+callers (`CSP_ORACLE_BREAK=934100,936fc0,936f00,936ea0`, breaks.txt) name it: `dwrite+0x5be765`, inside
++0x5bdfa0 ("Car #1/Engine"), CSP's `Engine::step` detour, the same owner as step 0's `engine_rpm` (Resume 48).
+Engine extension, coverage row 51 (`BODY_TORQUE_MULT` among its keys), survey task C4b-3, Phase 1b
+powertrain: 18,313 bytes / 8,100 instructions, about 5 to 7 sessions of C4b-3's 14-18. The S14 pin now says so.
+
+**The autodriver stuck at 7.5 km/h (item 5): the autodriver's.** The same one-car drive with `--csp` (acs's
+own physics, no CSP core) ends the same way (6.5 km/h, full lock, gas 1, x -80 z -380), so the core path is
+out. Timed runs (15 to 40 s) show the S14 leaves the track at about 20 % of the lap at 105 km/h, then
+crawls on full lock at 2 m/s: the stuck rule only counted below 1 m/s. Now below 4 m/s (3 s with the gas
+down, then "to track"); the 90 s core run then drove on (48 % of the lap, 122.6 km/h at the end). The S14
+still leaves the track at that corner under the autodriver with either physics (its line and brakes, not
+looked at).
+
+**The thermal fix (item 6), against fresh Tyre dumps.** Game: `CSP_ORACLE_EDUMP=<prefix>@0,1,2` (survey46.sh,
+`587cc0f,6a84a0,6a0711~`); port: a scratch dump of the driver's Tyre image before `tyre_driver::step`
+(removed); `r49/tdcmp.py`. Every Tyre word the image maps is equal for all four wheels at the entry of steps 0,
+1 and 2, the thermal model's included (+0x420 to +0x4f8: core and practical temperature, transfers, phase).
+What differs is never read: +0xe8, +0x120/+0x128, +0x1b0, +0x230, +0x2d8, +0x40c, +0x498, +0x4d0/+0x4d8
+(unmapped integers) and +0x4e1 (the padding after `is_active`, the wheel index in the game).
+
+**Not done:** item 7 (an S14 tape over kerbs on a track with sand or gravel).
+
+**Still open for CSP's tyre path and core:**
+
+| What | Size |
+|---|---|
+| CSP's `Engine::step` detour (C4b-3 engine part): S14 and the BDC cars' first difference, step 0 `engine_rpm` and step 1's body torque | 5-7 sessions |
+| Loose track objects under the live core (above) | 3.5-5 sessions |
+| Row 8, `addTyreForcesV10` (+0x6a84a0, VERSION 10 and above: VRC, RSS 3, the test cars) | 2-3 sessions |
+| The layered thermals for VERSION 10 (+0x8eed90, the body's layered calls) | 1.5-2 sessions |
+| The COSMIC suspension (C8, VRC / tc_cosmic) | see C8's survey |
+| Strut cars under the core (CSP's `SuspensionStrut` and a double slider joint) | not sized (refused) |
+| The ray lock (`CspCore::tyre_ray`), 20 cars 2.2 ms to about 1 | half a session |
+| tc_all / tc_thermal step 0 `world_matrix` (not looked at) | half a session |
+| The nine other BDC cars' csp cases and pins | half a session |
+| An S14 off-road tape on sand or gravel, joined (item 7) | one session |
+
+**Resume here (Resume 50):** the Engine detour (C4b-3's engine part) for S14's step 0 and 1, or the ray lock
+if twenty cars must reach 1 ms first.
+
 ### Left for the renderer phase (C5l)
 
 CSP draws these for its debug views; the physics port leaves them out on purpose:
