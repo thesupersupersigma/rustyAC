@@ -38,6 +38,10 @@ pub struct Engine {
     pub map: [f32; 2],
     /// +0x108: [MAP] MAP_0 or MAP_0_LAMBDA is there
     pub map_on: bool,
+    /// +0x118: [ENGINE_DATA] ORIENTATION normalised (+0x2be110), the crank axis in the body (default (0, 0, -1))
+    pub orientation: [f32; 3],
+    /// +0x220: [ENGINE_DATA] BODY_TORQUE_MULT (default 1); 0 turns the body torque off
+    pub body_torque_mult: f32,
 }
 
 impl Engine {
@@ -67,7 +71,23 @@ impl Engine {
             intake_restriction: float(s, "ENGINE_DATA", "INTAKE_RESTRICTION", 1.0),
             map: [float(s, "MAP", "DEFAULT", 0.0), -1.0],
             map_on: has("MAP_0") || has("MAP_0_LAMBDA"),
+            orientation: orientation(s),
+            body_torque_mult: float(s, "ENGINE_DATA", "BODY_TORQUE_MULT", 1.0),
         }
+    }
+
+    /// The detour's body torque (0x5be550..0x5be7bf, before acs's step): `last_rpm` is acs's lastInput
+    /// rpm (+0x1e8), `a` the ORIENTATION in world axes (localToWorldNormal), `w` the body's angular
+    /// velocity. Gives the local torque (addLocalTorque, the crank's reaction to its speed change) and
+    /// the world one (addTorque, the gyroscopic term of the spinning crank).
+    pub fn body_torque(&self, inertia: f32, last_rpm: f32, rpm: f32, dt: f32, a: [f32; 3], w: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+        let c = f32::from_bits(0x3dd6_7751); // rpm to rad/s as CSP rounds pi / 30 (one ulp under the nearest)
+        let i = inertia * self.body_torque_mult;
+        let d = ((rpm - last_rpm) * c) * ((1.0 / dt) * i);
+        let l = [(rpm * c) * a[0], (rpm * c) * a[1], (a[2] * rpm) * c];
+        let g = [l[2] * w[1] - w[2] * l[1], l[0] * w[2] - l[2] * w[0], w[0] * l[1] - l[0] * w[1]];
+        let o = self.orientation;
+        ([o[0] * d, o[1] * d, o[2] * d], [g[0] * i, g[1] * i, i * g[2]])
     }
 
     /// +0x836480 (called before acs's step when `map_on`): a new map index rebuilds acs's power curve
@@ -126,7 +146,7 @@ impl Engine {
             let scaled = torque as f32;
             if self.ram_effect.len() > 1 {
                 static ONCE: std::sync::Once = std::sync::Once::new();
-                super::ram::unproven(&ONCE, "engine RAM_EFFECT_LUT over the extension's +0x488, whose writer is not found");
+                super::ram::unproven(&ONCE, "engine RAM_EFFECT_LUT over the extension's +0x488, a body point speed from +0x7fb490 (unported; 0 in proofs)");
             }
             let effect = lut_value(&self.ram_effect, ram, true, false);
             torque = if self.map_on {
@@ -155,6 +175,17 @@ fn map_index(v: f32) -> usize {
     if v >= 9.223_372e18 { (v - 9.223_372e18) as u64 as usize } else { v as i64 as usize }
 }
 
+/// +0x32b710 then +0x2be110: three numbers, scaled to length 1.
+// shortcut: a key with fewer than three numbers falls back to the default, upgrade if a car's engine.ini has one
+fn orientation(s: &Sections) -> [f32; 3] {
+    let v = values(s, "ENGINE_DATA", "ORIENTATION").filter(|v| v.len() >= 3).map_or([0.0, 0.0, -1.0], |v| {
+        let f = |i: usize| super::parse_float(std::str::from_utf8(&v[i]).unwrap_or(""), 0.0) as f32;
+        [f(0), f(1), f(2)]
+    });
+    let k = 1.0 / ((v[1] * v[1] + v[0] * v[0]) + v[2] * v[2]).sqrt();
+    [v[0] * k, v[1] * k, v[2] * k]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,5 +207,9 @@ mod tests {
         assert!(e.ambient_factor(1.1839, 26.0, 50.0, false) > f);
         // friction 0, ram 1, no cap: the factor only
         assert_eq!(e.after_step(15.0, f, 0.0, 0.0, 0.0, 0.0), f as f64 * 15.0);
+        // body torque about -z: 1000 rpm/s of spin-up on inertia 0.2, no gyroscopic term without rotation
+        assert_eq!((e.orientation, e.body_torque_mult), ([0.0, 0.0, -1.0], 1.0));
+        let (local, world) = e.body_torque(0.2, 3000.0, 3001.0, 0.001, [0.0, 0.0, -1.0], [0.0; 3]);
+        assert!((local[2] + 104.719_77 * 0.2).abs() < 1e-3 && local[..2] == [0.0, 0.0] && world == [0.0; 3]);
     }
 }

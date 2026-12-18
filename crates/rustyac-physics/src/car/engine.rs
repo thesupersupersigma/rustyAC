@@ -141,6 +141,10 @@ pub trait EngineModel: Send {
     /// Gives the engine CSP's engine object (an extended-physics car under `--csp`); an engine
     /// model CSP does not detour ignores it.
     fn set_csp(&mut self, _csp: crate::csp::engine::Engine) {}
+    /// CSP's engine object when it has one.
+    fn csp(&self) -> Option<&crate::csp::engine::Engine> {
+        None
+    }
     /// `Engine::getSafeTurboLevel` @ 0x140285b50: the boost setting at which the turbos
     /// reach the pressure that damages the engine.
     fn get_safe_turbo_level(&self) -> f32;
@@ -732,6 +736,10 @@ impl EngineModel for VanillaEngine {
 
     fn set_csp(&mut self, csp: crate::csp::engine::Engine) {
         self.csp = Some(csp);
+    }
+
+    fn csp(&self) -> Option<&crate::csp::engine::Engine> {
+        self.csp.as_ref()
     }
 
     fn get_safe_turbo_level(&self) -> f32 {

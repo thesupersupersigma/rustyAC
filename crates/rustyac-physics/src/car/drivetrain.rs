@@ -700,6 +700,30 @@ impl VanillaDrivetrain {
         }
     }
 
+    /// The engine input's rpm: acs's `(v * (1/2pi)) * 60`, or under CSP's engine detour its drivetrain
+    /// copy's one multiply by 60/2pi (dwrite+0x5b2019, constant at +0x238bdfc).
+    fn input_rpm(&self) -> f32 {
+        let v = self.base.engine.velocity as f32;
+        if self.ac_engine.csp().is_some() { v * f32::from_bits(0x4118_c9eb) } else { (v * 0.159_155_07) * 60.0 }
+    }
+
+    /// CSP's engine detour (dwrite+0x5be550, before acs's engine step): the crank's reaction and
+    /// gyroscopic torques on the body, with BODY_TORQUE_MULT != 0.
+    fn csp_body_torque(&self, car: &mut RollingChassis, rpm: f32, dt: f32) {
+        let Some(csp) = self.ac_engine.csp().filter(|c| c.body_torque_mult != 0.0) else { return };
+        use crate::vecmath::Vec3f;
+        let b = self.ac_engine.base();
+        let o = csp.orientation;
+        let a = car.core.local_to_world_normal(car.body, &Vec3f::new(o[0], o[1], o[2]));
+        let w = car.core.get_angular_velocity(car.body);
+        let (l, g) = csp.body_torque(b.inertia, b.last_input.rpm, rpm, dt, [a.x, a.y, a.z], [w.x, w.y, w.z]);
+        let previous = car.core.source;
+        car.core.source = super::body::ForceSource::Drivetrain;
+        car.core.add_local_torque(car.body, &Vec3f::new(l[0], l[1], l[2]));
+        car.core.add_torque(car.body, &Vec3f::new(g[0], g[1], g[2]));
+        car.core.source = previous;
+    }
+
     /// `Drivetrain::step2WD` @ 0x1402694e0.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     fn step_2wd(&mut self, car: &mut RollingChassis, dt: f32) {
@@ -739,7 +763,8 @@ impl VanillaDrivetrain {
         } else {
             input.gas_input = car.controls.gas;
         }
-        input.rpm = ((self.base.engine.velocity as f32) * 0.159_155_07) * 60.0;
+        input.rpm = self.input_rpm();
+        self.csp_body_torque(car, input.rpm, dt);
         let signals = self.engine_signals(car);
         self.ac_engine.step(&input, dt, &signals);
         let torque = self.ac_engine.base().status.out_torque;
@@ -970,7 +995,8 @@ impl VanillaDrivetrain {
         } else {
             input.gas_input = car.controls.gas;
         }
-        input.rpm = ((self.base.engine.velocity as f32) * 0.159_155_07) * 60.0;
+        input.rpm = self.input_rpm();
+        self.csp_body_torque(car, input.rpm, dt);
         let signals = self.engine_signals(car);
         self.ac_engine.step(&input, dt, &signals);
         let torque = self.ac_engine.base().status.out_torque;

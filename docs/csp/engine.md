@@ -22,7 +22,7 @@ Spa's lap tape (plain breaks at each branch, 3 steps, all ten the same).
 | 3 gas / timer | 0x5be2cd..0x5be351 | 26 | car+0x3e8 timer down; gas = record+0xd4 unless FLT_MAX (a script's gas) | record+0xd4 | input gas | default only | 0.05 |
 | 4 engine prelude | 0x5be351..0x5be53a | 91 | +0x124 bay temperature blend (THERMAL_PROPERTIES ENGINE_BAY_TEMP_SCALE 1.4, _K 20), one-time +0x28 vector from +0x60 per map, debug app values (+0x72d200), +0x110 rpm rate | +0x60, +0x10 | +0x124, +0x110 | yes | 0.2 |
 | 5 map on power curve | 0x5be53a..0x5be550 + **+0x836480** (131) | 136 | when [MAP] is there: a new map index rebuilds acs's power curve = CSP's curve (+0x60) times map (linear LUTs at each rpm point); record +0x2a8 = index | [MAP] DEFAULT (0), MAP_n, HEADER POWER_CURVE, ENGINE_DATA TORQUE_MULT (1) | acs power curve ys | yes (map 1 of 3) | **ported** (`csp::engine::apply_map`) |
-| 6 body torque | 0x5be550..0x5be7bf | 121 | BODY_TORQUE_MULT != 0: inertia x mult x rpm change / dt about ORIENTATION, addTorque + gyroscopic term on the body (vtable +0xe0, +0x118) | ENGINE_DATA BODY_TORQUE_MULT (**1**), ORIENTATION (0,0,-1) | body torque | yes (step 1's add_torque) | 0.3 (Part 3) |
+| 6 body torque | 0x5be550..0x5be7bf | 121 | BODY_TORQUE_MULT != 0: inertia x mult x rpm change / dt about ORIENTATION, addTorque + gyroscopic term on the body (vtable +0xe0, +0x118) | ENGINE_DATA BODY_TORQUE_MULT (**1**), ORIENTATION (0,0,-1) | body torque | yes (step 1's add_torque) | **ported** (`csp::engine::body_torque`, Resume 1) |
 | 7 misfire | 0x5be7bf..0x5be980 | 93 | DAMAGE MALFUNCTION_CHANCE_CURVE over damage: random (+0x13faf90) cut timer +0x218, gas 0, tyre record values 0.01 | DAMAGE MALFUNCTION_CHANCE_CURVE (none) | gas, +0x218 | no | 0.3 (needs CSP's RNG) |
 | 8 limiter | 0x5be980..0x5bea32 | 37 | LIMITER_HZ cycles; record +0x1e0 or +0xba: acs's limiter off (bit 0x10000000), CSP's own (limiter x multiplier < rpm: limiterOn, electronicOverride = fminf(on/cycles)) | record +0x1e0/+0xba | Engine+0x11c/+0x1f4/+0x1f8 | no | 0.1 |
 | 9 power wrap + step | 0x5bea32..0x5bec1c | 122 | DAMAGE TORQUE_MULTIPLIER_CURVE: Engine+0x45 = 0xd5 and TLS+0x198/+0x1a0 for the hooked curve read; VERSION 2: CSP's own step **+0x5bd7a0** (431) with +0x5bd0a0 (243), +0x5bd020 (31), pedal map **+0x835e40** (244); else acs's step | HEADER VERSION (1), DAMAGE TORQUE_MULTIPLIER_CURVE (none), PEDAL_MAP | outTorque | acs's step | 0.9 |
@@ -48,5 +48,64 @@ engine key for them. BODY_TORQUE_MULT is unset: its default 1 runs piece 6 for e
 `apply_map` (+0x836480), `ambient_factor` (+0x835270), `after_step` (0x5bec2d..0x5beea3). Wired in
 `VanillaEngine::step` (`car/engine.rs`) for an extended car under `--csp` (sim.rs gives the engine the
 object). Unproven / not ported, each with its marker: RAM_EFFECT_LUT of two points or more (its input,
-the record's +0x488, has no writer found yet); the record's +0x208 object, script torque and BOV; CSP's
-weather humidity (50 % here).
+the record's +0x488, 0 in every proof, see Resume 1); the record's +0x208 object, script torque and BOV; CSP's
+weather humidity (50 % in every proof, see Resume 1).
+
+## Resume 1: piece 6, the two inputs
+
+Piece 6 (`Engine::body_torque`, called by `Drivetrain::csp_body_torque` right before acs's engine step in
+`step_2wd` / `step_4wd`, under `--csp` with BODY_TORQUE_MULT != 0): local torque ORIENTATION x
+I' x (rpm - lastInput.rpm) x C / dt, then world torque I' x (L x w) with L = rpm x C x ORIENTATION in world
+axes, w the body's angular velocity, I' = inertia x BODY_TORQUE_MULT. C is CSP's pi/30, bits 0x3dd67751
+(one ulp under the nearest f32: the literal 0.10471977 left step 1 one ulp off on all ten cars).
+ORIENTATION is [ENGINE_DATA] (its section and key are decrypted at run time: +0x83e450 / +0x83e320),
+normalised by +0x2be110 (1 / sqrt((y y + x x) + z z)).
+
+The rpm it is fed is not acs's. CSP's drivetrain copy (the two chunks at +0x5b1fb8 / +0x5b2236 that call
+the detour +0x5bdfa0) builds the engine input itself: gas = car +0x164, rpm = (f32) drivetrain +8 x 9.549297
+(one multiply, constant at +0x238bdfc), where acs does `(v x 0.15915507) x 60`. On S14 step 1 that is
+3.3051567 against 3.3051593 (11 ulps), and it was the whole step 1 difference on the ten BDC cars (a
+brute force over rpm, inertia and C found only the rpm, a CSP_ORACLE_XMM=1 break at +0x5be609 showed
+xmm9 = 3.3051567). `Drivetrain::input_rpm` takes CSP's multiply whenever the engine has the detour; the
+same rpm goes on into acs's engine step.
+
+The two inputs left open in sessions 1-2:
+
+- The record's +0x488 (RAM_EFFECT_LUT's input): the record's constructor (+0x7eb2a0, +0x7eb687) writes 0;
+  the only other writer of a float there is +0x7fbb0e in +0x7fb490 (2,365 instructions, reached only
+  through a virtual call from +0x58b790 via +0x5765f0): |the body's velocity at the record's +0x434 point|
+  when over 0.001 (an intake air speed). A hardware write watch on car 0's record (`CSP_ORACLE_WATCH_OBJ=rec`,
+  re/scratch/taskC9/r1/watch.sh rec) saw no write in 20 S14 steps: csp_oracle's game has no car avatars,
+  so in every proof session +0x488 is 0. A RAM_EFFECT_LUT of two points or more is read at 0 there; the
+  live value needs +0x7fb490 (not ported, marker in engine.rs stays).
+- CSP's humidity +0x26baf70: written only by +0x13a6a30 (the weather conditions update, from +0x13a7170):
+  clamp(conditions+0x2c, 0, 1) x 100, or 50 when it is 0 (the same function writes +0x26baf68 temperature
+  and +0x26baf6c pressure, 101325 outside 75000..125000). The read/write watch (`CSP_ORACLE_WATCH=26baf70`)
+  saw only the ambient factor's read (+0x8353de) in 20 steps: no proof session changes it, 50 is right
+  for every proof; a live CSP weather sets it.
+
+## Resume 1 results: the ten BDC rows
+
+The row compare now reports display-only values on their own line (`tools/proofs/csp.sh`: tyre_surface_def
+sector_id / collision_category, spline position, ground_plane, acc_g, wheel speed, ride_height,
+anti_squat) and pins on the first physics difference; each row prints the last step with every physics
+member equal. Negative check: BODY_TORQUE_MULT's default at 1.01 moved S14 step 1 (world_matrix[4]
+2.2623846e-5 game, 2.2620401e-5 port); with 1 and CSP's rpm, step 1 angular_velocity is equal on all ten.
+
+| car | physics equal to | first physics difference | owner |
+|---|---|---|---|
+| s14, 350z, ae86, e36, miata, s13 | step 2 | step 3 world_matrix[11] | CSP `Suspension::step` hook +0x118a580: addTorque on each front hub from +0x118b74d, nonzero from step 3 (S14 body 2: 0.0005316, 0.0994, 1.14e-5); the port has no such call. Coverage row 44, not C9 |
+| r32 | step 2 | step 3 world_matrix[4] | as above |
+| rx7 | step 2 | step 3 world_matrix[9] | as above |
+| altezza | step 0 (state to step 2) | step 1 suspension_matrix[73], one ulp | an output matrix only: forces equal over steps 0-1 (force trace), angular velocity first differs at step 3 as on the others; owner not traced (the suspension hook above is the likely one) |
+| aristo | step 0 (state to step 2) | step 1 suspension_matrix[101], one ulp | as altezza |
+
+engine_rpm now first differs at step 13-603 (S14 586, was 274), after the state has gone.
+
+## Resume here
+
+C9's rows can't show another engine piece until CSP's `Suspension::step` hook (+0x118a580, coverage
+row 44) is ported: from step 3 every BDC row's first difference is the front-hub torque. Left of C9:
+pieces 2, 3, 4, 7, 8, 9, 11 (rest), 12, 13, 14 and 15, about 4.4 sessions by the table, each proved
+by a generic checker case (kind @) or after row 44 lets the rows reach them. Scratch runners:
+re/scratch/taskC9/r1 (rows.sh, force.sh STEPS=n, xmm.sh, watch.sh).
