@@ -137,7 +137,7 @@ pub unsafe fn enter(dll: usize, context: usize, step: usize) {
         }
     }
     let (rain, cars, feel, avatar) = world(dll, e);
-    let trails = RefCell::new(Trails(trail_words(dll)));
+    let trails = std::sync::Mutex::new(Trails(trail_words(dll)));
     let push = RefCell::new(None);
     let env = WetEnv {
         dy: &|load| d(&din(dll, t, false, load)),
@@ -156,7 +156,7 @@ pub unsafe fn enter(dll: usize, context: usize, step: usize) {
         out.is_some() && w > 1,
         out.is_some_and(|x| x.water > 0.0),
         out.is_some_and(|x| x.water < heap.f32(t + 0x54)),
-        trails.borrow().0.iter().skip(0x155).step_by(0x158).any(|b| b & 0xff00 != 0),
+        trails.lock().unwrap().0.iter().skip(0x155).step_by(0x158).any(|b| b & 0xff00 != 0),
         push.borrow().is_some(),
         out.is_some() && w < 2 && env.feel[0] != 0.0,
         out.is_some() && w < 2 && env.avatar.is_none(),
@@ -166,7 +166,7 @@ pub unsafe fn enter(dll: usize, context: usize, step: usize) {
     tally.calls += 1;
     seen.iter().zip(&mut tally.seen).for_each(|(s, n)| *n += *s as usize);
     let push = push.into_inner();
-    let trails = trails.into_inner();
+    let trails = trails.into_inner().unwrap();
     OPEN.with(|x| *x.borrow_mut() = Some(Open { o, t, heap, blocks, trails, out, push, csp_push: None, saved }));
 }
 

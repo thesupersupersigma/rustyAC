@@ -854,7 +854,7 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
     let meshes = if k >= 5 { crate::rays::list(dll) } else { Vec::new() };
     let calls = FORCED.lock().unwrap().take().map_or(Vec::new(), |f| f.3);
     let mine = RefCell::new(Vec::new());
-    let trails = RefCell::new(Trails(trails));
+    let trails = std::sync::Mutex::new(Trails(trails));
     let (rain, cars, feel, avatar) = crate::wet::world(dll, e);
     let (rain, cars, feel, avatar) = if crate::rays::own_track() { own_wet(car_of(t), (rain, cars, feel, avatar)) } else { (rain, cars, feel, avatar) };
     let (tyre, hub_, car_) = (RefCell::new(port_tyre(t)), RefCell::new(GameHub(read(t + 0x3a0), &mine)), RefCell::new(GameCar(read(t + 0x640), &mine)));
@@ -1013,7 +1013,7 @@ pub unsafe fn end(context: usize, step: usize, at: usize) {
             let show = |c: &[Force]| c.iter().map(|(s, v)| format!("{s:#x} {:?}", v.iter().map(|&x| f32::from_bits(x)).collect::<Vec<_>>())).collect::<Vec<_>>().join(", ");
             bad.push(format!("forces (CSP/port) {} / {}", show(&calls), show(&mine)));
         }
-        let (game, port) = (crate::wet::trail_words(dll), &trails.borrow().0);
+        let (game, port) = (crate::wet::trail_words(dll), &trails.lock().unwrap().0);
         bad.extend((0..game.len()).filter(|&i| game[i] != port[i]).take(4).map(|i| format!("trail word {i:#x} {:#x}/{:#x}", game[i], port[i])));
     }
     if k >= 10 && !l.row8 {

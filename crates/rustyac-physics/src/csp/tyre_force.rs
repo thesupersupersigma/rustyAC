@@ -44,7 +44,7 @@ pub struct EndEnv<'a> {
     /// the wet grip's: see [`WetEnv`]
     pub rain: f32,
     pub cars: &'a [[f32; 3]],
-    pub trails: &'a RefCell<Trails>,
+    pub trails: &'a std::sync::Mutex<Trails>,
     pub feel: [f32; 3],
     pub avatar: Option<[f32; 2]>,
     /// piece 10's: see [`FinishEnv`]

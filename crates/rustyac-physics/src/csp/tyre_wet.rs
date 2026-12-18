@@ -209,7 +209,7 @@ pub struct WetEnv<'a> {
     pub rain: f32,
     /// the cars' places, car+0x1120, by index
     pub cars: &'a [[f32; 3]],
-    pub trails: &'a std::cell::RefCell<Trails>,
+    pub trails: &'a std::sync::Mutex<Trails>,
     /// CSP's globals +0x27462a8 (the exponent, 0: worked out), +0x27462ac, +0x27462b0 (0, 0.001, 0.0005;
     /// only its debug page +0x72b710 sets them)
     pub feel: [f32; 3],
@@ -273,7 +273,8 @@ pub fn wet_grip(h: &mut Heap, env: &WetEnv, o: usize, t: usize) -> Option<Wet> {
         let index = h.u32(car + 0x3238) as usize;
         let v = |at: usize| [h.f32(at), h.f32(at + 4), h.f32(at + 8)];
         let ahead = Front { contact: v(front + 0x3f4), place: [h.f32(front + 0x5f8), h.f32(front + 0x600)], load: h.f32(front + 0x2ec), wheel: h.i32(front + 0x628) as usize };
-        let mut trails = env.trails.borrow_mut();
+        // only here does a wheel touch another car's part (the lock is short: the cars step on the pool)
+        let mut trails = env.trails.lock().unwrap();
         trails.step(index, &ahead, left, strength);
         water = maxss(water - trails.cleared(env.cars, index, w, v(t + 0x3f4), h.f32(t + 0xc)), 0.0);
     }

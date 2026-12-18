@@ -88,7 +88,10 @@ fn id(mesh: usize) -> u64 {
 }
 
 /// CSP's water trails of every car (+0x8cc4c0's list): CSP writes them from its workers with no lock;
-/// here a lock around each wheel's step. Their places by car index (car+0x1120).
+/// here a lock around a rear wheel's two calls on them only (around the whole wheel step it put every
+/// car of the pool behind one another: 20 cars took 20 times one). Without rain a wheel lays no water and
+/// reads none (`Trails::cleared` is 0), so the cars' order on the pool changes no bit. Their places by car
+/// index (car+0x1120).
 static TRAILS: Mutex<Trails> = Mutex::new(Trails(Vec::new()));
 static PLACES: Mutex<Vec<[f32; 3]>> = Mutex::new(Vec::new());
 
@@ -258,12 +261,13 @@ impl CspTyres {
             (din(&tyre.model_data.dy_load_curve, 0x5c, 0x238), din(&tyre.model_data.dx_load_curve, 0x64, 0x240))
         };
         let cars = PLACES.lock().unwrap().clone();
-        let mut trails = TRAILS.lock().unwrap();
-        let size = Trails::new(cars.len()).0.len();
-        if trails.0.len() < size {
-            trails.0.resize(size, 0);
+        {
+            let mut trails = TRAILS.lock().unwrap();
+            let size = Trails::new(cars.len()).0.len();
+            if trails.0.len() < size {
+                trails.0.resize(size, 0);
+            }
         }
-        let trails_cell = RefCell::new(std::mem::take(&mut *trails));
         let (place, plane) = (self.place, w.plane);
         let bytes = |s: u64| super::surfaces::def_image(&track.surfaces[s as usize - 1], side.index(track, s as usize - 1));
         let env = Env {
@@ -324,7 +328,7 @@ impl CspTyres {
                 // rustyAC has no rain; the exponent's debug-page globals at their image values; no water source
                 rain: 0.0,
                 cars: &cars,
-                trails: &trails_cell,
+                trails: &TRAILS,
                 feel: [0.0, 0.001, 0.0005],
                 avatar: None,
                 finish: FinishEnv {
@@ -347,8 +351,6 @@ impl CspTyres {
             },
         };
         tyre_driver::step(&mut self.heap, &env, t, self.e, w.dt, 11);
-        *trails = trails_cell.into_inner();
-        drop(trails);
         let mut tyre = w.tyre.borrow_mut();
         tyre_image::take(self.heap.image(t)[..tyre_image::SIZE].try_into().unwrap(), &mut tyre);
         patches(&mut self.heap, t, &mut tyre, false);
