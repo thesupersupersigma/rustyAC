@@ -197,10 +197,11 @@ impl DriverSource for AutoDriver {
             controls.brake = (-error * 0.25).clamp(0.0, 1.0);
         }
         self.last_brake = controls.brake;
-        // stuck (spun against a wall, beached in a gravel trap): after 3 s standing with the gas
-        // down, back on the track (the game's "to track"); a drive that never stops is unchanged
+        // stuck (spun against a wall, beached in a gravel trap): after 3 s below 4 m/s with the gas
+        // down, back on the track (the game's "to track"); a drive that never stops is unchanged.
+        // (4, not 1: a car beached on full lock crawls at 2 m/s for ever, C5l Resume 49)
         self.moved |= input.speed > 5.0;
-        self.stuck = if self.moved && input.speed < 1.0 && error > 1.0 { self.stuck + dt } else { 0.0 };
+        self.stuck = if self.moved && input.speed < 4.0 && error > 1.0 { self.stuck + dt } else { 0.0 };
         if self.stuck > 3.0 {
             (self.stuck, self.events) = (0.0, event::TO_TRACK);
         }
