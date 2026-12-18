@@ -658,6 +658,8 @@ pub fn track() -> Vec<Scenario> {
             480.0,
             TrackKind::FullLap,
         ),
+        // C5l Resume 50: CSP's extended tyre over kerbs and sand on a track the core runs (no loose objects)
+        on_track("mtl_sand", "Montreal: along the line, then straight on with half throttle at the chicane 1938 m along the AI line, over its kerb into the sand trap", 15.0, TrackKind::SandTrap),
         on_track("trk_kerb_strike", "the tightest corner of the last tenth of the lap much too fast and deep over its inner kerbs", 16.0, TrackKind::KerbStrike),
         on_track(
             "trk_run",

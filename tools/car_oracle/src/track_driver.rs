@@ -46,6 +46,9 @@ pub enum TrackKind {
     Bottoming,
     /// The last chicane much too fast, deep over its kerbs.
     KerbStrike,
+    /// C5l Resume 50, Montreal only: along the line, then straight on with a little throttle at
+    /// the chicane [`MTL_SAND_RELEASE`] m along the AI line: over its kerb and into the sand.
+    SandTrap,
     /// Put down upside down, later on its side, and left alone.
     Rollover,
     /// Task 18. From the hot-lap start one whole lap, until the game has counted it.
@@ -151,6 +154,7 @@ impl TrackKind {
                 | TrackKind::WallSlide
                 | TrackKind::Crash
                 | TrackKind::KerbStrike
+                | TrackKind::SandTrap
                 | TrackKind::Rollover
                 | TrackKind::ObjectHit
                 | TrackKind::PitLane
@@ -173,6 +177,10 @@ pub fn rolled_rows(tail: [f32; 3], roll: f32) -> [[f32; 3]; 3] {
         z,
     ]
 }
+
+/// Montreal's AI line at this many metres: a straight (heading -75 degrees) ends in a chicane, and
+/// straight on from here crosses the sand mesh `1sand_23` (centre -391.5, -588.2, radius 26 m) 100 m on.
+pub const MTL_SAND_RELEASE: f32 = 1938.0;
 
 /// The timing lines the timing scenario crosses, in order: the start line (the armed first
 /// crossing), two laps' worth of all three lines, and the start line once more.
@@ -203,6 +211,7 @@ pub fn spawn(kind: TrackKind, track: &mut Track) -> Result<(Vec3f, Vec3f, bool, 
         }
         TrackKind::Bottoming => spawn(TrackKind::EauRouge, track),
         TrackKind::KerbStrike => spawn(TrackKind::Kerbs, track),
+        TrackKind::SandTrap => on_line(track, MTL_SAND_RELEASE - 30.0, "30 m before the chicane Montreal's sand trap is behind"),
         TrackKind::Rollover => spawn(TrackKind::Grass, track),
         TrackKind::WallSlide => {
             rustyac_physics::track::init_respawn_position_set(track, "HOTLAP_START");
@@ -516,10 +525,11 @@ impl Follower {
             }
             return;
         }
-        if matches!(kind, TrackKind::WallLow | TrackKind::WallHigh | TrackKind::WallGravel | TrackKind::Crash) {
+        if matches!(kind, TrackKind::WallLow | TrackKind::WallHigh | TrackKind::WallGravel | TrackKind::Crash | TrackKind::SandTrap) {
             // follow the line up to a place before the bend, then hold the wheel straight
             let release_at = *self.release_at.get_or_insert_with(|| match kind {
                 TrackKind::WallLow => tightest_point(spline, 0.005, 0.07) - 45.0,
+                TrackKind::SandTrap => MTL_SAND_RELEASE,
                 _ => tightest_point(spline, 0.80, 0.885) - 90.0,
             });
             let mut to_go = release_at - npos * length;
@@ -627,6 +637,7 @@ impl Follower {
             TrackKind::Crash => (if since_crash.is_none() { 10.0 } else { 0.6 }, if since_crash.is_none() { 200.0 } else { 22.0 }),
             TrackKind::WallSlide => (0.8, 28.0),
             TrackKind::KerbStrike => (1.15, 52.0),
+            TrackKind::SandTrap => (0.78, 30.0),
             TrackKind::Rollover => (0.0, 0.0),
             TrackKind::FullLap => (0.78, 95.0),
             TrackKind::Run | TrackKind::RunFull => (0.70, 95.0),
@@ -652,6 +663,8 @@ impl Follower {
             c.brake = 1.0;
         } else if fast_wall {
             c.brake = 1.0;
+        } else if kind == TrackKind::SandTrap && self.released {
+            c.gas = 0.5;
         } else if kind == TrackKind::WallLow && self.released {
             let error = 16.7 - car.speed;
             c.gas = if t < 11.0 { (0.2 + error * 0.4).clamp(0.0, 1.0) } else { 0.0 };
