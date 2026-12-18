@@ -1041,6 +1041,12 @@ fn build_car(
         // shortcut: no FORCE_EXTENDED_PHYSICS / server EXTENDED_PHYSICS, Lua multiplier 1, acs's slipstream (CSP's differs with a car ahead), upgrade in C4b
         let altitude = track.map_or(0.0, |track| csp_altitude(track));
         car.car.env.csp_air = Some(rustyac_physics::csp::air::CarAir { altitude, ..Default::default() });
+        // CSP's engine object (+0x830c30) for its Engine::step detour; shortcut: INIpp with Lua off ($"..." values unread), upgrade when a car's engine.ini needs Lua
+        let read = |name: &str| rustyac_physics::data::read(&data_path.join(name)).ok().flatten();
+        let ini = rustyac_physics::csp::inipp::parse(&read("engine.ini").unwrap_or_default());
+        if let Some(drivetrain) = car.car.drivetrain.as_mut() {
+            drivetrain.engine_mut().set_csp(rustyac_physics::csp::engine::Engine::load(&ini, &read));
+        }
     }
     car.csp = csp;
     Ok(car)

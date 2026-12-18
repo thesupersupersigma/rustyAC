@@ -20,6 +20,7 @@ pub mod filter;
 pub mod heap;
 pub mod ram;
 pub mod dampers;
+pub mod engine;
 pub mod bumpstops;
 pub mod brakes;
 pub mod arb;

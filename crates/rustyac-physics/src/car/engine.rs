@@ -138,6 +138,9 @@ pub trait EngineModel: Send {
     }
     /// `Engine::rpmDamageThreshold`
     fn rpm_damage_threshold(&self) -> f32;
+    /// Gives the engine CSP's engine object (an extended-physics car under `--csp`); an engine
+    /// model CSP does not detour ignores it.
+    fn set_csp(&mut self, _csp: crate::csp::engine::Engine) {}
     /// `Engine::getSafeTurboLevel` @ 0x140285b50: the boost setting at which the turbos
     /// reach the pressure that damages the engine.
     fn get_safe_turbo_level(&self) -> f32;
@@ -374,6 +377,9 @@ pub struct VanillaEngine {
     /// `coastSettingsDefaultIndex`, `coastEntryRpm` (+0x3e0)
     pub coast_settings_default_index: i32,
     pub coast_entry_rpm: i32,
+    /// CSP's engine object of an extended-physics car (`--csp`): its `Engine::step` detour
+    /// (dwrite+0x5bdfa0) runs pieces before and after this step (csp::engine)
+    pub csp: Option<crate::csp::engine::Engine>,
 }
 
 impl Default for VanillaEngine {
@@ -420,6 +426,7 @@ impl Default for VanillaEngine {
             gas_coast_offset_curve: Curve::new(),
             coast_settings_default_index: 0,
             coast_entry_rpm: 0,
+            csp: None,
         }
     }
 }
@@ -723,6 +730,10 @@ impl EngineModel for VanillaEngine {
         self.rpm_damage_threshold
     }
 
+    fn set_csp(&mut self, csp: crate::csp::engine::Engine) {
+        self.csp = Some(csp);
+    }
+
     fn get_safe_turbo_level(&self) -> f32 {
         let mut sum = 0.0f32;
         for turbo in &self.turbos {
@@ -762,6 +773,12 @@ impl EngineModel for VanillaEngine {
 
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     fn step(&mut self, input: &SACEngineInput, dt: f32, car: &CarSignals) {
+        // CSP's detour (dwrite+0x5bdfa0, 0x5be53a): the engine map on the power curve first
+        if let Some(csp) = &mut self.csp {
+            if csp.map_on {
+                csp.apply_map(&mut self.data.power_curve);
+            }
+        }
         self.base.last_input = *input;
         let rpm = input.rpm;
         let minimum = self.data.minimum as f32;
@@ -895,6 +912,13 @@ impl EngineModel for VanillaEngine {
         let power = (rpm as f64 * self.base.status.out_torque) * f64::from_bits(0x3fba_cd9e_8000_0000);
         if power > self.base.max_power_w_dynamic as f64 {
             self.base.max_power_w_dynamic = power as f32;
+        }
+        // CSP's detour after acs's step (0x5bec2d): the air it saw (+0x67e0d0, as above), then the torque chain
+        if let Some(csp) = &self.csp {
+            let factor = csp.ambient_factor(density, env.ambient_temperature, 50.0, !self.turbos.is_empty());
+            let last = self.base.last_input;
+            // shortcut: CSP's humidity is its 50 % until a weather sets +0x26baf70 (none in rustyAC yet); upgrade with weather humidity
+            self.base.status.out_torque = csp.after_step(self.base.status.out_torque, factor, last.rpm, last.gas_input, car.chassis.speed, 0.0);
         }
     }
 

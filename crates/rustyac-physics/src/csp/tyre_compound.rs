@@ -34,7 +34,7 @@ pub struct Compound {
 /// +0x8bbce0's keys (with `_MAP`) and their front slots, in CSP's order
 const MAPS: [(usize, &str); 6] = [(0x190, "PRESSURE_GAIN"), (0x208, "SLIP_CURVE_X"), (0x218, "SLIP_CURVE_Y"), (0x228, "CAMBER_SPRING_MULT"), (0x268, "CAMBER_PRESSURE_LOAD_GAIN_LAT"), (0x278, "CAMBER_PRESSURE_LOAD_STRETCH_LAT")];
 
-type Lut = Vec<[f32; 2]>;
+pub(super) type Lut = Vec<[f32; 2]>;
 
 /// sub_18158B330: a lookup table key: `(x=y|...)` inline (its values joined by `,`), else the name
 /// of a `.lut` file; None when the key or the file is missing.
