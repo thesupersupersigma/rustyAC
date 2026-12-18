@@ -1,5 +1,33 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# run_all.sh --quick: every case of the csp area (about 6 min; see csp.sh for the keys), the tyre step's join
-# only when a file it checks changed
-[^j].*
+# run_all.sh --quick: the cases of the csp area that always run (see csp.sh for the keys), then the cases a
+# quick run leaves out unless a file after "if changed:" changed (run_all.sh --quick --changed; Task Q4's
+# Part 3, the table in README.md says what a quick run no longer sees). The full list runs every case.
+(words|car) (bdc_streetspec_(s14|350z)_v4|bmw_.*|[^b].*)
+refused .*
+air (spa|still)
+ode ks_ferrari_f2004
+(world|collision) .* 3
+core .*
+row ks_ferrari_f2004 .*
+row tc_inertia .*
+strut abarth500
+smoke
+# only when CSP's code changed
+(words|car) bdc_streetspec_(ae86|altezza|aristo|e36|miata|r32|rx7|s13)_v4 if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+generic ports if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+kinds bdc_streetspec_s14_v4 if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+noblanket tc_thermal if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+lua( env)? if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+script .* if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+row (rss_formula_rss_3_v6_2026|bdc_streetspec_s14_v4|tc_thermal|tc_all) lap if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+air ks_(black_cat_county|zandvoort) if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+ode rss_formula_rss_3_v6_2026 if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+island .* if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
+(world|collision) .* 1 if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh
 join tyre step if changed: crates/rustyac-physics/src/csp/* crates/rustyac-ode/* crates/rustyac-math/* tools/csp_oracle/* tools/proofs/csp.sh
+# also when the track code changed
+layouts if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh crates/rustyac-physics/src/track/* crates/rustyac-physics/src/bin/track_survey.rs
+wav .* if changed: crates/rustyac-physics/src/csp/* crates/rustyac-physics/src/csp.rs crates/rustyac-ode/* crates/rustyac-math/* crates/rustyac-lua/* tools/csp_oracle/* tools/proofs/csp.sh crates/rustyac-physics/src/track/* crates/rustyac-physics/src/bin/track_survey.rs
+# only when the config code changed
+configs if changed: crates/rustyac-physics/src/csp/config.rs crates/rustyac-physics/src/csp/inipp* crates/rustyac-physics/src/csp/std_regex.rs crates/rustyac-physics/src/bin/inipp_flat.rs crates/rustyac-lua/* tools/csp_oracle/src/inipp.rs tools/proofs/csp_*.py tools/proofs/csp.sh
+inipp if changed: crates/rustyac-physics/src/csp/config.rs crates/rustyac-physics/src/csp/inipp* crates/rustyac-physics/src/csp/std_regex.rs crates/rustyac-physics/src/bin/inipp_flat.rs crates/rustyac-lua/* tools/csp_oracle/src/inipp.rs tools/proofs/csp_*.py tools/proofs/csp.sh

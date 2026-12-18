@@ -6,3 +6,4 @@ render ry5a_01 | left the quick list on purpose in Task Y5b (ry5b_01 took its pl
 render ry5b_01 | left the quick list on purpose in Task Y5c (ry5c_07 took its place); still in the full set
 render drawn timeattack launcher | one case since Task B1 Resume 1: "drawn timeattack" (compared with the game)
 render drawn timeattack no_filter | one case since Task B1 Resume 1: "drawn timeattack" (compared with the game)
+fresh multi rc_jump magione bmw_m3_e30,bmw_m3_e30,bmw_m3_e30,bmw_m3_e30 | left the quick list on purpose (Task Q4's Part 3, 2026-12-17: rc_pass_front and pit_feed drive the same four-car race code); still in the full set

@@ -42,7 +42,7 @@
 #                  and wet with every path forced, tc_cosmic to piece 8 with the branches no BDC car takes forced, BDC S14 on the
 #                  builders' blocks carried 300 steps (own, C5l Resume 43); locals and memory, 0 differ
 #   smoke          rustyAC's own CSP mode (Task C5i-a), on CSP's core (--csp-core): both proof cars driven at Spa, the drive replayed twice
-# Quick keys (tools/proofs/quick/csp.txt): the case names above.
+# Quick keys (tools/proofs/quick/csp.txt): the case names above; many run in a quick run only when their code changed.
 area=csp
 . "$(dirname "$0")/lib.sh"
 tool car_oracle

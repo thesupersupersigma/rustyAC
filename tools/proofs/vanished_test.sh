@@ -40,6 +40,8 @@ FRESH_PARTS=car check "FRESH_PARTS: nothing compared, nothing forgotten" fresh "
 check "a named area" gui "a" "IDENTICAL a" "" "a"
 # (quick/browser.txt's "if changed:" line names this case)
 VMODE=quick check "quick: an if-changed case not brought back" browser "docs/flags.md, web_pack's options${n}x" "IDENTICAL x" "" "docs/flags.md, web_pack's options${n}x"
+# (quick/csp.txt: an "if changed:" key is a regex, as every quick key is)
+VMODE=quick check "quick: an if-changed regex key not brought back" csp "smoke${n}wav spa spa_fa_2026" "IDENTICAL smoke" "" "smoke${n}wav spa spa_fa_2026"
 : > "$PROOF_VANISHED"
 check "reported gone in a checkout once" gui "a${n}b" "IDENTICAL a" "gui b" "a"
 printf '%s\tfull\tgui b\n' "$head" > "$PROOF_VANISHED"

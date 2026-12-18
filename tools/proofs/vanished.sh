@@ -37,7 +37,7 @@ for a in "$@"; do
     elif [ -n "$only" ]; then asked=$(printf '%s\n' "$old" | grep -E "^($only)( |\$)")
     else asked=$old; fi
     # a quick list's "<key> if changed:" case runs only when its files changed (run_all.sh): never missed
-    [ "$mode" != quick ] || asked=$(printf '%s\n' "$asked" | grep -vxF -f <(sed -n 's/ if changed: .*//p' "$(dirname "$0")/quick/$a.txt" 2> /dev/null))
+    [ "$mode" != quick ] || asked=$(printf '%s\n' "$asked" | grep -vxE -f <(sed -n 's/ if changed: .*//p' "$(dirname "$0")/quick/$a.txt" 2> /dev/null))
     gone=$(comm -23 <(printf '%s\n' "$asked") <(printf '%s\n' "$new") | grep . |
         grep -vxF -f <(sed -nE "s/^$a ([^|]*[^ |]) *\|.*/\1/p" "$retired") | sed "s/^/$a /" | grep -vxF -f <(printf '%s\n' "$seen"))
     if [ -n "$gone" ]; then

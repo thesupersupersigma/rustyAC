@@ -23,6 +23,27 @@ Since Q1 Resume 1 (2026-12-09) two areas' quick samples are smaller; these cases
   "docs/flags.md, web_pack's options"; 20 min with the last one, 18 without (its cases added up to
   22.6 min before).
 
+Since Task Q4's Part 3 (2026-12-17) the csp quick samples are 42 of its 89 cases (their times added up to 41 min,
+now 18; two lanes share them). **What a quick run no longer sees** unless the files named changed (`quick/csp.txt`;
+the full list runs every case):
+
+| cases (quick/csp.txt) | time | back when these changed | not seen otherwise |
+|---|---|---|---|
+| `words` and `car` of 8 BDC cars (ae86, altezza, aristo, e36, miata, r32, rx7, s13); S14 and 350Z always run | 16 cases, 2.8 min | CSP's code | a difference only one of those eight cars' data reaches |
+| `generic ports`, `kinds`, `noblanket`, `join tyre step` | 4.7 min | CSP's code (the join: its own list) | the tyre ports in process (they run no shared code) |
+| `lua`, `lua env`, the three `script` cases | 1.3 min | CSP's code | LuaJIT's bits and the car scripts |
+| the four `row` cases pinned at step 0 (RSS 3, BDC S14, tc_thermal, tc_all) | 1.9 min | CSP's code | their pinned first difference moving; the F2004 and tc_inertia rows always run |
+| `air` on Black Cat County and Zandvoort (Spa and `still` always run) | 2.5 min | CSP's code | the air table's highest and lowest track |
+| `ode` on RSS 3, `island`, `world` and `collision` with one car (three cars always run) | 2.2 min | CSP's code | the second car's solver inputs, the one-car world |
+| `layouts`, the six `wav` cases | 5.7 min | CSP's code or `track/`, `track_survey` | a CSP-only layout's loader, WAV_PITCH |
+| `configs`, `inipp` | 2.6 min | `csp/config.rs`, `csp/inipp*`, `std_regex.rs`, `inipp_flat`, `rustyac-lua`, the oracle's `inipp.rs`, `csp_*.py` | an installed config flattening differently after another change |
+
+"CSP's code": `crates/rustyac-physics/src/csp/*` and `csp.rs`, `crates/rustyac-ode/*`, `crates/rustyac-math/*`,
+`crates/rustyac-lua/*`, `tools/csp_oracle/*`, `tools/proofs/csp.sh`. So a change to the shared physics outside
+those (a Vanilla tyre, the drivetrain, `rustyac-game`) is checked under CSP on 7 cars' `words` and `car`, the
+F2004's rows, cores, worlds and collisions, `refused`, `strut` and `smoke`, and no longer on the rest.
+fresh: `multi rc_jump` (four cars, 56 s) left the quick list; `ffb` and `multi ai_pass_front` stay.
+
 A quick list's line `<key> if changed: <glob> ...` (`quick/browser.txt`) names a case left out of the
 quick samples that a `--quick --changed` run brings back when one of those files changed;
 `run_all.sh` and its `--dry-run` say so (`browser: "docs/flags.md, web_pack's options" back in the
