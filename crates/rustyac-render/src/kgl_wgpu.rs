@@ -271,6 +271,8 @@ struct Program {
     t: rustyac_dxbc::Translated,
     groups: [wgpu::BindGroupLayout; 3],
     layout: wgpu::PipelineLayout,
+    /// the constant buffers are bound with dynamic offsets (the device allows that many)
+    dynamic: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -300,6 +302,8 @@ enum Call {
 enum GroupKey {
     Textures(wgpu::BindGroupLayout, Vec<(u32, wgpu::TextureView)>),
     Samplers(wgpu::BindGroupLayout, Vec<(u32, wgpu::Sampler)>),
+    /// the upload stage with each slot's size: a draw's places in it are its dynamic offsets
+    Buffers(wgpu::BindGroupLayout, wgpu::Buffer, Vec<(u32, u64)>),
 }
 
 struct Draw {
@@ -1390,10 +1394,12 @@ impl Kgl {
                     (true, false) => wgpu::ShaderStages::VERTEX,
                     _ => wgpu::ShaderStages::FRAGMENT,
                 };
+                // (a new bind group for every draw was a third of the page's submit time, Task W8 Part 6)
+                let dynamic = t.cbuffers.len() <= device.limits().max_dynamic_uniform_buffers_per_pipeline_layout as usize;
                 let cbs: Vec<_> = t
                     .cbuffers
                     .iter()
-                    .map(|c| wgpu::BindGroupLayoutEntry { binding: c.slot, visibility: vis(c.vertex, c.pixel), ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None })
+                    .map(|c| wgpu::BindGroupLayoutEntry { binding: c.slot, visibility: vis(c.vertex, c.pixel), ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: dynamic, min_binding_size: None }, count: None })
                     .collect();
                 let filterable = self.features.contains(wgpu::Features::FLOAT32_FILTERABLE);
                 let texs: Vec<_> = t
@@ -1435,7 +1441,7 @@ impl Kgl {
                 let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&groups[0]), Some(&groups[1]), Some(&groups[2])], immediate_size: 0 });
                 let vsm = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("vs"), source: wgpu::ShaderSource::Wgsl(t.vs.as_str().into()) });
                 let psm = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ps"), source: wgpu::ShaderSource::Wgsl(t.ps.as_str().into()) });
-                Some(Rc::new(Program { vs: vsm, ps: psm, t, groups, layout }))
+                Some(Rc::new(Program { vs: vsm, ps: psm, t, groups, layout, dynamic }))
             }
             Err(e) => {
                 self.warn(format!("shader pair vs{} ps{} not translated: {e}", vs.0.id, ps.0.id));
@@ -1866,7 +1872,7 @@ impl Kgl {
             replay.pass = Some(Pass { color: rtv.clone(), depth: dsv.clone(), draws: Vec::new() });
         }
         let align = self.device.limits().min_uniform_buffer_offset_alignment as usize;
-        let cbs: Vec<(u32, u64, u64)> = program
+        let mut cbs: Vec<(u32, u64, u64)> = program
             .t
             .cbuffers
             .iter()
@@ -1878,6 +1884,8 @@ impl Kgl {
                 (c.slot, offset, size)
             })
             .collect();
+        // (dynamic offsets are given in the order of the binding numbers)
+        cbs.sort_unstable_by_key(|c| c.0);
         let vb_source = match &vb.0.gpu {
             Some(gpu) => (Some(gpu.clone()), 0),
             None => (None, Kgl::copy_in(&mut replay, &vb, vb.0.size, 256).0),
@@ -1946,15 +1954,21 @@ impl Kgl {
                 let cb = if d.cbuffers.is_empty() {
                     cache.entry(GroupKey::Textures(cb_layout.clone(), Vec::new())).or_insert_with(|| make(cb_layout, &[])).clone()
                 } else {
-                    let entries: Vec<wgpu::BindGroupEntry> = d
-                        .cbuffers
-                        .iter()
-                        .map(|(slot, offset, size)| wgpu::BindGroupEntry {
-                            binding: *slot,
-                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: buffer.as_ref().unwrap(), offset: base + *offset, size: wgpu::BufferSize::new(*size) }),
-                        })
-                        .collect();
-                    make(cb_layout, &entries)
+                    // with dynamic offsets the group binds the stage's start: the same for every draw of these sizes
+                    let entries = |at: u64| -> Vec<wgpu::BindGroupEntry> {
+                        d.cbuffers
+                            .iter()
+                            .map(|(slot, offset, size)| wgpu::BindGroupEntry {
+                                binding: *slot,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: buffer.as_ref().unwrap(), offset: at + (if d.program.dynamic { 0 } else { *offset }), size: wgpu::BufferSize::new(*size) }),
+                            })
+                            .collect()
+                    };
+                    if d.program.dynamic {
+                        cache.entry(GroupKey::Buffers(cb_layout.clone(), buffer.clone().unwrap(), d.cbuffers.iter().map(|c| (c.0, c.2)).collect())).or_insert_with(|| make(cb_layout, &entries(0))).clone()
+                    } else {
+                        make(cb_layout, &entries(base))
+                    }
                 };
                 let tx = cache
                     .entry(GroupKey::Textures(tx_layout.clone(), d.textures.clone()))
@@ -1973,10 +1987,15 @@ impl Kgl {
         let depth = pass.depth.as_ref().map(|v| wgpu::RenderPassDepthStencilAttachment { view: &v.0.view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }), stencil_ops: None });
         {
             let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("kgl pass"), color_attachments: &color.into_iter().map(Some).collect::<Vec<_>>(), depth_stencil_attachment: depth, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None });
+            let mut offsets: Vec<u32> = Vec::new();
             for (d, g) in pass.draws.iter().zip(&groups) {
                 rp.set_pipeline(&d.pipeline);
+                offsets.clear();
+                if d.program.dynamic {
+                    offsets.extend(d.cbuffers.iter().map(|c| u32::try_from(base + c.1).expect("the upload stage is under 4 GB")));
+                }
                 for (i, group) in g.iter().enumerate() {
-                    rp.set_bind_group(i as u32, group, &[]);
+                    rp.set_bind_group(i as u32, group, if i == 0 { &offsets[..] } else { &[] });
                 }
                 if let Some((gpu, offset)) = &d.vb {
                     match gpu {
