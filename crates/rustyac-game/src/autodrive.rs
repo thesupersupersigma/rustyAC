@@ -55,6 +55,10 @@ pub struct AutoDriver {
     /// it has stood since with the gas down.
     moved: bool,
     stuck: f32,
+    /// Below this speed (m/s) a moving car with the gas down counts as standing: 1, or
+    /// `RUSTYAC_AUTODRIVE_STUCK` (C5l's timing runs use 4: a car beached on full lock crawls at
+    /// 2 m/s for ever). Only 1 is what the proof areas' drives were recorded with.
+    stuck_speed: f32,
     /// Commands for the game ([`DriverSource::take_events`]).
     events: u32,
     /// How much less than planned the car slows at full brake (m/s², twice over), from the
@@ -67,7 +71,8 @@ pub struct AutoDriver {
 
 impl AutoDriver {
     pub fn new() -> AutoDriver {
-        AutoDriver::default()
+        let stuck_speed = std::env::var("RUSTYAC_AUTODRIVE_STUCK").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+        AutoDriver { stuck_speed, ..AutoDriver::default() }
     }
 }
 
@@ -197,11 +202,10 @@ impl DriverSource for AutoDriver {
             controls.brake = (-error * 0.25).clamp(0.0, 1.0);
         }
         self.last_brake = controls.brake;
-        // stuck (spun against a wall, beached in a gravel trap): after 3 s below 4 m/s with the gas
-        // down, back on the track (the game's "to track"); a drive that never stops is unchanged.
-        // (4, not 1: a car beached on full lock crawls at 2 m/s for ever, C5l Resume 49)
+        // stuck (spun against a wall, beached in a gravel trap): after 3 s below `stuck_speed` with the
+        // gas down, back on the track (the game's "to track"); a drive that never stops is unchanged
         self.moved |= input.speed > 5.0;
-        self.stuck = if self.moved && input.speed < 4.0 && error > 1.0 { self.stuck + dt } else { 0.0 };
+        self.stuck = if self.moved && input.speed < self.stuck_speed && error > 1.0 { self.stuck + dt } else { 0.0 };
         if self.stuck > 3.0 {
             (self.stuck, self.events) = (0.0, event::TO_TRACK);
         }
