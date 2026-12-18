@@ -531,8 +531,18 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
     [ -z "$hit" ] && tr -d '\r' < "$r.txt" | grep -q '^drove ' && hit="0 calls, 0 differ from the port's csp_hit, 0 mass scales differ from the port's"
     row8=0; [ -z "$van" ] && { row8=$(tr -d '\r' < "$r/car_root/breaks.txt" 2> /dev/null | grep -c ' 0x6a84a0 '); hit="$hit; row 8 entries: $row8"; }
     eq=$(tr -d '\r' < "$r.cmp.txt" | grep '^car [0-9]*: ' | sed 's/ values equal at every step//' | paste -sd ',')
-    # the earliest first difference of any car, past the view list: "car <n> step <s> <value>: ..."
-    first=$(tr -d '\r' < "$r.cmp.txt" | grep -vE "^  step [0-9]+ (($view${van:-|$csp_view})\[)" | awk '/^car [0-9]+:/ { c = $2; sub(":", "", c) }
+    # Task C9: the display-only members (csp_view, the surface's sector_id / collision_category, anti_squat) on
+    # their own line, so a pin is never on a value that hides the physics behind it (C5l Resume 47)
+    cmp=$(tr -d '\r' < "$r.cmp.txt" | grep -vE "^  step [0-9]+ ($view)\[")
+    disp=; [ -z "$van" ] && disp=$(echo "$cmp" | grep -E "^  step [0-9]+ (($csp_view|anti_squat)\[|tyre_surface_def\[[0-9]+\]: game (sector_id|collision_category):)")
+    [ -n "$disp" ] && cmp=$(echo "$cmp" | grep -vxF "$disp")
+    shown=; [ -n "$disp" ] && shown="; display only (the view's task): $(echo "$disp" | wc -l) values, from step $(echo "$disp" | awk '{ print $2 }' | sort -n | head -n 1)"
+    # per car, the last step at which every physics value is still equal
+    upto=$(echo "$cmp" | awk '/^car [0-9]+:/ { c = $2; sub(":", "", c); n[c] } /^  step / && !(c in f) { f[c] = $2 }
+        END { for (k in n) printf "%scar %s %s", (s++ ? ", " : ""), k, !(k in f) ? "every step" : f[k] == 0 ? "none" : "to step " f[k] - 1 }')
+    upto="; physics equal: $upto"
+    # the earliest first difference of any car, past the view and display lists: "car <n> step <s> <value>: ..."
+    first=$(echo "$cmp" | awk '/^car [0-9]+:/ { c = $2; sub(":", "", c) }
         /^  step / && !(c in f) { f[c] = $2; l[c] = $0 }
         END { b = ""; for (k in f) if (b == "" || f[k] + 0 < f[b] + 0 || (f[k] + 0 == f[b] + 0 && k + 0 < b + 0)) b = k
               if (b != "") { s = l[b]; sub(/^  /, "", s); print "car " b " " s } }')
@@ -544,11 +554,11 @@ for row in "ks_ferrari_f2004 lap 4000" "rss_formula_rss_3_v6_2026 lap 4000" "bdc
         verdict "row $car $kind" DIFFERENT "$steps steps: the callback: ${hit:-no line (the oracle did not finish?)}"
     elif [ -z "$first" ] && [ "$(tr -d '\r' < "$r.cmp.txt" | grep -cE '^car [0-9]+: [0-9]+ of [0-9]+ values')" = $cars ]; then
         # every value past the view list equal at every step (the view list's fields only one side fills)
-        verdict "row $car $kind" IDENTICAL "$steps steps, every value past the view list equal: $eq; callback $hit"
+        verdict "row $car $kind" IDENTICAL "$steps steps, every value past the view list equal: $eq$shown; callback $hit"
     elif [ -n "$pin" ]; then
-        verdict "row $car $kind" EXPECTED "$steps steps: $eq; first (past the view list): $first; pinned: $pin; callback $hit"
+        verdict "row $car $kind" EXPECTED "$steps steps: $eq$upto; first physics: $first; pinned: $pin$shown; callback $hit"
     else
-        verdict "row $car $kind" DIFFERENT "$steps steps: ${eq:-$(head -n 1 "$r.cmp.txt")}; first (past the view list): $first; callback $hit"
+        verdict "row $car $kind" DIFFERENT "$steps steps: ${eq:-$(head -n 1 "$r.cmp.txt")}$upto; first physics: $first$shown; callback $hit"
     fi
 done
 
