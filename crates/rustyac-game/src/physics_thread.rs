@@ -155,6 +155,13 @@ pub type PadTuningShare = (Option<rustyac_gui::app_pad_debug::PadTuning>, Vec<(u
 pub struct Shared {
     /// Stop the thread.
     pub quit: AtomicBool,
+    /// Online with a picture: no step before the picture is loaded. The game starts its physics
+    /// thread at the end of `Sim::Sim` (`PhysicsAvatar::startPhysics` @ 0x1401223a0, called at
+    /// 0x140195213, after `RaceManager::loadSessions` made the client and the cars), so a server
+    /// gets no position and no ping answer (`ACClient::onPhysicsStep` @ 0x14004f1d0) while it
+    /// loads. A server that starts its pings with a player's first position drops him when
+    /// the answers stop (the traffic server after 15 s: 48 cars' models take longer).
+    pub hold: AtomicBool,
     /// The user paused.
     pub paused: AtomicBool,
     /// The window has the keyboard (an unfocused window pauses, unless told otherwise).
@@ -245,6 +252,7 @@ impl Shared {
         let view = CarView::default();
         Arc::new(Shared {
             quit: AtomicBool::new(false),
+            hold: AtomicBool::new(false),
             paused: AtomicBool::new(false),
             focused: AtomicBool::new(true),
             requests: AtomicU32::new(0),
@@ -396,7 +404,7 @@ fn flipped_steps(previous: u32, up_y: f32, speed: f32, spin_squared: f32) -> u32
 pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>, config: LoopConfig) -> Result<(GameSim, Timing), String> {
     raise_thread_priority();
     let sleeper = PreciseSleeper::new();
-    let started = Instant::now();
+    let mut started = Instant::now();
     // the schedule: step `n` of the current stretch is due at `origin + n x 3 ms`
     let mut origin = Instant::now();
     let mut n: u32 = 0;
@@ -440,6 +448,13 @@ pub fn run(mut sim: GameSim, shared: &Shared, mut sinks: Vec<Box<dyn StepSink>>,
         let mut info = sim.car_info();
         info.setup = shared.setup_snapshot.lock().unwrap().1.clone().map(Box::new);
         *shared.car_info.lock().unwrap() = Some(info);
+    }
+    if shared.hold.load(Ordering::Acquire) {
+        while shared.hold.load(Ordering::Acquire) && !shared.quit.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        started = Instant::now();
+        origin = started;
     }
     // closes the current stretch of paced steps: n steps own n periods of wall time from the
     // first step's due time on, or more if the last step ended later than that

@@ -1643,6 +1643,8 @@ fn run_window(options: &Options) -> Result<(), String> {
             Box::new(SpawnSequence::new(LiveSource::new(bindings, shared, rumble, wheel, window_handle), true))
         }
     };
+    // (the game's order: no step, so no position and no ping answer, before the picture is loaded)
+    shared.hold.store(online.is_some(), Ordering::Release);
     let thread = start_physics(setup, source, &shared, sinks, config, online)?;
 
     // the car is built on the physics thread: wait for it (or for its refusal)
@@ -1687,6 +1689,7 @@ fn run_window(options: &Options) -> Result<(), String> {
         let chain = renderer.swap_chain(window.handle)?;
         Ok((renderer, chain))
     });
+    shared.hold.store(false, Ordering::Release);
     let (mut renderer, chain) = match graphics {
         Ok(graphics) => graphics,
         Err(message) => {
