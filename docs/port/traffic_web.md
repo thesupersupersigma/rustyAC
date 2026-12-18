@@ -26,6 +26,10 @@ gateway (`crates/rustyac-gateway`, `docs/port/multiplayer_web.md`).
   500 m away, so even desktop to desktop it gets 91 %. The game draws the car fine from what arrives.
 - **Black Cat County in the browser:** 5 minutes with traffic, no kick, all ten traffic cars drawn and
   driving, their name tags right.
+- **Lanes (Part 5, section 10):** a Kunos AI line is one lane, so a full road needs lanes made for it.
+  `tools/traffic/make_lanes.py` makes them from the Kunos line; two-way traffic and four lanes one way both
+  ran on this PC with every traffic car in its lane and on the tarmac. A full road (40 cars) is too much
+  for the browser on this PC (16 frames a second); about 15 traffic cars keep 30.
 - **A track:** Black Cat County (long layout) is the recommendation: free, a 560 MB download, 11 km of
   country roads. The list is below.
 - **What a browser player misses without CSP:** traffic shows name tags and map dots, the server's own
@@ -329,6 +333,12 @@ the `servers.json` line.
 - The skipped ids (section 3) were measured on the Windows build of the traffic server on this PC; on
   Linux in Docker its 55 ms sleep may jitter less, and the share in order may differ.
 
+- Part 5: the lanes ran on the Windows build on this PC only, with one player; the live server's steps are
+  untested words. Two lanes each way was made and checked against the track, not driven. 15 traffic cars
+  (the committed highway count) was not run: 12 and 20 were. Overbooking (two players apart) is untried in
+  the browser. The desktop with a window on a 48-place server is dropped while it loads (no ping answer for
+  15 s): seen once, not looked into. The one-way drive's collisions were not counted.
+
 ## 9. Part 4: the page's sound for cars that are not there
 
 **In short:** on the traffic server's Black Cat County (28 places, one player and ten traffic cars there)
@@ -430,3 +440,298 @@ largest; the sound is 5.2 ms (the cars that are there: their positions, paramete
 update: 5.2 ms for the 11 cars there). So the entry list's size no longer sets the frame rate: a place
 nobody is in costs nothing a frame after its first. **`AiPerPlayerTargetCount: 10` and the committed 28
 places stay as they are.** FMOD in a worker is sized in `docs/enhanced/speed_ideas.md` (not done).
+
+## 10. Part 5: lanes made from a Kunos line
+
+**In short:** a Kunos AI line is one lane on the racing line. `tools/traffic/make_lanes.py` makes lanes side
+by side from it, following the road, and the traffic server (unchanged) takes them: two-way traffic and a
+four-lane road both ran on this PC, every traffic car on its lane and on the tarmac. **The road near one
+player holds at most as many traffic cars as the entry list has traffic slots**, so a full road needs 40
+slots, and that is what the browser pays for (the table below).
+
+### How the server takes lanes (its source at v0.0.55-pre49, read, nothing copied)
+
+- **Which files:** the layout's `ai/` folder (the track's, if the layout has none). `fast_lane.aip` if it is
+  there (a zip of `.ai` files and a `config.yml`), else **every `fast_lane*.ai`, each one lane**, in name
+  order, and a `config.yml` beside them if there is one. So Kunos' `fast_lane.ai` must not stay in a folder
+  with made lanes: it would be one more lane, crossing the others.
+- **Two file formats:** Kunos' version 7 (it takes each point's position, radius and camber and skips the
+  rest, the room to the edges included) and its own compact one, version -1 (a count, then x, y, z, radius,
+  camber a point). A lane whose ends are within 50 m is a loop. The file's point order is the lane's
+  direction of travel.
+- **A cache:** `cache/<hash>.aic`, keyed on the files' bytes, `LaneWidthMeters` and `TwoWayTraffic`: new
+  lanes or settings make a new one by themselves.
+- **Neighbouring lanes** are found by distance, nothing in the files names them: from every point the
+  server looks `LaneWidthMeters` to the left and to the right (level, square to the lane) and takes a
+  point of any lane within 2 m of that spot as the neighbour. Two lanes run the same way when their
+  directions there agree. So **lanes must lie `LaneWidthMeters` apart**, and it refuses a width under
+  2.1 m. The lanes side by side at a point (ten at most) are a group; its size is the key of
+  `LaneCountSpecificOverrides`.
+- **`TwoWayTraffic: true`** puts oncoming lanes into that group (a car is then spawned in any lane of the
+  road, either way) and gives traffic to a player driving against a lane. Off, the group is only the lanes
+  running the same way.
+- **Lane changes: there are none.** A traffic car follows its lane point by point for as long as it lives.
+  The only way from one file to another is a **junction** written in `config.yml` (a point of one lane to
+  a point of another, with a probability and an indicator side; `ConnectEnd` joins a lane's end to
+  another). Made lanes declare none, so cars never leave their lane. Junctions are also how a real map's
+  exits and merges are made.
+- **Speed:** each car draws `MaxSpeedKph` within `MaxSpeedVariationPercent`, plus `RightLaneOffsetKph` if
+  the lane it is spawned in **has a lane to its left** (same way or oncoming). That is all the server knows
+  of lanes' speeds: the leftmost lane is one speed, every other lane the other. In corners a car slows to
+  `sqrt(9.81 x CorneringSpeedFactor x the point's radius)`.
+- **Where cars are put:** from the lane point nearest the player, `MinSpawnDistancePoints` to
+  `MaxSpawnDistancePoints` **points** on in his direction, then a random lane of the group there; never
+  within `SpawnSafetyDistanceToPlayerMeters` of a player, and with the car's own gap (`Min`/
+  `MaxAiSafetyDistanceMeters`) to the traffic cars next ahead and behind in that lane. A car is taken away
+  once it is `PlayerRadiusMeters` from every player's place moved `PlayerPositionOffsetMeters` ahead.
+- **How many:** `min(players x min(AiPerPlayerTargetCount, traffic slots), MaxAiTargetCount)`. Overbooking
+  is that number over the slots: a slot then stands for two or more cars, at least 200 m apart
+  (`MinStateDistanceMeters`), put down at least 1000 m apart, and each player is sent the nearest. So
+  **overbooking adds nothing round one player**: it serves a second player somewhere else from the same
+  slots.
+- **FastLaneUtils** (its own command-line tool): cuts a line to a new start and end, reverses it, moves it
+  up or down, and converts between Kunos' format and the compact one. It does not move a line sideways:
+  it makes no lanes.
+
+### `tools/traffic/make_lanes.py`
+
+    python tools/traffic/make_lanes.py <the layout's fast_lane.ai> <out folder> --lanes N [--two-way] [--drive-left] [--lane-width 3.0] [--margin 0.5]
+    python tools/traffic/make_lanes.py --widths <content/tracks> [track ...]
+    python tools/traffic/make_lanes.py --test
+
+- **The road from the line:** every point of a Kunos line carries the room to the track's left and right
+  edge, which the game measures by walking sideways in 5 cm steps until the surface is no valid track
+  (`AISpline::buildSides`, 0x1402a5630; left is `(dz, 0, -dx)` of the line's direction). The road's centre
+  is the point moved by half the difference, its width the sum. Where the track is over a metre wider than
+  its 120 m running median (a pit exit, a run-off: 10 to 40 m at a time) each side's own running median
+  stands in, so the lanes do not swerve into the opening.
+- **The lanes:** offsets of that centre line, `--lane-width` apart (what the server's neighbour search
+  needs), `N` lanes centred on the road, or with `--two-way` `N` each way, the oncoming ones on the left of
+  the centre (`--drive-left`: on the right) with their points reversed. Height follows the road's plane at
+  the line's point (its normal), radius is the lane's own (the circle through points 9 m either side),
+  camber is the line's (its sign turned for a reversed lane). Written in the server's compact format as
+  `fast_lane_f<n>.ai` (the line's way) and `fast_lane_r<n>.ai` (against it), with `lanes.csv` for the check
+  below. It refuses a folder that holds another `fast_lane*.ai`.
+- **Made from Kunos' file:** the output goes into the server's pack only. Never committed, never in the
+  web pack (the page needs no AI line online).
+- **Checks:** `--test` (a 12 m road round a circle with the line swaying 3 m either side: the lanes stay
+  within 5 cm of the road, the server's neighbour rule finds each lane's neighbour, reversed lanes run the
+  other way). And on the real track, `track_info <track> <layout> --points <out folder>/lanes.csv`: the
+  surface under every lane point and its height over the road.
+- **What the line's "edge" is:** where the surface stops being valid track. On most Kunos tracks that is
+  the grass. Where run-off tarmac counts as track (Silverstone's `OUT` and `CARPET`) the file says the road
+  is wider than it is and the lanes wander onto the run-off: the check above shows it.
+
+### The widths of every Kunos layout
+
+From each layout's `fast_lane.ai` (`--widths`; 3 m lanes, 0.5 m kept at each edge; the mod layouts and
+tracks installed here are left out):
+
+| track / layout | length | narrowest | median | lanes one-way | lanes each way | loop | DLC |
+|---|---|---|---|---|---|---|---|
+| `imola` Imola | 4.9 km | 9.7 m | 10.5 m | 2 | 1 | yes | no |
+| `ks_barcelona/layout_gp` Barcelona - GP | 4.6 km | 11.1 m | 12.3 m | 3 | 1 | yes | yes |
+| `ks_barcelona/layout_moto` Barcelona - Moto | 4.7 km | 10.9 m | 12.2 m | 3 | 1 | yes | yes |
+| `ks_black_cat_county/layout_int` Black Cat County | 6.4 km | 13.4 m | 14.4 m | 4 | 2 | yes | no |
+| `ks_black_cat_county/layout_long` Black Cat County - Long | 11.2 km | 11.7 m | 13.9 m | 3 | 1 | yes | no |
+| `ks_black_cat_county/layout_short` Black Cat County - Short | 6.5 km | 12.3 m | 13.0 m | 3 | 1 | yes | no |
+| `ks_brands_hatch/gp` Brands Hatch - GP | 3.9 km | 8.5 m | 9.9 m | 2 | 1 | yes | yes |
+| `ks_brands_hatch/indy` Brands Hatch - Indy | 1.9 km | 9.6 m | 11.2 m | 2 | 1 | yes | yes |
+| `ks_drag/drag1000` Drag 1000m | 2.5 km | 20.0 m | 20.1 m | 6 | 3 | no | no |
+| `ks_drag/drag2000` Drag 2000m | 2.5 km | 20.0 m | 20.1 m | 6 | 3 | no | no |
+| `ks_drag/drag200` Drag 200m | 2.5 km | 20.0 m | 20.1 m | 6 | 3 | no | no |
+| `ks_drag/drag400` Drag 400m | 2.5 km | 20.0 m | 20.1 m | 6 | 3 | no | no |
+| `ks_drag/drag500` Drag 500m | 2.5 km | 20.0 m | 20.1 m | 6 | 3 | no | no |
+| `ks_highlands/layout_drift` Highlands Drift | 5.2 km | 7.3 m | 10.5 m | 2 | 1 | yes | no |
+| `ks_highlands/layout_int` Highlands | 8.1 km | 7.2 m | 10.5 m | 2 | 1 | yes | no |
+| `ks_highlands/layout_long` Highlands Long | 12.2 km | 6.7 m | 10.3 m | 1 | 0 | yes | no |
+| `ks_highlands/layout_short` Highlands Short | 1.7 km | 6.8 m | 9.0 m | 1 | 0 | yes | no |
+| `ks_laguna_seca` Laguna Seca | 3.6 km | 9.2 m | 12.0 m | 2 | 1 | yes | no |
+| `ks_monza66/full` Monza 1966 - Full Course | 10.0 km | 7.8 m | 10.7 m | 2 | 1 | yes | no |
+| `ks_monza66/junior` Monza 1966 - Junior Course | 2.4 km | 8.2 m | 11.3 m | 2 | 1 | yes | no |
+| `ks_monza66/road` Monza 1966 - Road Course | 5.8 km | 8.2 m | 9.6 m | 2 | 1 | yes | no |
+| `ks_nordschleife/endurance` Nordschleife - Endurance | 25.2 km | 7.2 m | 8.3 m | 2 | 1 | yes | yes |
+| `ks_nordschleife/endurance_cup` Nordschleife - Endurance Cup | 24.2 km | 5.0 m | 8.2 m | 1 | 0 | yes | yes |
+| `ks_nordschleife/nordschleife` Nordschleife | 20.7 km | 5.0 m | 8.1 m | 1 | 0 | yes | yes |
+| `ks_nordschleife/touristenfahrten` Nordschleife - Tourist | 20.7 km | 5.3 m | 8.2 m | 1 | 0 | yes | yes |
+| `ks_nurburgring/layout_gp_a` Nurburgring - GP | 5.1 km | 8.2 m | 11.1 m | 2 | 1 | yes | no |
+| `ks_nurburgring/layout_gp_b` Nurburgring - GP (GT) | 5.1 km | 8.2 m | 11.0 m | 2 | 1 | yes | no |
+| `ks_nurburgring/layout_sprint_a` Nurburgring - Sprint | 3.6 km | 8.2 m | 12.1 m | 2 | 1 | yes | no |
+| `ks_nurburgring/layout_sprint_b` Nurburgring - Sprint (GT) | 3.6 km | 8.2 m | 12.0 m | 2 | 1 | yes | no |
+| `ks_red_bull_ring/layout_gp` Red Bull Ring GP | 4.3 km | 11.6 m | 11.9 m | 3 | 1 | yes | yes |
+| `ks_red_bull_ring/layout_national` Red Bull Ring National | 2.3 km | 10.7 m | 12.6 m | 3 | 1 | yes | yes |
+| `ks_silverstone1967` Silverstone 1967 | 4.7 km | 12.0 m | 14.2 m | 3 | 1 | yes | no |
+| `ks_silverstone/gp` Silverstone GP | 5.8 km | 13.1 m | 15.3 m | 4 | 2 | yes | no |
+| `ks_silverstone/international` Silverstone - International | 2.9 km | 14.3 m | 17.4 m | 4 | 2 | yes | no |
+| `ks_silverstone/national` Silverstone - National | 2.6 km | 13.1 m | 15.1 m | 4 | 2 | yes | no |
+| `ks_vallelunga/classic_circuit` Vallelunga - Classic | 3.2 km | 11.0 m | 12.3 m | 3 | 1 | yes | no |
+| `ks_vallelunga/club_circuit` Vallelunga - Club | 1.7 km | 10.0 m | 12.1 m | 3 | 1 | yes | no |
+| `ks_vallelunga/extended_circuit` Vallelunga | 4.0 km | 10.9 m | 11.9 m | 3 | 1 | yes | no |
+| `ks_zandvoort` Zandvoort | 4.2 km | 6.1 m | 10.3 m | 1 | 0 | yes | no |
+| `magione` Magione | 2.5 km | 10.3 m | 11.2 m | 3 | 1 | yes | no |
+| `monza` Monza | 5.8 km | 8.6 m | 9.9 m | 2 | 1 | yes | no |
+| `mugello` Mugello | 5.2 km | 9.4 m | 10.9 m | 2 | 1 | yes | no |
+| `spa` Spa | 6.9 km | 8.9 m | 10.4 m | 2 | 1 | yes | no |
+| `trento-bondone` Trento-Bondone | 17.1 km | 4.6 m | 6.3 m | 1 | 0 | no | no |
+
+`drift` has an older line format (version 3) with no room to the edges: not in the table. DLC: Barcelona is
+Dream Pack 2, Brands Hatch Dream Pack 3, the Nordschleife Dream Pack 1, the Red Bull Ring the Red Pack.
+"Lanes each way" is half the one-way count. The widths are the track's as the line has them: valid track,
+kerbs and run-off tarmac included.
+
+**The best highway is Black Cat County**, the long layout (11.2 km) or the middle one (6.4 km, four lanes
+with the margin kept everywhere): no DLC, the longest of the wide ones, the track the live server and its
+players already have, and the only wide one that is a road. Its road is painted as two lanes each way
+with a double yellow line between, about 14 m of tarmac. Checked against the track itself: with four 3 m
+lanes on the long layout **every point of every lane is on `ROAD` or `OLD` (tarmac)**, though at the
+narrowest place (11.7 m) the outer lanes' edges are 15 cm over and a car's side is still half a metre in.
+Silverstone is as wide (13 to 15 m) but shorter, a circuit, and its width is partly run-off: four lanes on
+the GP layout put a few points on kerbs and grass, and on the International layout a quarter of the outer
+lane is on run-off. The drag strip is 20 m wide and not a loop. Everything else has room for two or three
+lanes at most; Highlands Long, Zandvoort, the Nordschleife alone and Trento-Bondone for one.
+
+### Tried on this PC
+
+The server unchanged (its Windows build), the lanes made into its `ai/` folder, the desktop driving by
+itself for 300 s as a GT86, every state it was sent kept (`--net-tape`) and counted by
+`tools/web_checks/w8/lanes_drive.py` (`re/scratch/taskW8/p5/drive.sh`):
+
+| | two-way, one lane each way | four lanes one way (`server/highway/cfg` with 40 cars a player) |
+|---|---|---|
+| lanes | `--lanes 1 --two-way`, 3 m; `TwoWayTraffic: true` | `--lanes 4`, 3 m |
+| traffic slots, cars seen | 20, 20 | 40, 40 |
+| states of traffic cars | 95,899 | 178,175 |
+| from the lane's centre line | 99 % within 0.00 m, largest 0.01 m | 99 % within 0.01 m, largest 0.02 m |
+| surface under the cars | `ROAD` and `OLD` only | `ROAD` and `OLD` only |
+| against its lane's direction | 0 states | 0 states |
+| lane changes | 0 | 0 |
+| speed by lane (median) | 88 km/h both | 105 km/h the leftmost, 86 the other three |
+| two traffic cars at one moment, nearest | **0.91 m, twice** (below) | 3.00 m (side by side in two lanes) |
+| traffic cars within 100 m of the player | 4.2 (1 to 10) | **9.6** (0 to 15) |
+| within 300 m | 11.3 (6 to 18) | **24.5** (8 to 35) |
+| kick | none | none |
+
+- **Traffic stays on the road and in its lane** in both: every state on a lane's centre line, on tarmac,
+  facing the lane's way.
+- **No lane changes**, as the source says. A car is taken away behind the player and put down ahead in
+  another lane (276 and 494 times), which a player does not see happen.
+- **A car through another: twice, two-way only.** At 147 s and 220 s the server put a car down on top of
+  one already in the oncoming lane (1.1 m and 0.9 m apart, centre to centre), 460 m and 400 m from the
+  player; they were apart again within half a second. It is the server's spawn check: it looks at the
+  lane's points after and before the spawn point for a car, never at the point itself. Not seen in 494
+  spawns on the four one-way lanes.
+- **Two-way puts the oncoming lane where the player's line is.** The driver follows Kunos' racing line,
+  which crosses the centre: 55 collisions with traffic in 300 s, 23 of them at over 100 km/h (head on).
+  A player who keeps right meets none head on. (The one-way drive's collisions were not counted: its
+  server log was overwritten by a later run.)
+- **The paint:** Black Cat County's road is painted two lanes each way. The made lanes are offsets of the
+  tarmac's middle, which is within about half a metre of the painted middle: now and then a car runs with
+  its wheels on a line (the pictures). Four lanes one way means traffic on both sides of the double yellow
+  line going the same way. **Two lanes each way** (`--lanes 2 --two-way`, group key 4) is what the paint
+  shows; it was made and checked on the track (all four lanes on tarmac) but not driven.
+
+**Pictures** (the browser page on the same two set-ups; the desktop gave none: its `--screenshot` draws no
+online session, and with a window or `--video` the server dropped it while it loaded the 48 cars, "has
+not sent a ping response for over 15 seconds"):
+`re/scratch/taskW8/p5/shots/shots_twoway/near_1.jpg` to `near_8.jpg` and
+`re/scratch/taskW8/p5/shots/shots_highway/near_1.jpg` to `near_8.jpg`.
+
+### The settings that fill it
+
+`server/highway/cfg/` is the highway: the traffic server's files with these changes
+(`server/traffic/cfg/` stays the one-lane set-up the live server runs).
+
+- **Slots:** 40 traffic slots for up to 40 cars round one player (the three models in turn), 8 player
+  slots, 48 places. `AiPerPlayerTargetCount`: 40 in the drive above, **15 as committed** (the browser,
+  below). `MaxAiTargetCount: 80`: with two players apart the same slots serve each his own (untried: one
+  player only was driven).
+- **Lanes:** `LaneWidthMeters: 3`, `TwoWayTraffic: false`, `LaneCountSpecificOverrides` under `4`
+  (gaps 10 to 40 m).
+- **Speeds:** `MaxSpeedKph: 110` (the leftmost lane), `RightLaneOffsetKph: -20` (the other three: 90).
+  With two-way lanes every lane has a lane to its left, so every lane gets the offset: there the speed is
+  `MaxSpeedKph + RightLaneOffsetKph` everywhere.
+- **The window:** the lanes' points are 1.54 m apart, so `MinSpawnDistancePoints: 70` and
+  `MaxSpawnDistancePoints: 300` put cars down 108 to 462 m ahead; `PlayerRadiusMeters: 300` with
+  `PlayerPositionOffsetMeters: 150` keeps them from 150 m behind to 450 m ahead: 600 m of four lanes for 40
+  cars, one every 60 m in a lane.
+- **Traffic is only round a player who drives faster than it.** Cars are put down ahead and never nearer
+  than 90 m: a player at traffic speed keeps them ahead of him.
+
+### The browser on it
+
+Black Cat County's four one-way lanes (`--lanes 4`, the highway's settings), the page in Full mode, medium,
+sound on, driving by itself for 90 s, each run under the quiet lock; 20 and 40 in turns (A B A B A B), then
+12 (`re/scratch/taskW8/p5/series.sh`, `series12.sh`, `page.sh`). "Traffic cars" is the traffic slots and
+`AiPerPlayerTargetCount`, both; every one of them was there in every run.
+
+| traffic cars (places) | fps runs 1 / 2 / 3 | mean | work ms (physics, draw, sound, submit) | cars within 100 m / 300 m |
+|---|---|---|---|---|
+| 12 (20) | 40.4 / 40.8 / 40.4 | **40.5** | 23.9 (2.7, 8.8, 5.8, 6.6) | 2.8 / 7.6 |
+| 20 (28) | 21.5 / 20.1 / 25.7 | **22.4** | 46.4 (9.8, 14.0, 11.7, 10.9) | 3.7 / 10.6 |
+| 40 (48) | 13.8 / 13.6 / 20.9 | **16.1** | 71.6 (24.2, 16.5, 18.7, 12.2) | 3.8 / 13.0 |
+
+No kick in any run, no lost connection. (Part 4's 44.6 was 10 traffic cars on one lane.)
+
+- **What sets the floor now: the traffic cars that are there**, not the places and not how near they are
+  (the server keeps every one of them within 450 m). From 12 to 20 cars each car adds about 2.8 ms a frame:
+  0.9 physics, 0.7 sound, 0.65 draw, 0.55 submit.
+- **Physics grows fastest.** The page steps the physics 333 times a second whatever the frame rate, and
+  every step moves every car that is there: a slower frame holds more steps, each dearer. At 40 cars the
+  physics is a third of the frame, and in two runs of three the page fell behind real time (317 steps a
+  second). The third run did not and drew 21 frames a second: at 40 the page is on that edge.
+- **The count that keeps 30 frames a second on this PC: about 15** (between 12 at 40.5 and 20 at 22.4,
+  by the frame's time; 15 itself was not run). `server/highway/cfg` is therefore committed with
+  `AiPerPlayerTargetCount: 15` and 40 traffic slots: raising that one number to 40 fills the road as the
+  desktop's drive above had it.
+- **Fewer cars near than on the desktop** (3.8 against 9.6 within 100 m at 40): the page's 90 s include the
+  half minute in which the server fills the road, and at 14 frames a second the page's car is slower.
+  So the page's numbers are with a road less full than it gets.
+- The pictures' runs (a screenshot every 2 s on top): 26.8 fps with 20 cars two-way, 15.4 with 40.
+
+### Super's steps for the live server
+
+The lanes are made on the PC and copied into the server's pack; the config goes in through the container
+(the cfg copy on the server is root's). Each block starts where it says.
+
+1. **PC (PowerShell): make the lanes and copy them.**
+
+   ```powershell
+   cd C:\Users\thesupersupersigma\Desktop\project5\rustyAC-web
+   $line = "C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\content\tracks\ks_black_cat_county\layout_long\ai\fast_lane.ai"
+   python tools\traffic\make_lanes.py $line dist-lanes\highway --lanes 4
+   scp -r dist-lanes\highway tsss-server:rustyac/lanes_highway
+   scp server\highway\cfg\extra_cfg.yml server\highway\cfg\entry_list.ini server\highway\cfg\server_cfg.ini tsss-server:rustyac/
+   ```
+
+   (`dist-lanes\` is not in git: add nothing from it. If `server_cfg.ini` on the server has an admin
+   password, put it into the copied file before the next step.)
+
+2. **Server: the lanes in place of Kunos' line, the config, restart.**
+
+   ```sh
+   cd ~/rustyac/dist-server/content/tracks/ks_black_cat_county/layout_long
+   mv ai ai_kunos
+   mv ~/rustyac/lanes_highway ai
+   cd ~/rustyac
+   docker cp extra_cfg.yml traffic-traffic-server-1:/data/cfg/
+   docker cp entry_list.ini traffic-traffic-server-1:/data/cfg/
+   docker cp server_cfg.ini traffic-traffic-server-1:/data/cfg/
+   cd ~/rustyac-src/server/traffic
+   docker compose --env-file ../.env restart traffic-server
+   docker compose logs --tail 40 traffic-server   # "Adjacent lane detection", then "Server startup completed"
+   ```
+
+3. **Nothing to change in the page:** the cars, the track and the address are the same.
+
+**Back to one lane:** `mv ai ai_lanes; mv ai_kunos ai` in the layout's folder, the three files of
+`server/traffic/cfg` copied in the same way, restart.
+
+**Two lanes each way instead** (as the road is painted): `--lanes 2 --two-way` in step 1, and in
+`extra_cfg.yml` `TwoWayTraffic: true` (the group key stays 4).
+
+### A mod map
+
+Not in this part. A highway map with lanes its community made would give exits, merges and lane changes
+(junctions), which no Kunos track has. It would take: the map makers' yes to their files in the web pack
+(Super's call), the map and its lane package in the server's pack, the map in the page's pack (its size
+sets the download), and a frame-rate run, since such maps are far bigger than Black Cat County.
