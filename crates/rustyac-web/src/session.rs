@@ -240,6 +240,11 @@ sessions={}
     }
 
     fn step(&mut self) -> Result<(), String> {
+        // the live drive (docs/platform_differences.md): far remote cars cast their ground rays
+        // only in a frame's last three steps, the two it is drawn between and the one before
+        if let Some(online) = &mut self.sim.online {
+            online.net.coarse_far = self.tape.is_none() && self.stop_at.is_none() && self.accumulator >= 3.0 * DT as f64 && !self.sim.car.device.source.in_spawn_sequence();
+        }
         match &mut self.tape {
             Some((steps, next)) => {
                 self.sim.step_recorded(&steps[*next])?;
