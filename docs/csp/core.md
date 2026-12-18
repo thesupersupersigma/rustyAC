@@ -4841,7 +4841,7 @@ looked at).
 What differs is never read: +0xe8, +0x120/+0x128, +0x1b0, +0x230, +0x2d8, +0x40c, +0x498, +0x4d0/+0x4d8
 (unmapped integers) and +0x4e1 (the padding after `is_active`, the wheel index in the game).
 
-**Not done:** item 7 (an S14 tape over kerbs on a track with sand or gravel).
+**Not done:** item 7 (an S14 tape over kerbs on a track with sand or gravel; done in Resume 50).
 
 **Still open for CSP's tyre path and core:**
 
@@ -4860,6 +4860,97 @@ What differs is never read: +0xe8, +0x120/+0x128, +0x1b0, +0x230, +0x2d8, +0x40c
 
 **Resume here (Resume 50):** the Engine detour (C4b-3's engine part) for S14's step 0 and 1, or the ray lock
 if twenty cars must reach 1 ms first.
+
+### C5l Resume 50: the close of C5l
+
+**The autodriver's stuck rule (item 1): a switch.** Resume 49 raised the stuck speed from 1 to 4 m/s, and
+every autodriver drive (Vanilla's too) used it. Proving every area that drives identical (csp, fresh, the
+browser, the launchers, the AI page, replays) would take hours, so the old 1 m/s is back everywhere and the
+new rule runs only by `RUSTYAC_AUTODRIVE_STUCK=<m/s>` (docs/flags.md); `r49/time49.sh` sets 4.
+
+**The ten BDC rows (item 2).** csp.sh has a `row bdc_streetspec_<car>_v4 lap 4000` case for each of the ten
+cars; the nine new ones are pinned in expected_skips.txt on S14's owner (step 0 `engine_rpm`, CSP's
+`Engine::step` detour +0x5bdfa0, survey task C4b-3; the value by the car's LIMITER, Resume 48). The quick list
+(tools/proofs/quick/csp.txt) runs S14 and 350Z always, the other eight when CSP code changed
+(`crates/rustyac-physics/src/csp`, `rustyac-ode`, `rustyac-math`, `tools/csp_oracle`).
+
+**The ray lock (item 3): gone, and it was not the cost.** `CspCore`'s ray core is no longer in a `Mutex`:
+`Core::tyre_cast(&self)` casts on the shared scene (Embree, or ODE's ray when the track space is clean,
+else `Unhandled`). Magione, 60 s headless, quiet lock (`r49/time49.sh`, physics step alone, mean / 99 %):
+
+| Run | Before (Resume 49) | After |
+|---|---|---|
+| core, 1 car | 0.493 / 0.895 ms | 0.483 / 0.870 ms |
+| core, 20 cars | 2.217 / 3.621 ms | 2.246 / 3.450 ms |
+| acs, 20 cars | 0.844 / 1.855 ms | 0.701 / 1.222 ms |
+
+No gain: 99 % of steps under 3 ms is not reached. Per phase (temporary timers, removed): 20 core cars on 8
+workers spend 1.4-1.9 ms in the cars, 0.6-0.7 ms in CSP's world step (serial, double) and 0.2 ms in the
+rest. On one thread the cars take 6.9 ms, 6.5 of it in the CSP tyre step: 324 us a car, against about 20 us
+for a whole acs car. On the pool the tyre steps add up to 1.5 times their serial time (allocations, the
+places lock and clones, a `Trails` and curve copies made per wheel in `csp/tyre_loop.rs`). Reaching acs's
+time needs a speed task on the tyre step (about 3 times faster) and a parallel world step; written in
+docs/enhanced/speed_ideas.md.
+
+**tc_all and tc_thermal, step 0 `world_matrix` (item 4): row 8.** By Resume 49's method
+(`r50/force50.sh`, every force and torque call on the bodies, both sides, `fcmp.py ZERO=skip`): tc_thermal's
+first difference is the wheel-0 hub's `add_force_at_pos` (game [552.76, 9960.34, 249.59], port about twice
+that), then a call the game makes and the port does not; tc_all's is the hub's (game [5.75, 104.74, 2.63],
+port [42.23, 765.99, 19.27]) and a game `add_torque` where the port adds a force. The callers (plain breaks on
+the body calls and +0x6a84a0) put every one of them right after row 8, `addTyreForcesV10` (+0x6a84a0, called
+from +0x6a8480) on every wheel every step: both cars are VERSION 10, whose forces the port still leaves to
+acs's `addTyreForces`. The existing pins name row 8 already; nothing to port here (row 8 is open, below).
+
+**Kerbs and sand (item 5): Montreal, 0 differ.** Montreal has no loose objects (the core runs there) and
+the surfaces KERB, CUT, GRASS and SAND (friction 0.8, damping 0.1, `sand.wav`; Magione and Imola have no
+sand or gravel). Two S14 tapes driven by S14 in the game (car_oracle, `--collide`, then
+`chassis_compare game-replay` for the `.ryin`):
+- `trk_kerb_strike` (5334 steps): road, kerb 156, grass 2215, cut 1296 wheel-steps;
+- `mtl_sand`, new (car_oracle `TrackKind::SandTrap`, Montreal only): 30 m before the chicane at 1938 m
+  along the AI line, then the wheel let go at half throttle, over the cut and into the sand mesh
+  `1sand_23` (5001 steps): road 13907, grass 2645, cut 1745, sand 1707 wheel-steps.
+
+The join (pieces 1 to 11, csp.sh's join case on these tapes, `r50/join50.sh`): 21,336 and 20,004 checks,
+**0 differ** (the sand run: no-contact 2082, heights 255 in 2132). The nine other BDC cars on the join case's
+Spa tape, 300 steps each: 1200 checks, 0 differ. The tapes stay in re/scratch/taskC5l/r50 (not proof cases).
+
+**Checks.** wasm32 check and clippy clean; `run_all.sh --quick --changed`: 0h48m wall clock, every case
+identical or expected (physics, fresh, csp 83 with 15 expected, the ten BDC rows among them, sound, replays,
+browser, ai_page, launcher, dumps).
+
+### C5l closed: what is proven, what `--csp-core` does, what is open
+
+**Proven.** CSP's tyre step (the driver +0x6a05f0 and its eleven pieces, from the frame and the rays to the
+thermals) is ported
+(`csp::tyre_*`) and joined: run on a copy of the game's state from the step's entry to the last piece's end,
+every local and every byte compared. On the game's body: S14 at Spa (plain, every path forced, 300 steps
+each), tc_cosmic to piece 8, the ten BDC cars at Spa and S14 at Montreal over kerbs and into the sand (this
+Resume), 0 differ. On rustyAC's own inputs: the OWN join (Resume 43), the driver's blocks made by
+`csp::record`'s builders and carried from step to step, 300 steps, and B2's writers and own track (Resume 46),
+0 differ. The pieces' functions are proven one by one before that (kinds in the breakpoint log, the csp
+proof area).
+
+**`--csp-core` today.** With `--csp`, a car's physics runs in `rustyac-ode`'s `csp_core` (CSP's ODE in
+double) with the ported tyre step wired in (`csp::tyre_loop`); VERSION 10 tyres keep acs's force step
+(row 8 not ported). Refused, with the game's banner and the log, and run on Vanilla's core: a strut
+suspension, a collider box with a zero side, a track with loose objects (Spa, Monza, Vallelunga, RBR, Brands
+Hatch) and a track that does not build. Runs on Magione, Imola and Montreal. Not CSP-exact yet: every BDC row
+first differs at step 0 `engine_rpm` (CSP's Engine detour).
+
+**Open:**
+
+| What | Owner (CSP code) | Size |
+|---|---|---|
+| The BDC rows' first difference: step 0 `engine_rpm`, step 1's body torque | `Engine::step` detour +0x5bdfa0 (C4b-3, Phase 1b powertrain) | 5-7 sessions |
+| Loose track objects under the live core | the core's object bodies (Resume 49) | 3.5-5 sessions |
+| VERSION 10 tyre forces (VRC, RSS 3, the test cars; tc_all and tc_thermal step 0) | row 8, `addTyreForcesV10` +0x6a84a0 | 2-3 sessions |
+| The layered thermals for VERSION 10 | +0x8eed90, the body's layered calls | 1.5-2 sessions |
+| The COSMIC suspension (VRC, tc_cosmic) | C8 | see C8's survey |
+| Strut cars under the core | CSP's `SuspensionStrut`, a double slider joint | not sized (refused) |
+| 20 core cars from 2.2 ms to acs's 0.7-0.8 | the port's tyre step (324 us a car) and the serial world step | a speed task, not sized |
+| The Montreal kerb and sand tapes as proof cases | the join case | small |
+
+**Resume here (after C5l):** the Engine detour (C4b-3's engine part), then row 8.
 
 ### Left for the renderer phase (C5l)
 
