@@ -20,6 +20,7 @@
 //! Everything but the last two is plain Rust and is tested on the desktop.
 
 pub mod bc;
+pub mod budget;
 pub mod content;
 pub mod controls;
 pub mod driver;

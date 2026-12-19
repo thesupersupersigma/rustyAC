@@ -680,7 +680,7 @@ impl CarView {
             air_density: own.air_density,
             road: own.env.road_temperature,
             grip: own.env.dynamic_grip_level,
-            disconnected: provider.is_disconnected,
+            disconnected: provider.absent(),
             labels_hidden: sim.online.as_ref().is_some_and(|session| session.looks.labels_hidden.contains(&remote.entry.session_id)),
             ..CarView::default()
         };

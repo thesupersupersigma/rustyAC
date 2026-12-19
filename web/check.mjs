@@ -25,6 +25,8 @@
 //                                       not by closing it
 //        [--freeze 30@60]               30 s into the drive the page is frozen for 60 s (what
 //                                       a tab in the background or a sleeping laptop gets)
+//        [--cpu-throttle 4]             the page's thread gets a 4th of its time (Chrome's CPU
+//                                       throttle: a slow PC's stand-in)
 //        [--cpu-profile <file>]         Chrome's CPU profile of the drive (after its first 5 s),
 //                                       a .cpuprofile file (DevTools' Performance panel reads it)
 //        [--menu]          do not wait for a drive: the menu with its content is enough
@@ -375,6 +377,8 @@ try {
   const report = { url, browser: chrome, load_seconds: (Date.now() - started) / 1000, state: now.state, error: now.error, notes: now.notes };
   if (now.state === 'driving') {
     const samples = [];
+    // (from the drive's start: the loading is not what the throttle is asked about)
+    if (option('--cpu-throttle')) await send('Emulation.setCPUThrottlingRate', { rate: Number(option('--cpu-throttle')) });
     const drivingSince = Date.now();
     const until = drivingSince + seconds * 1000;
     let seen = null;
@@ -392,7 +396,7 @@ try {
     report.shots = [];
     report.others_seen = 0;
     // the mean over the drive's samples: other cars within 100 m and 300 m, and those the page drew
-    const nearSum = { samples: 0, within_100_m: 0, within_300_m: 0, drawn: 0 };
+    const nearSum = { samples: 0, within_100_m: 0, within_300_m: 0, drawn: 0, shown: 0 };
     report.keys_start = [];
     for (const name of option('--keys-start', '').split(',').filter(Boolean)) {
       await pressKey(name);
@@ -437,6 +441,8 @@ try {
         nearSum.within_100_m += there.filter((car) => car.distance < 100).length;
         nearSum.within_300_m += there.filter((car) => car.distance < 300).length;
         nearSum.drawn += now.hud.online.cars_drawn || 0;
+        // (the frame budget: the cars with full work, of those that are there)
+        nearSum.shown += there.filter((car) => car.shown).length;
         report.others_near = Object.fromEntries(Object.entries(nearSum).map(([k, v]) => [k, k === 'samples' ? v : Math.round((100 * v) / nearSum.samples) / 100]));
         const near = there.filter((car) => car.distance < shotNear);
         if (shots && near.length >= shotCars && report.shots.length < 8 && Date.now() - lastShot > 2000) {

@@ -521,6 +521,10 @@ pub struct Game {
     render_scale: f32,
     /// AC's sound (FMOD Studio 2.03 HTML5 from the pack, see `web/sound.js`), when it started.
     sound: Option<GameAudio>,
+    /// Online, the live drive: how many of the other cars get full work, and the work of the
+    /// frame before, ms.
+    budget: crate::budget::Budget,
+    last_work_ms: f64,
 }
 
 /// AC's sound for the session's cars and track, as the desktop's `start_audio`: `None` (and a
@@ -693,7 +697,7 @@ impl Game {
         if full.is_some() {
             let view = session.view();
             let sound = start_sound(&mut session, &mut notes);
-            return Game { session, gpu, last_ms: None, view, notes, frames: 0, steps: 0, work_ms: 0.0, split_ms: [0.0; 4], gpu_wait: Default::default(), dropped_seconds: 0.0, drawn: Default::default(), full, proof, missing, remote_models: Vec::new(), link, gui, render_scale: 1.0, sound };
+            return Game { session, gpu, last_ms: None, view, notes, frames: 0, steps: 0, work_ms: 0.0, split_ms: [0.0; 4], gpu_wait: Default::default(), dropped_seconds: 0.0, drawn: Default::default(), full, proof, missing, remote_models: Vec::new(), link, gui, render_scale: 1.0, sound, budget: Default::default(), last_work_ms: 0.0 };
         }
         let setup = &session.sim.setup;
         let (car_model, track_models) = content::model_files(Path::new(ROOT), &setup.car, &setup.track, &setup.layout);
@@ -754,7 +758,7 @@ impl Game {
         }
         let view = session.view();
         let sound = start_sound(&mut session, &mut notes);
-        Game { session, gpu, last_ms: None, view, notes, frames: 0, steps: 0, work_ms: 0.0, split_ms: [0.0; 4], gpu_wait: Default::default(), dropped_seconds: 0.0, drawn: Default::default(), full: None, proof: None, missing, remote_models, link, gui, render_scale: 1.0, sound }
+        Game { session, gpu, last_ms: None, view, notes, frames: 0, steps: 0, work_ms: 0.0, split_ms: [0.0; 4], gpu_wait: Default::default(), dropped_seconds: 0.0, drawn: Default::default(), full: None, proof: None, missing, remote_models, link, gui, render_scale: 1.0, sound, budget: Default::default(), last_work_ms: 0.0 }
     }
 
     /// Full mode did not start for want of these files, one per line: fetch them and make the
@@ -776,6 +780,11 @@ impl Game {
         let seconds = self.last_ms.map_or(0.0, |last| (now - last) / 1000.0);
         self.last_ms = Some(now);
         let started = now_ms();
+        // the frame budget for the other cars (the live drive only: a tape's does all the game does)
+        if let (true, Some(online)) = (self.session.live(), &mut self.session.sim.online) {
+            let me = self.view.body[3];
+            self.budget.frame(self.last_work_ms, seconds, &mut online.net.cars, [me[0], me[1], me[2]]);
+        }
         // (the pause menu's pause: no physics steps, the picture and the GUI go on)
         let stats = if self.gui.paused { Default::default() } else { self.session.advance(seconds)? };
         if !self.gui.paused {
@@ -854,7 +863,8 @@ impl Game {
         self.frames += 1;
         self.steps += stats.steps;
         self.dropped_seconds += stats.dropped_seconds;
-        self.work_ms += now_ms() - started;
+        self.last_work_ms = now_ms() - started;
+        self.work_ms += self.last_work_ms;
         Ok(())
     }
 
@@ -914,6 +924,14 @@ impl Game {
 
     /// Full mode with AC's GUI: the 3D picture at this share of the canvas (0.5 to 1), the GUI
     /// at the canvas's size. (Without the GUI the page makes the canvas itself smaller.)
+    /// Online: how many of the other cars get full work (the step, the model, the sound), the
+    /// nearest first and every one within 150 m: 0 the page chooses by its frame time, a count,
+    /// or 4294967295 for all (docs/platform_differences.md). The others are left out as cars
+    /// past the page's draw distance.
+    pub fn set_cars_shown(&mut self, shown: u32) {
+        self.budget.setting = shown;
+    }
+
     pub fn set_render_scale(&mut self, scale: f32) {
         let scale = scale.clamp(0.5, 1.0);
         if scale != self.render_scale {
@@ -1291,7 +1309,7 @@ impl Game {
         // Full mode: the names AC's name tags hold, car by car (W8)
         let tags: Vec<String> = self.full.as_ref().and_then(|full| full.gui.as_ref()).map(|gui| gui.input.cars.iter().map(|car| json_text(&car.driver_name)).collect()).unwrap_or_default();
         format!(
-            "{{\"server\": {}, \"session\": {}, \"ping\": {}, \"slot\": {}, \"associated\": {}, \"lost\": {}, \"drivers\": [{}], \"name_tags\": [{}], \"chat\": [{}], \"cars_there\": {}, \"cars_drawn\": {}, \"cars_as_boxes\": {},              \"datagrams_in\": {}, \"datagrams_out\": {}, \"messages_in\": {}, \"datagrams_dropped\": {}}}",
+            "{{\"server\": {}, \"session\": {}, \"ping\": {}, \"slot\": {}, \"associated\": {}, \"lost\": {}, \"drivers\": [{}], \"name_tags\": [{}], \"chat\": [{}], \"cars_there\": {}, \"cars_shown\": {}, \"cars_drawn\": {}, \"cars_as_boxes\": {},              \"datagrams_in\": {}, \"datagrams_out\": {}, \"messages_in\": {}, \"datagrams_dropped\": {}}}",
             json_text(&client.accepted.server_name),
             json_text(&client.current_session.name),
             client.ping,
@@ -1302,6 +1320,7 @@ impl Game {
             tags.join(", "),
             chat.join(", "),
             there,
+            session.net.cars.iter().filter(|car| !car.absent()).count(),
             self.drawn.other_models,
             self.drawn.other_boxes,
             client.datagrams_in,
@@ -1362,14 +1381,16 @@ impl Game {
             .zip(self.session.remote_views().into_iter().skip(self.session.sim.opponents.len()))
             .zip(&session.remote)
             .map(|((car, view), remote)| {
-                let p = view.body[3];
+                // (a car the frame budget left out: where its newest state has it)
+                let p = if car.hidden { car.net_states[0].pos } else { [view.body[3][0], view.body[3][1], view.body[3][2]] };
                 let d = [p[0] - me[0], p[1] - me[1], p[2] - me[2]];
                 let n = |x: f32| if x.is_finite() { x } else { 0.0 };
                 format!(
-                    "{{\"slot\": {}, \"model\": {}, \"there\": {}, \"x\": {:.2}, \"y\": {:.2}, \"z\": {:.2}, \"kmh\": {:.1}, \"distance\": {:.1}}}",
+                    "{{\"slot\": {}, \"model\": {}, \"there\": {}, \"shown\": {}, \"x\": {:.2}, \"y\": {:.2}, \"z\": {:.2}, \"kmh\": {:.1}, \"distance\": {:.1}}}",
                     car.session_id,
                     json_text(&remote.entry.model),
                     !car.is_disconnected,
+                    !car.absent(),
                     n(p[0]),
                     n(p[1]),
                     n(p[2]),

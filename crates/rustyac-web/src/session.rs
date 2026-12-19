@@ -339,6 +339,12 @@ sessions={}
         }
     }
 
+    /// The live drive: no recorded drive is played (a tape's drive is a proof and does all the
+    /// game does).
+    pub fn live(&self) -> bool {
+        self.tape.is_none() && self.stop_at.is_none()
+    }
+
     /// Whether the frame loop reached [`Session::stop_at`].
     pub fn stopped(&self) -> bool {
         self.stop_at.is_some_and(|step| self.sim.steps >= step)

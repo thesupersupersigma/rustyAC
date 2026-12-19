@@ -99,7 +99,7 @@ fn capture_remote(sim: &GameSim, index: usize) -> CarFrame {
         actions_state: state.actions_state,
         tyre_inflation: [1.0; 4],
         sus_damage: [0.0; 4],
-        node_active: !provider.is_disconnected,
+        node_active: !provider.absent(),
         tc_in_action: false,
         body_position: [world[3][0], world[3][1], world[3][2]],
         pit_position: [provider.pit_position.m[3][0], provider.pit_position.m[3][1], provider.pit_position.m[3][2]],

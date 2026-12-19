@@ -262,6 +262,10 @@ pub struct NetCarStateProvider {
     pub last_time: f64,
     pub current_aoa: f32,
     pub body: RigidBody,
+    /// The browser's live drive only (its frame budget, docs/platform_differences.md): the page
+    /// leaves this car out as one that is not there ([`NetCarStateProvider::absent`]: no step,
+    /// no picture, no sound) while it still takes its states. Never set anywhere else.
+    pub hidden: bool,
     memo: StepMemo,
 }
 
@@ -357,6 +361,7 @@ impl NetCarStateProvider {
             last_time: 0.0,
             current_aoa: 0.0,
             body,
+            hidden: false,
             memo: StepMemo::default(),
         }
     }
@@ -599,7 +604,7 @@ impl NetCarStateProvider {
     /// `NetCarStateProvider::step` @ 0x14011bd00, after every `dWorldStep`. `t`: the
     /// engine's clock, ms.
     pub fn step(&mut self, t: f64, world: &mut StepWorld<'_>) {
-        if self.is_disconnected {
+        if self.absent() {
             world.core.set_mesh_collide_category(self.body, 0, 0);
             return;
         }
@@ -848,6 +853,12 @@ impl NetCarStateProvider {
         world.core.set_angular_velocity(self.body, &Vec3f::new(0.0, 0.0, 0.0));
     }
 
+    /// Not there for the step, the picture and the sound: disconnected (the game's), or left
+    /// out by the page's frame budget.
+    pub fn absent(&self) -> bool {
+        self.is_disconnected || self.hidden
+    }
+
     /// The server said the driver left (`ACP_CLIENT_DISCONNECTED`).
     pub fn mark_disconnected(&mut self) {
         self.is_disconnected = true;
@@ -890,6 +901,11 @@ mod tests {
     /// its world matrix and wheels after each frame's last step. `coarse`: the first eight steps
     /// of a frame are ones no frame draws. And the rays cast.
     fn drive(x: f32, coarse: bool) -> (Vec<(Mat44f, [Mat44f; 4])>, u32) {
+        drive_hidden(x, coarse, 0..0)
+    }
+
+    /// As [`drive`], the car left out by the page's frame budget during the steps `hidden`.
+    fn drive_hidden(x: f32, coarse: bool, hidden: std::ops::Range<u32>) -> (Vec<(Mat44f, [Mat44f; 4])>, u32) {
         let ground = Slope(Default::default());
         let mut core = PhysicsCore::new();
         let local = core.create_rigid_body();
@@ -909,6 +925,7 @@ mod tests {
                 assert!(car.on_remote_state_received(state, t, 54.0));
             }
             let mut world = StepWorld { core: &mut core, ground: &ground, remote_factor: 250.0, local_in_pit_lane: false, local_body: Some(local), coarse_far: coarse && step % 11 < 8 };
+            car.hidden = hidden.contains(&step);
             car.step(t, &mut world);
             if step % 11 == 10 {
                 out.push((car.state.world_matrix, car.state.tyre_matrix));
@@ -942,6 +959,23 @@ mod tests {
             for (x, y) in a.1.iter().zip(&b.1) {
                 assert!(x.m.iter().flatten().zip(y.m.iter().flatten()).all(|(p, q)| (p - q).abs() < 1e-4));
             }
+        }
+    }
+
+    #[test]
+    fn a_car_the_frame_budget_left_out_comes_back_where_it_would_be() {
+        let ((full, rays), (back, back_rays)) = (drive(400.0, false), drive_hidden(400.0, false, 110..440));
+        // left out: no step (the picture stays where it was, no ray is cast)
+        assert!(back_rays < rays * 2 / 3, "{back_rays} of {rays}");
+        assert!((10..40).all(|frame| back[frame].0.m == back[9].0.m));
+        // back (frame 40): within 15 cm at once (a jump of 3 m or more is not faded, the picture
+        // snaps), within 2 cm half a second later (the game's own easing after a jump)
+        let off = |a: &Mat44f, b: &Mat44f| a.m.iter().flatten().zip(b.m.iter().flatten()).map(|(p, q)| (p - q).abs()).fold(0.0f32, f32::max);
+        for (frame, (a, b)) in full.iter().zip(&back).enumerate().skip(40) {
+            let limit = if frame < 56 { 0.15 } else { 0.02 };
+            // (a wheel's place: how far it has turned since is its own count)
+            let wheels = a.1.iter().zip(&b.1).all(|(x, y)| x.m[3].iter().zip(&y.m[3]).all(|(p, q)| (p - q).abs() < limit));
+            assert!(off(&a.0, &b.0) < limit && wheels, "frame {frame}: {}", off(&a.0, &b.0));
         }
     }
 }

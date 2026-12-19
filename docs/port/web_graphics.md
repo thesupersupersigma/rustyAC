@@ -73,14 +73,18 @@ nothing filled in).
   file only.
 - **Render scale** (rustyAC only, labelled so): 50–100 % of the canvas's pixels; the browser
   scales the picture up. It is kept per browser (`localStorage`), not in `video.ini`.
+- **Traffic cars shown** (rustyAC only, Task W8 Part 7): online, how many of the other cars the page
+  steps, draws and lets be heard, the nearest first and every one within 150 m: Auto (the default: as
+  many as a frame of 33 ms has room for), 10, 20 or All. Kept per browser like the render scale
+  (`docs/platform_differences.md`, "The frame budget for the other cars online").
 - **Presets**: High = the game's own defaults with no `video.ini` (what Full mode drew before
   this task; proved identical below), Medium (shadows 1024, world detail Medium, anisotropic 2x,
   smoke Low), Low = the Hybrid picture (shadows Low 512, world detail Low, no smoke in mirrors,
   no reflections, no post-processing, no MSAA, render scale 75 %). Any change shows "Custom".
   Debug stays its own Picture choice. The choice is remembered per browser.
-- **When they count**: render scale at once; the rest from the next drive (acs.exe reads
+- **When they count**: render scale and traffic cars shown at once; the rest from the next drive (acs.exe reads
   `video.ini` only at start too), with a note saying so.
-- `?graphics=low,VIDEO/SHADOW_MAP_SIZE=1024,SCALE=50` sets them from the URL (for proofs).
+- `?graphics=low,VIDEO/SHADOW_MAP_SIZE=1024,SCALE=50,TRAFFIC=all` sets them from the URL (for proofs).
 
 ## Proofs
 

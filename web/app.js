@@ -21,7 +21,8 @@
 //   ?tex=<pixels>      longest texture side kept (default: 1024, or 512 where textures are unpacked)
 //   ?msaa=1            no multisampling
 //   ?graphics=<spec>   graphics settings before the drive, kept: a preset (high, medium, low)
-//                      and/or keys, `low,VIDEO/SHADOW_MAP_SIZE=1024,SCALE=50` (SCALE: render scale %)
+//                      and/or keys, `low,VIDEO/SHADOW_MAP_SIZE=1024,SCALE=50` (SCALE: render scale %;
+//                      TRAFFIC=auto|10|20|all: how many other cars online get full work)
 //   ?guido=<script>    Full mode: rustyac.exe's --gui-do script on AC's GUI at the start
 //                      (`show:essentials;show:tyres;show:pedals` opens three apps)
 //   ?nocache=1         do not keep the pack's files in the browser's storage
@@ -1084,6 +1085,8 @@ const GFX = [
 // High: AC's shipped cfg/video.ini (what a new install copies to Documents; it has no size, so
 // 1920 x 1080 as VideoSettings). Medium (rustyAC's) and Low (the Hybrid one) start from the
 // game's defaults with no video.ini, as before 0.40. SCALE: rustyAC's render scale, in %.
+// TRAFFIC: how many of the other cars online the page steps, draws and lets be heard, the nearest
+// first and every one within 150 m (auto: as many as a frame of 33 ms has room for).
 const GFX_HIGH = {
   'VIDEO/WIDTH': '1920', 'VIDEO/HEIGHT': '1080', 'CAMERA/MODE': 'DEFAULT', 'VIDEO/FULLSCREEN': '1', 'VIDEO/VSYNC': '0', 'VIDEO/FPS_CAP_MS': '0',
   'VIDEO/ANISOTROPIC': '8', 'VIDEO/AASAMPLES': '2', 'ASSETTOCORSA/WORLD_DETAIL': '5', 'VIDEO/SHADOW_MAP_SIZE': '2048',
@@ -1091,7 +1094,7 @@ const GFX_HIGH = {
   'POST_PROCESS/QUALITY': '3', 'POST_PROCESS/GLARE': '3', 'POST_PROCESS/DOF': '3', 'SATURATION/LEVEL': '100', 'EFFECTS/MOTION_BLUR': '0',
   'POST_PROCESS/RAYS_OF_GOD': '1', 'POST_PROCESS/HEAT_SHIMMER': '1', 'POST_PROCESS/FXAA': '1',
   'ASSETTOCORSA/HIDE_ARMS': '0', 'ASSETTOCORSA/LOCK_STEER': '0', 'ASSETTOCORSA/HIDE_STEER': '0',
-  'MIRROR/SIZE': '512', 'MIRROR/HQ': '0', 'CUBEMAP/SIZE': '512', 'CUBEMAP/FACES_PER_FRAME': '0', SCALE: '100',
+  'MIRROR/SIZE': '512', 'MIRROR/HQ': '0', 'CUBEMAP/SIZE': '512', 'CUBEMAP/FACES_PER_FRAME': '0', SCALE: '100', TRAFFIC: 'auto',
 };
 const GFX_DEFAULTS = {
   ...GFX_HIGH, 'VIDEO/FULLSCREEN': '0', 'VIDEO/ANISOTROPIC': '4', 'VIDEO/AASAMPLES': '1', 'EFFECTS/RENDER_SMOKE_IN_MIRROR': '0', 'POST_PROCESS/ENABLED': '0',
@@ -1173,6 +1176,7 @@ async function graphicsNow() {
   const values = { ...GFX_HIGH, ...iniValues(await readVideoIni()) };
   try {
     values.SCALE = localStorage.getItem('rustyac.renderScale') || GFX_HIGH.SCALE;
+    values.TRAFFIC = localStorage.getItem('rustyac.trafficShown') || GFX_HIGH.TRAFFIC;
   } catch (error) {
     console.warn(error);
   }
@@ -1183,16 +1187,25 @@ function presetOf(values) {
   return Object.keys(GFX_PRESETS).find((name) => GFX_PRESET_KEYS.every((key) => String(GFX_PRESETS[name][key]) === String(values[key]))) || 'custom';
 }
 
+// Game.set_cars_shown's number: 0 the page chooses, a count, or all.
+function carsShown() {
+  const shown = state.graphics ? state.graphics.TRAFFIC : 'auto';
+  return shown === 'all' ? 0xffffffff : Math.max(0, Math.floor(Number(shown))) || 0;
+}
+
 function renderScale() {
   return Math.min(100, Math.max(50, Number(state.graphics ? state.graphics.SCALE : GFX_HIGH.SCALE) || 100)) / 100;
 }
 
-// Saves these settings: the file for the next drive, the render scale at once.
+// Saves these settings: the file for the next drive, the render scale and the traffic cars
+// shown at once.
 async function setGraphics(values) {
-  const { SCALE, ...file } = values;
+  const { SCALE, TRAFFIC, ...file } = values;
   state.graphics = values;
+  if (state.game && state.online) state.game.set_cars_shown(carsShown());
   try {
     localStorage.setItem('rustyac.renderScale', SCALE);
+    localStorage.setItem('rustyac.trafficShown', TRAFFIC);
   } catch (error) {
     console.warn(error);
   }
@@ -1203,7 +1216,7 @@ async function setGraphics(values) {
   // (Settings open beside this: the theme shows the file's values again)
   if (after !== before && controlsDocked()) window.rustyacTheme.reloadSettings();
   showGraphics();
-  $('gfx-note').textContent = state.game ? 'Saved. Render scale counts now; the rest counts from the next drive (the game reads video.ini as a drive starts).' : 'Saved.';
+  $('gfx-note').textContent = state.game ? 'Saved. Render scale and traffic cars shown count now; the rest counts from the next drive (the game reads video.ini as a drive starts).' : 'Saved.';
 }
 
 // The rustyAC tab's graphics: the preset (written into video.ini, which AC's Video tab edits key
@@ -1262,6 +1275,8 @@ function showGraphics() {
   // (with AC's launcher its Video tab edits these: only the render scale here)
   if (!launcherMode) for (const [label, key, choices, used] of GFX) add(label, key, choices, used);
   add(launcherMode ? 'Render scale' : 'Render scale (rustyAC)', 'SCALE', [50, 100, ''], true);
+  // (online: the other cars past this count, the farthest first, are not stepped, drawn or heard)
+  add('Traffic cars shown', 'TRAFFIC', [['auto', 'Auto (keeps 30 FPS)'], ['10', '10'], ['20', '20'], ['all', 'All']], true);
   $('gfx-list').replaceChildren(...rows);
 }
 
@@ -1280,7 +1295,7 @@ async function startGraphics() {
 async function pictureBackend() {
   if (state.graphics) {
     state.graphics = await graphicsNow();
-    const { SCALE, ...file } = state.graphics;
+    const { SCALE, TRAFFIC, ...file } = state.graphics;
     rac.fs_put('docs/cfg/video.ini', new TextEncoder().encode(iniWith(await readVideoIni(), file)));
     // Task 47d: the Triple screen app's file from the last drive (a triple drive reads it)
     const triple = await readDoc('cfg/triple_screen.ini');
@@ -1871,6 +1886,7 @@ async function joinServer() {
     rac.fs_forget_models();
     state.game = game;
     state.online = { ws, link, server };
+    game.set_cars_shown(carsShown());
     game.set_autodrive(autodrive);
     const notes = `${state.pictureWhy ? state.pictureWhy + '\n' : ''}${megabytes(loaded)} of files in ${fileSeconds.toFixed(1)} s, built in ${((performance.now() - built) / 1000).toFixed(1)} s\n${game.notes()}`;
     window.rustyac.notes = notes;
@@ -2313,7 +2329,7 @@ function panelKey(event) {
 window.rustyac.loadControls = (text, origin) => takeControls(rac.controls_load(new TextEncoder().encode(text), origin || 'a test'), true);
 window.rustyac.setControl = (section, key, value) => takeControls(rac.controls_set(section, key, String(value)), true);
 window.rustyac.resetControls = () => takeControls(rac.controls_reset(), true);
-// the graphics settings ({SECTION/KEY: value, SCALE}), and setting some (the proofs)
+// the graphics settings ({SECTION/KEY: value, SCALE, TRAFFIC}), and setting some (the proofs)
 window.rustyac.graphics = async (values) => {
   if (!state.graphics) await startGraphics();
   if (values) await setGraphics({ ...state.graphics, ...values });

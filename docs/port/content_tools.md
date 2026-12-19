@@ -177,8 +177,8 @@ The other console variables go to Task 44d (see "Not done").
   `acbench_*.txt` result (`BenchmarkMode::renderHUD` @ 0x14005c0c0, `generateResultString`
   @ 0x14005b370). rustyac.exe can play that replay but has no benchmark mode, so the page keeps
   its notice (Task 44d).
-- **`?launcher=0`:** the old key-by-key graphics list is back (29 rows, with "Render scale
-  (rustyAC)" last).
+- **`?launcher=0`:** the old key-by-key graphics list is back (30 rows, with "Render scale
+  (rustyAC)" and, since W8 Part 7, "Traffic cars shown" last).
 - **rustyAC tab icon:** it uses the theme's own tab markup with a white steering-wheel glyph
   (inline SVG), drawn like the theme's 64 px icons. When the theme adds a second icon of its own,
   CSS hides it. A script checked it (one visible icon, with the SVG background). It was not
