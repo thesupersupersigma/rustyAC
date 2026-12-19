@@ -87,6 +87,17 @@ oracle() {
 # stale <car>: the install's data.acd no longer matches its copy in cardata/ (the car was reinstalled
 # or updated): its cases say so instead of DIFFERENT
 stale() { target/release/acd_check.exe --steps 1 --only "$1" 2>&1 | grep -q "^FAILED $1: files differ"; }
+# builders_off <run text>: the builders' first-step lines that differ anywhere but in +0x8cd060's two pointer
+# tables, o+0x778..+0x7a8 (not ported, no piece reads them; which of their bytes differ follows the game's
+# pointer values, so the check is by range, not by the first differing byte)
+builders_off() {
+    local l k
+    echo "$1" | sed -n '/^B1 builders (record::build)/,/^B1 builders at/p' | grep -E 'differ [1-9]' | while read -r l; do
+        case "$l" in "obj: "*) ;; *) echo "$l"; continue;; esac
+        case "$l" in *...) echo "$l"; continue;; esac
+        for k in ${l#*differ [0-9]* }; do (( ${k#+} >= 0x778 && ${k#+} < 0x7a8 )) || { echo "$l"; break; }; done
+    done
+}
 
 # tc_all (Task C7): the test car with every ported CSP feature that fits in one car, on the test root
 for car in $extended $plain tc_all; do
@@ -636,9 +647,8 @@ elif keep "join tyre step"; then
         echo "$t" | grep -q '^drove 300 steps' || bad="$bad; $n: $(why "$out/runs/$n.txt" 'error|panic|exit')"
         echo "$line" | grep -q ': 1200 checks .* 0 differ;' || bad="$bad; $n: ${line:-no join line}"
         [ -z "$forced" ] || ! echo "$line" | grep -qE '(caster|ray|grid|254|255|calls|contact|none|wet|forced|torque) 0[,;]' || bad="$bad; $n: a forced path never ran: $line"
-        # the builders' first step: equal but for +0x8cd060's two tables at o+0x778 (not ported, no piece reads them; the
-        # count of differing bytes follows the game's pointer values)
-        [ -z "$own" ] || [ "$(echo "$t" | sed -n '/^B1 builders (record::build)/,/^B1 builders at/p' | grep -E 'differ [1-9]' | grep -vcE '^  obj: .* differ [0-9]+ \+0x778 ')" = 0 ] || bad="$bad; $n: a builder's block differs"
+        # the builders' first step: equal but for +0x8cd060's two tables (builders_off)
+        [ -z "$own" ] || [ -z "$(builders_off "$t")" ] || bad="$bad; $n: a builder's block differs: $(builders_off "$t" | head -1)"
         [ -z "$own" ] || echo "$t" | grep -q '^  held table: .* differ 0$' || bad="$bad; $n: no held table line"
         said="$said${said:+; }$n pieces 1..=$pieces $(echo "$line" | grep -oE '[0-9]+ checks')${own:+, $(echo "$t" | grep -ac 'read but never written') reads unbuilt}"
     done

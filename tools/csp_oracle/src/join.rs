@@ -302,7 +302,9 @@ unsafe fn own_place(h: &mut Heap, e: usize, extended: &Extended, compounds: &[Co
         }
         let game = std::slice::from_raw_parts(*ga as *const u8, *n);
         let differ: Vec<usize> = (0..*n).filter(|&k| w[k] && out[k] != game[k]).collect();
-        let at: Vec<String> = differ.iter().take(8).map(|k| format!("+{k:#x}")).collect();
+        // every offset up to 64 (csp.sh checks each against +0x8cd060's two tables), else the first 8 and "..."
+        let mut at: Vec<String> = differ.iter().take(if differ.len() <= 64 { 64 } else { 8 }).map(|k| format!("+{k:#x}")).collect();
+        if differ.len() > 64 { at.push("...".into()); }
         lines.push(format!("  {name}: {n} bytes, built {}, differ {} {}", w.iter().filter(|&&x| x).count(), differ.len(), at.join(" ")));
         if h.holds(*ga, *n) {
             for k in (0..*n).filter(|&k| w[k]) {
