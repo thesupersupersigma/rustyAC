@@ -333,6 +333,7 @@ pub(crate) unsafe fn enter(context: usize, rva: usize, step: usize) -> Expect {
                 0x936f00 => c.add_force_at_local_pos(b, v3(rdx), v3(r8)),
                 0x936fc0 => c.add_force_at_pos(b, v3(rdx), v3(r8)),
                 0x934100 => c.add_torque(b, v3(rdx)),
+                0x9340e0 => c.add_local_torque(b, v3(rdx)),
                 0x933710 => c.set_user_bits(b, rdx as u8, r8 as u8 != 0),
                 0x933750 => c.set_mesh_collide(b, rdx as u32 as usize, r8 as u32),
                 _ => {}
@@ -389,7 +390,7 @@ pub(crate) unsafe fn enter(context: usize, rva: usize, step: usize) -> Expect {
                     assert!(stack(0) as u32 != 0 && *((dll + 0x280_320d) as *const u8) == 0, "a mesh collider removed or convex: not ported");
                     Expect::Mesh(b, rcx, f32s(stack(1), 16).try_into().unwrap(), stack(2) as u32, stack(3) as u32, stack(4) as u32)
                 }
-                0x937780 | 0x937460 | 0x937050 | 0x937910 | 0x936ea0 | 0x936f00 | 0x936fc0 | 0x934100 | 0x933710 | 0x933750 => Expect::Nothing,
+                0x937780 | 0x937460 | 0x937050 | 0x937910 | 0x936ea0 | 0x936f00 | 0x936fc0 | 0x934100 | 0x9340e0 | 0x933710 | 0x933750 => Expect::Nothing,
                 _ => {
                     *port.ignored.entry(rva).or_default() += 1;
                     return Expect::Nothing;

@@ -346,6 +346,16 @@ impl Core {
         add_at(body, f, rp);
     }
 
+    /// `addLocalTorque` (+0x9340e0, `dBodyAddRelTorque` +0x91ae30): R t in doubles, onto tacc.
+    pub fn add_local_torque(&mut self, id: usize, t: [f32; 3]) {
+        trace(format_args!("add_local_torque {id} {t:?}"));
+        let body = self.body_mut(id);
+        let ([x, y, z], r, a) = (t.map(f64::from), body.r, &mut body.tacc);
+        a[0] = (z * r[2] + x * r[0]) + (y * r[1] + a[0]);
+        a[1] = (x * r[4] + z * r[6]) + (y * r[5] + a[1]);
+        a[2] = (x * r[8] + z * r[10]) + (y * r[9] + a[2]);
+    }
+
     /// `addTorque` (+0x934100).
     pub fn add_torque(&mut self, id: usize, t: [f32; 3]) {
         trace(format_args!("add_torque {id} {t:?}"));
