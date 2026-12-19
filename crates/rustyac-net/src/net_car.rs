@@ -214,7 +214,15 @@ pub struct StepWorld<'a> {
     pub local_in_pit_lane: bool,
     /// The local car's body.
     pub local_body: Option<RigidBody>,
+    /// The browser's live drive only ([`crate::session::NetSession::coarse_far`]): this step is
+    /// not one a frame draws, so a car more than [`FAR`] from the local one casts no ground rays
+    /// in it and keeps the heights of its last step with them.
+    pub coarse_far: bool,
 }
+
+/// Beyond this a remote car neither touches the local car nor gives it a slipstream within a
+/// frame: m.
+pub const FAR: f32 = 150.0;
 
 /// AC's `NetCarStateProvider`.
 #[derive(Clone, Debug)]
@@ -254,6 +262,32 @@ pub struct NetCarStateProvider {
     pub last_time: f64,
     pub current_aoa: f32,
     pub body: RigidBody,
+    memo: StepMemo,
+}
+
+/// Matrices [`NetCarStateProvider::step`] makes from the same angles step after step (the
+/// camber is fixed; the steer, a wheel's spin and the state's rotation change only with a new
+/// state): kept by the angle's bits, so the same bits as made again. Their sines and cosines
+/// were a quarter of a remote car's step in the page (Task W8 Part 6).
+#[derive(Clone, Copy, Debug, Default)]
+struct StepMemo {
+    camber: Option<[Mat44f; 2]>,
+    steer: Option<(u32, Mat44f)>,
+    spin: [Option<(u32, Mat44f)>; 4],
+    euler: Option<([u32; 3], Mat44f)>,
+}
+
+/// `Mat44f::create_from_axis_angle(axis, angle)`, kept while `angle` has the same bits (one
+/// slot is only ever asked with one axis).
+fn kept(slot: &mut Option<(u32, Mat44f)>, axis: &Vec3f, angle: f32) -> Mat44f {
+    match *slot {
+        Some((bits, m)) if bits == angle.to_bits() => m,
+        _ => {
+            let m = Mat44f::create_from_axis_angle(axis, angle);
+            *slot = Some((angle.to_bits(), m));
+            m
+        }
+    }
 }
 
 fn v3(a: [f32; 3]) -> Vec3f {
@@ -323,6 +357,7 @@ impl NetCarStateProvider {
             last_time: 0.0,
             current_aoa: 0.0,
             body,
+            memo: StepMemo::default(),
         }
     }
 
@@ -448,9 +483,18 @@ impl NetCarStateProvider {
     }
 
     /// `NetCarStateProvider::getSmoothBodyMatrix` @ 0x140119310.
-    fn get_smooth_body_matrix(&mut self, t: f64, world: &StepWorld<'_>) -> Mat44f {
-        let mut m = create_from_euler(self.net_states[0].rotation, [0.0; 3]);
-        let _ = create_from_euler(self.net_states[1].rotation, [0.0; 3]);
+    fn get_smooth_body_matrix(&mut self, t: f64, world: &StepWorld<'_>, rays: bool) -> Mat44f {
+        let rotation = self.net_states[0].rotation;
+        let key = rotation.map(f32::to_bits);
+        let mut m = match self.memo.euler {
+            Some((bits, m)) if bits == key => m,
+            _ => {
+                let m = create_from_euler(rotation, [0.0; 3]);
+                self.memo.euler = Some((key, m));
+                m
+            }
+        };
+        // (the game makes the older state's matrix here too and never reads it)
         let elapsed = t - self.net_states[0].rcv_time;
         // how much of the jump is still shown: 1 when the state is new, 0 after remoteFactor ms
         let mut fade = 1.0f32 - ((elapsed / world.remote_factor as f64) as f32);
@@ -525,7 +569,9 @@ impl NetCarStateProvider {
         }
         m.m[3] = [px, py, pz, 1.0];
         // onto the ground: the state's own height above it
-        if let Some(hit) = world.ground.ray_cast(&Vec3f::new(px, py + 1.0, pz), &Vec3f::new(0.0, -1.0, 0.0), 10.0) {
+        if !rays {
+            m.m[3][1] = self.body_matrix.m[3][1];
+        } else if let Some(hit) = world.ground.ray_cast(&Vec3f::new(px, py + 1.0, pz), &Vec3f::new(0.0, -1.0, 0.0), 10.0) {
             py = hit.pos.y + self.net_states[0].target_height;
             m.m[3][1] = py;
         }
@@ -603,7 +649,15 @@ impl NetCarStateProvider {
         self.last_update_time = self.state.time_stamp;
         self.state.performance_meter = self.net_states[0].performance_delta;
         self.state.lap_time = (self.state.time_stamp - self.last_time) as i64 as u32;
-        self.body_matrix = self.get_smooth_body_matrix(t, world);
+        let rays = !world.coarse_far
+            || match world.local_body {
+                Some(local) => {
+                    let (a, b) = (world.core.get_world_matrix(local).m[3], self.body_matrix.m[3]);
+                    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2) <= FAR * FAR
+                }
+                None => true,
+            };
+        self.body_matrix = self.get_smooth_body_matrix(t, world, rays);
 
         // the wheels: on the ground under their places on the body
         let z_axis = Vec3f::new(0.0, 0.0, 1.0);
@@ -614,17 +668,18 @@ impl NetCarStateProvider {
             self.wheel_matrix[i] = xm_matrix_multiply(&base, &self.body_matrix);
             self.susp_matrix[i] = xm_matrix_multiply(&base, &self.body_matrix);
             // two degrees of camber, mirrored left to right
-            let camber = if i & 1 != 0 { f32::from_bits(0xbd0e_f998) } else { f32::from_bits(0x3d0e_f998) };
-            self.susp_matrix[i] = xm_matrix_multiply(&Mat44f::create_from_axis_angle(&z_axis, camber), &self.susp_matrix[i]);
-            self.wheel_matrix[i] = xm_matrix_multiply(&Mat44f::create_from_axis_angle(&z_axis, camber), &self.wheel_matrix[i]);
+            let camber = self.memo.camber.get_or_insert_with(|| [0x3d0e_f998, 0xbd0e_f998].map(|bits| Mat44f::create_from_axis_angle(&z_axis, f32::from_bits(bits))))[i & 1];
+            self.susp_matrix[i] = xm_matrix_multiply(&camber, &self.susp_matrix[i]);
+            self.wheel_matrix[i] = xm_matrix_multiply(&camber, &self.wheel_matrix[i]);
             if i < 2 {
                 let steer = (-self.net_states[0].wheel_angle) * f32::from_bits(0x3c8e_f998);
-                self.susp_matrix[i] = xm_matrix_multiply(&Mat44f::create_from_axis_angle(&y_axis, steer), &self.susp_matrix[i]);
-                self.wheel_matrix[i] = xm_matrix_multiply(&Mat44f::create_from_axis_angle(&y_axis, steer), &self.wheel_matrix[i]);
+                let steer = kept(&mut self.memo.steer, &y_axis, steer);
+                self.susp_matrix[i] = xm_matrix_multiply(&steer, &self.susp_matrix[i]);
+                self.wheel_matrix[i] = xm_matrix_multiply(&steer, &self.wheel_matrix[i]);
             }
             let (sx, sz) = (self.susp_matrix[i].m[3][0], self.susp_matrix[i].m[3][2]);
             let origin = Vec3f::new(sx, self.susp_matrix[i].m[3][1] + 1.0, sz);
-            if let Some(hit) = world.ground.ray_cast(&origin, &down, 5.0) {
+            if let Some(hit) = rays.then(|| world.ground.ray_cast(&origin, &down, 5.0)).flatten() {
                 // the contact point in the body's frame, kept within 10 cm of where the
                 // wheel's lowest point is by design, and back: the wheel centre's height
                 let mut local = world.core.world_to_local(self.body, &hit.pos);
@@ -658,7 +713,7 @@ impl NetCarStateProvider {
             self.state.wheel_angular_speed[i] = speed;
             let speed = self.net_states[0].tyre_angular_speed[i];
             if speed < 0.0 || speed > 0.0 {
-                let spin = Mat44f::create_from_axis_angle(&x_axis, speed * f32::from_bits(0x3b44_9ba6));
+                let spin = kept(&mut self.memo.spin[i], &x_axis, speed * f32::from_bits(0x3b44_9ba6));
                 self.tyre_local_rotation[i] = xm_matrix_multiply(&self.tyre_local_rotation[i], &spin);
             }
             // a skidding tyre: numbers that make smoke and noise
@@ -803,5 +858,90 @@ impl NetCarStateProvider {
     /// than five seconds is disconnected until a state arrives (and is not drawn).
     pub fn update(&mut self, now: f64) {
         self.is_disconnected = (now - self.net_states[0].rcv_time > 5000.0) || self.is_disconnected;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_matrix_is_the_matrix_made_again() {
+        let axis = Vec3f::new(0.0, 1.0, 0.0);
+        let mut slot = None;
+        for angle in [0.3f32, 0.3, -0.0, 0.0, 1.7, 0.3, f32::NAN] {
+            let fresh = Mat44f::create_from_axis_angle(&axis, angle);
+            let bits = |m: &Mat44f| m.m.map(|row| row.map(f32::to_bits));
+            assert_eq!(bits(&kept(&mut slot, &axis, angle)), bits(&fresh), "{angle}");
+        }
+    }
+
+    /// A slope: the height under a moving car changes every step.
+    struct Slope(std::cell::Cell<u32>);
+
+    impl RayTrackCollisionProvider for Slope {
+        fn ray_cast(&self, org: &Vec3f, _dir: &Vec3f, _length: f32) -> Option<rustyac_physics::tyre::RayCastResult> {
+            self.0.set(self.0.get() + 1);
+            Some(rustyac_physics::tyre::RayCastResult { surface_def: SurfaceDef::default(), pos: Vec3f::new(org.x, 0.05 * org.x, org.z), normal: Vec3f::new(0.0, 1.0, 0.0) })
+        }
+    }
+
+    /// A car at `x` driving along x at 30 m/s for two seconds of steps, frames of eleven steps:
+    /// its world matrix and wheels after each frame's last step. `coarse`: the first eight steps
+    /// of a frame are ones no frame draws. And the rays cast.
+    fn drive(x: f32, coarse: bool) -> (Vec<(Mat44f, [Mat44f; 4])>, u32) {
+        let ground = Slope(Default::default());
+        let mut core = PhysicsCore::new();
+        let local = core.create_rigid_body();
+        let mut wheels = [Mat44f::IDENTITY; 4];
+        for (wheel, at) in wheels.iter_mut().zip([[0.7, -0.2, 1.3], [-0.7, -0.2, 1.3], [0.7, -0.2, -1.3], [-0.7, -0.2, -1.3]]) {
+            wheel.m[3] = [at[0], at[1], at[2], 1.0];
+        }
+        let geometry = NetCarGeometry { wheel_base_pos_ls: wheels, tyre_radius: [0.3; 4], graphics_offset: [0.0; 3], graphics_pitch_rotation: 0.0, limiter_rpm: 7000 };
+        let mut car = NetCarStateProvider::new(&mut core, 1, 1, "car", geometry, None, Mat44f::IDENTITY);
+        let mut out = Vec::new();
+        for step in 0..660u32 {
+            let t = 1000.0 + step as f64 * 3.0;
+            if step % 18 == 0 {
+                // a state every 54 ms, as a server relays them
+                let at = x + 30.0 * (step as f32 * 0.003);
+                let state = NetCarState { pos: [at, 0.05 * at + 0.4, 0.0], rotation: [1.2, 0.0, 0.0], velocity: [30.0, 1.5, 0.0], time_stamp: t, pak_sequence_id: (step / 18) as u8 + 1, tyre_angular_speed: [100.0; 4], wheel_angle: 3.0, ..NetCarState::default() };
+                assert!(car.on_remote_state_received(state, t, 54.0));
+            }
+            let mut world = StepWorld { core: &mut core, ground: &ground, remote_factor: 250.0, local_in_pit_lane: false, local_body: Some(local), coarse_far: coarse && step % 11 < 8 };
+            car.step(t, &mut world);
+            if step % 11 == 10 {
+                out.push((car.state.world_matrix, car.state.tyre_matrix));
+            }
+        }
+        (out, ground.0.get())
+    }
+
+    #[test]
+    fn a_far_car_without_rays_between_frames_is_drawn_where_it_would_be() {
+        let bits = |m: &Mat44f| m.m.map(|row| row.map(f32::to_bits));
+        // a car within FAR of the local one casts every ray: the same bits
+        let ((full, rays), (near, near_rays)) = (drive(20.0, false), drive(20.0, true));
+        assert_eq!(rays, near_rays);
+        assert!(full.iter().zip(&near).all(|(a, b)| bits(&a.0) == bits(&b.0) && a.1.iter().zip(&b.1).all(|(x, y)| bits(x) == bits(y))));
+        // a far one: the body's turn and place along the road are the same bits, and its height
+        // and its wheels are within a tenth of a millimetre after a frame's three steps with rays
+        let ((full, _), (far, far_rays)) = (drive(400.0, false), drive(400.0, true));
+        assert_eq!(full.len(), 60);
+        assert!(far_rays < rays / 3, "{far_rays} of {rays}");
+        for (a, b) in full.iter().zip(&far) {
+            for (row, (x, y)) in a.0.m.iter().zip(&b.0.m).enumerate() {
+                for k in 0..4 {
+                    if (row, k) == (3, 1) {
+                        assert!((x[k] - y[k]).abs() < 1e-4, "height {} {}", x[k], y[k]);
+                    } else {
+                        assert_eq!(x[k].to_bits(), y[k].to_bits(), "row {row} column {k}");
+                    }
+                }
+            }
+            for (x, y) in a.1.iter().zip(&b.1) {
+                assert!(x.m.iter().flatten().zip(y.m.iter().flatten()).all(|(p, q)| (p - q).abs() < 1e-4));
+            }
+        }
     }
 }

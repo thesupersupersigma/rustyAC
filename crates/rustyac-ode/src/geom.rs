@@ -505,19 +505,20 @@ impl BroadPhase<'_> {
         }
     }
 
-    /// The `i`-th member of a space, counted from the head of its list.
+    /// A space's members from the head of its list, walked once (a space is locked while it
+    /// collides: no callback adds or removes a member). Counting to every member from the head
+    /// again was a tenth of the page's physics with 40 remote cars (Task W8 Part 6).
+    fn members(&self, space: GeomRef) -> Vec<GeomRef> {
+        match space {
+            GeomRef::Dyn(id) => self.collision.members(id).into_iter().map(GeomRef::Dyn).collect(),
+            _ => (0..self.count(space)).map(|i| self.member(space, i)).collect(),
+        }
+    }
+
+    /// The `i`-th member of a static space, counted from the head of its list.
     fn member(&self, space: GeomRef, i: u32) -> GeomRef {
         match space {
-            GeomRef::Dyn(id) => {
-                let GeomKind::SimpleSpace { first, .. } = self.collision.geoms[id.0 as usize].kind else {
-                    panic!("not a space");
-                };
-                let mut g = first.expect("a member");
-                for _ in 0..i {
-                    g = self.collision.geoms[g.0 as usize].next.expect("a member");
-                }
-                GeomRef::Dyn(g)
-            }
+            GeomRef::Dyn(_) => unreachable!("members() walks a dynamic space"),
             // the lists grow at their heads: the newest member comes first
             GeomRef::StaticSpace => {
                 let root = &self.statics().root;
@@ -629,14 +630,12 @@ impl BroadPhase<'_> {
     pub fn space_collide(&mut self, space: GeomRef, callback: &mut dyn NearCallback) {
         self.clean_geoms(space);
         // intersect all bounding boxes
-        let count = self.count(space);
-        for i in 0..count {
-            let g1 = self.member(space, i);
+        let members = self.members(space);
+        for (i, &g1) in members.iter().enumerate() {
             if !self.enabled(g1) {
                 continue;
             }
-            for k in i + 1..count {
-                let g2 = self.member(space, k);
+            for &g2 in &members[i + 1..] {
                 if self.enabled(g2) {
                     self.collide_aabbs(g1, g2, false, callback);
                 }
@@ -649,9 +648,13 @@ impl BroadPhase<'_> {
         self.clean_geoms(space);
         self.recompute_aabb(geom);
         // intersect bounding boxes
-        let count = self.count(space);
-        for i in 0..count {
-            let g = self.member(space, i);
+        // (a static space's members are found by number: no list to walk, none made)
+        let listed = matches!(space, GeomRef::Dyn(_)).then(|| self.members(space));
+        for i in 0..listed.as_ref().map_or(self.count(space), |l| l.len() as u32) {
+            let g = match &listed {
+                Some(l) => l[i as usize],
+                None => self.member(space, i),
+            };
             if self.enabled(g) {
                 self.collide_aabbs(g, geom, swap, callback);
             }
@@ -674,13 +677,11 @@ impl BroadPhase<'_> {
                     // collide2 in the other space for each one.
                     let (c1, c2) = (self.count(g1), self.count(g2));
                     if c1 < c2 {
-                        for i in 0..c1 {
-                            let g = self.member(g1, i);
+                        for g in self.members(g1) {
                             self.collide2(g2, g, true, callback);
                         }
                     } else {
-                        for i in 0..c2 {
-                            let g = self.member(g2, i);
+                        for g in self.members(g2) {
                             self.collide2(g1, g, false, callback);
                         }
                     }

@@ -11,17 +11,18 @@ EnableLegacyPluginInterface: false
 EnableAi: true
 AiParams:
   AutoAssignTrafficCars: false
-  # the highway (Task W8 Part 5): four lanes one way on Black Cat County Long, made by tools/traffic/make_lanes.py
-  # (--lanes 4) into the layout's ai/ folder of the server's pack, in place of Kunos' fast_lane.ai.
+  # the highway, live since 2026-12-18 (Super: five lanes, 40 cars a player): five lanes one way on Black Cat
+  # County Long, made by tools/traffic/make_lanes.py (--lanes 5 --lane-width 2.4 --margin 0.3; every lane point on tarmac)
+  # (was --lanes 4) into the layout's ai/ folder of the server's pack, in place of Kunos' fast_lane.ai.
   # The server finds a lane's neighbours LaneWidthMeters to its side, so this is make_lanes.py's --lane-width.
-  LaneWidthMeters: 3
+  LaneWidthMeters: 2.4
   TwoWayTraffic: false
-  # Traffic cars round each player. The browser page on the test PC (docs/port/traffic_web.md section 10):
-  # 12 cars 40 frames a second, 20 cars 22, 40 cars 16; about 15 keeps 30. **40 fills the road** (10 cars
-  # within 100 m, 25 within 300 m of a desktop player) and is for players whose PC takes it.
+  # Traffic cars round each player. The browser page on the test PC with 40 (docs/port/traffic_web.md
+  # section 11): 33 frames a second since Task W8 Part 6 (19 before). **40 fills the road** (10 cars
+  # within 100 m, 25 within 300 m of a desktop player).
   # The cars near ONE player are never more than the traffic slots of entry_list.ini (40 here): overbooking
   # only lets a slot stand for a second car near ANOTHER player, at least 200 m from the first.
-  AiPerPlayerTargetCount: 15
+  AiPerPlayerTargetCount: 40
   MaxAiTargetCount: 80
   MaxPlayerDistanceToAiSplineMeters: 30
   # where traffic lives round a player: kept from 150 m behind to 450 m ahead, spawned 108 to 462 m ahead
@@ -48,6 +49,6 @@ AiParams:
   # gaps between traffic cars in a lane, by the number of lanes side by side (4 here);
   # each gap is drawn between the two numbers
   LaneCountSpecificOverrides:
-    4:
+    5:
       MinAiSafetyDistanceMeters: 10
       MaxAiSafetyDistanceMeters: 40

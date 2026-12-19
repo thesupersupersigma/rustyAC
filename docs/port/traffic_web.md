@@ -28,8 +28,14 @@ gateway (`crates/rustyac-gateway`, `docs/port/multiplayer_web.md`).
   driving, their name tags right.
 - **Lanes (Part 5, section 10):** a Kunos AI line is one lane, so a full road needs lanes made for it.
   `tools/traffic/make_lanes.py` makes them from the Kunos line; two-way traffic and four lanes one way both
-  ran on this PC with every traffic car in its lane and on the tarmac. A full road (40 cars) is too much
-  for the browser on this PC (16 frames a second); about 15 traffic cars keep 30.
+  ran on this PC with every traffic car in its lane and on the tarmac. A full road (40 cars) was too much
+  for the browser on this PC (16 frames a second).
+- **A full road in the browser (Part 6, section 11):** the highway is five lanes with 40 traffic cars a
+  player since 2026-12-18. Five fixes took the page on it from **19 to 33 frames a second** on this PC: the
+  picture's submit no longer makes a GPU object for every draw, the physics no longer repeats per step what
+  only changes with a car's new state, and for cars that are far or silent the page leaves out work nobody
+  can see or hear. And the desktop no longer answers a server before its picture is loaded (a `--video` run
+  was dropped at 48 places).
 - **A track:** Black Cat County (long layout) is the recommendation: free, a 560 MB download, 11 km of
   country roads. The list is below.
 - **What a browser player misses without CSP:** traffic shows name tags and map dots, the server's own
@@ -334,10 +340,16 @@ the `servers.json` line.
   Linux in Docker its 55 ms sleep may jitter less, and the share in order may differ.
 
 - Part 5: the lanes ran on the Windows build on this PC only, with one player; the live server's steps are
-  untested words. Two lanes each way was made and checked against the track, not driven. 15 traffic cars
-  (the committed highway count) was not run: 12 and 20 were. Overbooking (two players apart) is untried in
-  the browser. The desktop with a window on a 48-place server is dropped while it loads (no ping answer for
-  15 s): seen once, not looked into. The one-way drive's collisions were not counted.
+  untested words. 15 traffic cars was not run: 12 and 20 were. The one-way drive's collisions were not
+  counted. (Two lanes each way, overbooking and the drop while loading: Part 6, section 11.)
+- Part 6: the frame rates are this PC's, one drive of 90 s a run; the third round of each series ran on a
+  warmer laptop (both sites lost about a fifth). The far cars' rays are proven by a unit test on a slope,
+  not on a track; the stopped events' sound by call logs on the desktop's FMOD 1.08 over two 12 s tapes
+  (the 5 s wait leaves 7 s of each), not on the page's FMOD 2.03. The 5 s taken for a stopped event's
+  fade-out was not checked against the banks. The dynamic offsets ran on Chrome's WebGPU on this PC only
+  (not on Vulkan, Metal or Firefox). Overbooking was seen from the desktop's tape, with the page as the
+  second player: what the page itself was sent was not recorded. The window's start on a slow disk (a
+  loading longer than this PC's) was not tried: the hold makes it the game's order whatever the time.
 
 ## 9. Part 4: the page's sound for cars that are not there
 
@@ -639,7 +651,11 @@ not sent a ping response for over 15 seconds"):
 ### The settings that fill it
 
 `server/highway/cfg/` is the highway: the traffic server's files with these changes
-(`server/traffic/cfg/` stays the one-lane set-up the live server runs).
+(`server/traffic/cfg/` is the one-lane set-up, the way back). **Since 2026-12-18 it is what the live server
+runs, with five lanes** (Super: five lanes, 40 cars a player): `make_lanes.py --lanes 5 --lane-width 2.4
+--margin 0.3`, `LaneWidthMeters: 2.4`, `AiPerPlayerTargetCount: 40`, the overrides under `5`. Every point
+of the five lanes is on ROAD or OLD (`track_info --points`); the tool warns that the road is narrower than
+12.6 m at 60 of 7284 points. The bullets below are Part 5's four lanes, as they were tried on this PC.
 
 - **Slots:** 40 traffic slots for up to 40 cars round one player (the three models in turn), 8 player
   slots, 48 places. `AiPerPlayerTargetCount`: 40 in the drive above, **15 as committed** (the browser,
@@ -693,41 +709,35 @@ No kick in any run, no lost connection. (Part 4's 44.6 was 10 traffic cars on on
 The lanes are made on the PC and copied into the server's pack; the config goes in through the container
 (the cfg copy on the server is root's). Each block starts where it says.
 
-1. **PC (PowerShell): make the lanes and copy them.**
+1. **PC (PowerShell): make the lanes and copy them and the config.**
 
    ```powershell
    cd C:\Users\thesupersupersigma\Desktop\project5\rustyAC-web
    $line = "C:\Program Files (x86)\Steam\steamapps\common\assettocorsa\content\tracks\ks_black_cat_county\layout_long\ai\fast_lane.ai"
-   python tools\traffic\make_lanes.py $line dist-lanes\highway --lanes 4
-   scp -r dist-lanes\highway tsss-server:rustyac/lanes_highway
-   scp server\highway\cfg\extra_cfg.yml server\highway\cfg\entry_list.ini server\highway\cfg\server_cfg.ini tsss-server:rustyac/
+   python tools\traffic\make_lanes.py $line dist-lanes\lanes5 --lanes 5 --lane-width 2.4 --margin 0.3
+   scp -r dist-lanes\lanes5 tsss-server:rustyac/lanes5
+   scp -r server\highway\cfg tsss-server:rustyac/highway5
    ```
 
    (`dist-lanes\` is not in git: add nothing from it. If `server_cfg.ini` on the server has an admin
    password, put it into the copied file before the next step.)
 
-2. **Server: the lanes in place of Kunos' line, the config, restart.**
+2. **Server: the switch.** `server/highway/go_highway5.sh` (in the server's clone after a pull) moves
+   Kunos' `ai` folder to `ai_kunos` once, puts the five lanes in `ai`, keeps each config file's one-lane
+   copy as `<file>.bak-onelane` in the container, copies the three files in, restarts the traffic server
+   and prints its log's lines about lanes and errors:
 
    ```sh
-   cd ~/rustyac/dist-server/content/tracks/ks_black_cat_county/layout_long
-   mv ai ai_kunos
-   mv ~/rustyac/lanes_highway ai
-   cd ~/rustyac
-   docker cp extra_cfg.yml traffic-traffic-server-1:/data/cfg/
-   docker cp entry_list.ini traffic-traffic-server-1:/data/cfg/
-   docker cp server_cfg.ini traffic-traffic-server-1:/data/cfg/
-   cd ~/rustyac-src/server/traffic
-   docker compose --env-file ../.env restart traffic-server
-   docker compose logs --tail 40 traffic-server   # "Adjacent lane detection", then "Server startup completed"
+   bash ~/rustyac-src/server/highway/go_highway5.sh   # "Adjacent lane detection completed", "Server startup completed"
    ```
 
 3. **Nothing to change in the page:** the cars, the track and the address are the same.
 
-**Back to one lane:** `mv ai ai_lanes; mv ai_kunos ai` in the layout's folder, the three files of
-`server/traffic/cfg` copied in the same way, restart.
+**Back to one lane:** `bash ~/rustyac-src/server/highway/back_onelane.sh` (Kunos' `ai` back, the made
+lanes to `~/rustyac/lanes_made/ai`, the three `.bak-onelane` files back, restart).
 
 **Two lanes each way instead** (as the road is painted): `--lanes 2 --two-way` in step 1, and in
-`extra_cfg.yml` `TwoWayTraffic: true` (the group key stays 4).
+`extra_cfg.yml` `TwoWayTraffic: true`, `LaneWidthMeters: 3` and the overrides' key 4.
 
 ### A mod map
 
@@ -735,3 +745,193 @@ Not in this part. A highway map with lanes its community made would give exits, 
 (junctions), which no Kunos track has. It would take: the map makers' yes to their files in the web pack
 (Super's call), the map and its lane package in the server's pack, the map in the page's pack (its size
 sets the download), and a frame-rate run, since such maps are far bigger than Black Cat County.
+
+## 11. Part 6: what a traffic car costs the page, and the drop while loading
+
+The highway the live server runs since 2026-12-18 (`server/highway/cfg`: five lanes one way, 40 traffic
+cars a player, 48 places), on this PC with the server unchanged; the page in Full mode, medium, sound on,
+driving by itself. Runners and logs: `re/scratch/taskW8/p6/` (`page.sh`, `ab.sh`, `prof2.sh`, `split.py`,
+`kids.py`, `chain.sh`, `item4.sh`, `overbook.sh`, `pops.py`, `tape40.sh`).
+
+### Where a remote car's time goes
+
+Chrome's CPU profile of 90 s at 40 and at 12 traffic cars, before any fix (16.7 and 30.9 frames a second
+with the profiler on). "A car more" is the difference over the 28 cars: a physics step's work by the
+second (333 steps whatever the frame rate), a frame's work by the frame at 30 a second.
+
+```
+                                         40 cars            12 cars          a car more
+                                      ms/s  ms/frame     ms/s  ms/frame    ms/s  ms/frame@30
+PHYSICS (Session::advance)           288.3   17.30      132.7    4.29      5.56     0.185
+  remote cars' step (after_cars)     179.6   10.78       66.4    2.14      4.05     0.135
+    ground rays                      113.8    6.83       41.5    1.34      2.58     0.086
+    sines and cosines (matrices)      44.7    2.68       17.3    0.56      0.98     0.033
+  collision pass                      61.9    3.71       22.6    0.73      1.40     0.047
+    counting to a space's member      26.8    1.61        4.3    0.14      0.80     0.027
+  the player's car                    14.4    0.87       16.1    0.52      0        0
+  world step                          13.1    0.79       11.9    0.39      0.04     0.001
+DRAW (full::draw)                    235.1   14.10      348.1   11.25      3.05     0.102
+  main pass                           98.1    5.88      128.9    4.17      1.84     0.061
+  shadow maps                         68.3    4.10      131.5    4.25      0        0
+  cars' update (CarAvatar::update)    27.2    1.63       23.4    0.76      0.94     0.031
+  reflection cube                     22.5    1.35       41.8    1.35      0        0
+SOUND (FMOD calls)                   214.9   12.89      185.0    5.98      7.41     0.247
+  set3DAttributes                     67.6    4.05       56.1    1.81      2.40     0.080
+  FMOD's own update                   49.3    2.96       45.5    1.47      1.59     0.053
+  getListenerAttributes               23.5    1.41       22.6    0.73      0.73     0.024
+  setParameterValue                   16.1    0.97       10.9    0.35      0.66     0.022
+  stop                                 8.1    0.48        5.8    0.19      0.32     0.011
+SUBMIT (present_to)                  181.2   10.87      240.4    7.77      3.32     0.111
+  bind groups made                   138.3    8.30      182.2    5.89      2.58     0.086
+```
+
+- **A traffic car that is there cost 5.6 ms of every second in the physics** (whatever the frame rate) and
+  0.46 ms of every frame in draw, sound and submit. Part 5's "2.8 ms a car" was that at 20 frames a
+  second, where a frame holds 16 steps.
+- **The physics was not superlinear in the cars**: per second it is a straight line (133 ms at 12, 288 at
+  40). It looked so per frame because a slower frame holds more steps.
+- **The biggest single cost was not a car's at all:** the picture's submit made a new GPU bind group for
+  every draw that has constant buffers (8.3 ms a frame at 40 cars, 5.9 at 12).
+
+**What the game does for a remote car** (acs.exe): every physics step `NetCarStateProvider::step`
+(0x14011bd00, after `dWorldStep`): `getSmoothBodyMatrix` (0x140119310: the matrix of the newest state's
+Euler angles, and the one before's, which it never reads; the heading turned by the velocity's change; a
+ray under the body), then per wheel two camber matrices, two steer matrices at the front, a ray to the
+ground, the spin's matrix; the body's place into ODE, the wake for the slipstream (`stepLagging`
+0x14011cf60 instead after 5 s without news). Every second step the collision pass (`dSpaceCollide2`
+0x1403430a0, `dxSimpleSpace::collide2` 0x140342a60) tries each remote car's space against the static
+world. Once a step for all of them `ACClient::onPhysicsStep` (0x14004f1d0). Once a frame
+`NetCarStateProvider::update` (0x14011d950), and the sound: `CarAudioFMOD::startStopEvents`
+(0x1400678c0), `renderAudio` (0x1400669b0), `AudioEngine::update` (0x1401fc080).
+
+**The desktop, one line of reference:** the desktop on the same server with 40 traffic cars
+(`re/scratch/taskW8/p6/desk.sh`: headless, frames drawn off screen at 1600 x 900 with the default video
+settings, FMOD without a sound card; physics, picture and sound on threads of their own): the physics
+step 0.93 ms (333 a second held, a third of one core), a frame 14.5 ms (69 a second); the sound's time
+is not printed in that mode. The page's one thread did all three in 57.8 ms a frame before the fixes
+(a physics step 0.87 ms) and does them in 31.1 now (a step 0.51 ms). The desktop's step is no shorter
+than the page's: not looked into.
+
+### The fixes
+
+| | what | where it runs | the same? |
+|---|---|---|---|
+| 1 | The picture's constant buffers are bound with dynamic offsets: one bind group for a set of sizes, kept, where every draw made its own (`kgl_wgpu.rs`) | every wgpu build (the page, Linux, macOS) | the same draws with the same bytes; kgl's call log, which the proofs compare, is recorded above it |
+| 2 | A collision space's members are walked once, where each was counted to from the list's head again (`rustyac-ode` `BroadPhase::members`) | everywhere | same bits (the same pairs in the same order) |
+| 3 | A remote car's camber, steer, spin and rotation matrices are kept while their angle has the same bits, and the matrix the game never reads is not made (`net_car.rs` `StepMemo`) | everywhere | same bits (unit test `a_kept_matrix_is_the_matrix_made_again`; the net proofs) |
+| 4 | An event stopped for 5 s is not stopped again and gets no 3D attributes until it starts (the newest are set right before); the listener's attributes are remembered, not asked (`AudioEngine::skip_stopped`) | the browser's live drive | nothing heard changes: `tools/web_checks/w8/live_page_check.py` on two tapes, below (`docs/platform_differences.md`) |
+| 5 | A remote car more than 150 m from the player casts its five ground rays only in a frame's last three physics steps (`NetSession::coarse_far`) | the browser's live drive | the body's turn and place along the road the same bits, its height and wheels within 0.1 mm where a frame draws them (unit test; `docs/platform_differences.md`) |
+
+The sound's proof, as Part 4's: a page's sound tape heard on the desktop as the game and with
+`--audio-live-page`, the two FMOD call logs compared. The checker now also lets a stopped event's 3D
+attributes be left out, demands the newest of them before the event's next start, and checks that every
+answer FMOD gave the game about 3D attributes is what was last set (the live drive answers those itself).
+
+```
+Part 4's tape (28 places, 12 s):
+game 1063952 lines, live 232283; left out: 446846 question, 72601 stop of a stopped event, 306604 volume it has, 5618 3D attributes of a stopped event
+IDENTICAL apart from calls that change nothing
+the highway (48 places, 40 traffic cars, 12 s; re/scratch/taskW8/p6/tape40.sh):
+game 1279040 lines, live 245520; left out: 541049 question, 96950 stop of a stopped event, 392746 volume it has, 2775 3D attributes of a stopped event
+IDENTICAL apart from calls that change nothing
+```
+
+(FMOD 1.08's offline writer crashed at the end of 5 of 9 such desktop runs, game and live alike: the
+known fault of `docs/port/leftovers.md`. A crashed run is run again.)
+
+### Frames a second, before and after
+
+40 traffic cars, 90 s a run, each under the quiet lock, the two sites in turns (before, after, before,
+after, before, after):
+
+| site | fps runs 1 / 2 / 3 | mean | work ms (physics, draw, sound, submit) | steps a second | cars within 100 m / 300 m |
+|---|---|---|---|---|---|
+| before | 19.2 / 20.0 / 16.5 | **18.6** | 57.8 (16.9, 14.0, 16.0, 10.8) | 331 | 3.7 / 13.1 |
+| after | 36.8 / 33.1 / 29.4 | **33.1** | 31.1 (5.1, 13.0, 8.7, 4.3) | 333 | 4.0 / 14.1 |
+
+No kick, no lost connection, all 40 seen in every run. **The target (40 traffic cars at 30) is met on the
+mean and in two runs of three**; the third round ran on a warmer laptop (before fell to 16.5 in it too).
+An earlier series with fixes 1 to 4 only gave 28.5 / 25.9 / 18.1 against 18.9 / 17.3 / 17.5. With 20
+traffic cars and a desktop player on the server the page drew 36.4 (the overbooking run below, not a
+measured series).
+
+**What still costs at 40 cars:** the draw (13.0 ms, about 10 of it the track and the player's car), the
+sound (8.7: FMOD's own update, and the parameters and volumes every event still gets every frame), the
+physics (5.1), the submit (4.3). Ideas noted in `docs/enhanced/speed_ideas.md`: the collision pass's
+bit test before the walk, the software `fma` behind sines on wasm, a stopped event's parameters.
+
+**A setting for how many traffic cars are drawn with their models** (asked for if the target stayed
+short; not built): a car's model now costs about 0.1 ms a frame to draw and 0.03 to submit. Drawing the
+nearest 20 of 40 would give back about 2.5 ms (33 to about 36 frames a second), the nearest 10 about 4.
+The cars not drawn would still cost their physics and sound, which is most of what is left.
+
+### The drop while loading
+
+- **What the game does** (acs.exe): `Sim::Sim` (0x140192070) makes `PhysicsAvatar` (0x140120930, at
+  0x140192935) with its thread not started; `RaceManager::loadSessions` (0x14013ecb0, at 0x140192dfd)
+  runs `initOnline` (0x14013d160), which makes `ACClient` (0x14003a2c0: the handshake, the car list) and
+  loads every car; only near its end does it call `PhysicsAvatar::startPhysics` (0x1401223a0, at
+  0x140195213 -> `PhysicsDriveThread::start` 0x140123480). The server's pings are answered inside
+  `UDPSocket::receive` (0x14025d400), called from `ACClient::onPhysicsStep` (0x14004f1d0) and nowhere
+  else, right after `sendCarPosition` (0x140052230). So **while it loads the game sends no position and
+  answers no ping**; once loaded, its physics thread does both whatever the picture's thread is doing.
+- **The traffic server** starts pinging a player at his first position and drops him when 15 s pass
+  without an answer (`ACServer.cs`); before the first position only its loading limit of minutes counts.
+  **A normal desktop player is not dropped**: his first position comes after the loading.
+- **Ours:** the desktop started its physics thread before it loaded the picture. With a window the thread
+  kept answering (30 s at 48 places: no drop, before and after). With `--video` the steps follow the
+  frames, so after the unpaced steps of the start (which sent positions) nothing answered while 48 cars'
+  models loaded: **dropped after 18 s, every time** (`re/scratch/taskW8/p6/item4.sh`).
+- **The fix, the game's order:** online with a picture the physics thread takes no step until the
+  picture is loaded (`Shared::hold`, `physics_thread.rs`). `--video` at 48 places: 30 s driven, no drop.
+  A window's `--duration` now counts from the end of the loading.
+- **The page** makes its session and its picture in one call and steps from its first frame, after the
+  loading: 40 traffic cars at 48 places joined in every run of this part and of Part 5 without a drop.
+  A tab frozen for more than 15 s (in the background) is dropped like any player who stops answering.
+
+### Two lanes each way
+
+`make_lanes.py --lanes 2 --two-way`, `TwoWayTraffic: true`, `LaneWidthMeters: 3`, the overrides' key 4,
+40 traffic cars; 302 s on the desktop driving by itself (`re/scratch/taskW8/p6/run/twoway2`):
+
+| | two lanes each way |
+|---|---|
+| from the lane's centre line | 99 % within 0.00 m, largest 0.01 m |
+| surface under the cars | `ROAD` only |
+| against its lane's direction | 0 states |
+| lane changes | 0 (450 respawns) |
+| speed by lane (median) | the player's way 88 and 90 km/h; the oncoming outer lane 82, the oncoming inner lane 28 (a jam, below) |
+| traffic cars within 100 m of the player | **15.8** (4 to 24) |
+| within 300 m | **30.6** (15 to 38) |
+| kick | none |
+
+- **The spawn on another car: once in 450 spawns.** At 222 s two cars were put down 0.93 m apart in one
+  lane, 435 m from the player (Part 5's one lane each way: twice, 400 and 460 m away). Too far to see.
+- **Three more pairs under 2.5 m were not spawns:** 12 to 17 m from the player, in the oncoming inner
+  lane, a car the player had hit standing and the next traffic car driving through it (0.01 to 0.34 m).
+  The server's cars do not see a stopped one in time.
+- **The driver, not the lanes, made the jam:** Kunos' racing line runs in the oncoming inner lane for 70 %
+  of the lap, so the car that drives by itself met traffic head on: 103 collisions in 302 s, 12,883
+  standing states in that lane. A player who keeps to his side meets none of it; this was not driven.
+
+### Overbooking seen by two players
+
+20 traffic slots, `AiPerPlayerTargetCount: 20`, `MaxAiTargetCount: 40`, the five lanes; the desktop
+drove 602 s by itself with a session tape, the page joined 244 s in and drove 390 s, the two 219 to
+2295 m apart (median 1360). The server's log: "No. players: 2 - Target AI count: 40 - Overbooking: 2".
+
+| | the desktop alone (60 to 244 s) | with the page far away |
+|---|---|---|
+| traffic cars within 300 m of the desktop | 15.3 (6 to 20) | 14.6 (8 to 20) |
+| a slot's car jumping (taken away and put down, or the slot showing its other car) | 28 a minute | 35 a minute |
+
+Over the whole drive, seen from the desktop: **a car appears no nearer than 90 m** (ahead) and 94 m
+(behind), 20 times within 120 m in ten minutes (11 ahead, 9 behind); **a car vanishes no nearer than
+151 m, always behind** (ahead never under 227 m). Those are the server's own limits
+(`SpawnSafetyDistanceToPlayerMeters: 90`, the kept window's rear edge 150 m), and Part 5's one-player
+drive without overbooking has the same (91 m and 153 m). **So overbooking adds no pop a player could not
+already see**: a car put down 90 m ahead on a straight is in sight with or without it, and none vanishes
+in front of him. The page drew 36.4 frames a second, kept 15.6 traffic cars within 300 m, no kick.
+Raising `SpawnSafetyDistanceToPlayerMeters` (and `MinSpawnDistancePoints`, 70 points = 108 m) would move
+the appearing further out; not changed here.
+

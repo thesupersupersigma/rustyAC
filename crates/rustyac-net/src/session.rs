@@ -121,11 +121,16 @@ pub struct NetSession<T: Transport> {
     pub steps: u64,
     /// `--csp`: CSP's hook on every remote state's add; `None`: the game's add.
     pub csp_motion: Option<crate::csp_motion::CspMotion>,
+    /// The browser's live drive sets this before a step no frame draws (all but a frame's last
+    /// three): remote cars far from the local one then cast no ground rays in that step
+    /// (docs/platform_differences.md; five rays a car a step were 40 % of the page's physics
+    /// with 40 traffic cars, Task W8 Part 6). Never set anywhere else.
+    pub coarse_far: bool,
 }
 
 impl<T: Transport> NetSession<T> {
     pub fn new(client: Client<T>) -> NetSession<T> {
-        NetSession { client, cars: Vec::new(), track: None, horn: false, events: Vec::new(), steps: 0, csp_motion: None }
+        NetSession { client, cars: Vec::new(), track: None, horn: false, events: Vec::new(), steps: 0, csp_motion: None, coarse_far: false }
     }
 
     /// The frame's work of every remote car (`NetCarStateProvider::update`): the game calls
@@ -215,8 +220,9 @@ impl<T: Transport> StepHooks for NetSession<T> {
         let local_in_pit_lane = car.is_in_pit_lane();
         let local_body = Some(car.body);
         let remote_factor = self.client.remote_factor;
+        let coarse_far = self.coarse_far;
         for remote in &mut self.cars {
-            let mut world = StepWorld { core, ground: &ground, remote_factor, local_in_pit_lane, local_body };
+            let mut world = StepWorld { core, ground: &ground, remote_factor, local_in_pit_lane, local_body, coarse_far };
             remote.step(physics_time, &mut world);
         }
     }
