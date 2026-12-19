@@ -10,7 +10,7 @@
 //! arguments: the call log of this file is compared with the game's own, call by call.
 //! An FMOD error never changes what the game does next (it prints a line); neither here.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
@@ -41,9 +41,11 @@ pub struct AudioEvent {
     pub path: String,
     reverb_response: i32,
     /// `AudioEngine::skip_stopped`: the engine's clock at the stop that ended it (none once it
-    /// is started again), and the 3D attributes held back since
+    /// is started again), and the 3D attributes and the newest value of each parameter held
+    /// back since
     stopped_at: Cell<Option<f32>>,
     held_3d: Cell<Option<Attributes3d>>,
+    held_parameters: RefCell<Vec<(CString, f32)>>,
 }
 
 /// shortcut: a stopped event's fade-out is taken to be over after this many seconds, upgrade to asking FMOD's playback state if a bank ever fades longer
@@ -98,8 +100,9 @@ pub struct AudioEngine {
     /// volume, which FMOD already has (`event_set_base_volume` sets both; both start at 1).
     pub skip_occlusion: bool,
     /// The browser's live drive only (docs/platform_differences.md): an event stopped for
-    /// [`STOPPED_TAIL`] seconds is not stopped again and its 3D attributes are held back; the
-    /// newest are set before it starts again, and `event_is_within_range` reads them. And the
+    /// [`STOPPED_TAIL`] seconds is not stopped again and its 3D attributes and parameters are
+    /// held back; the newest are set before it starts again, and `event_is_within_range` reads
+    /// the attributes. And the
     /// listener's attributes are the ones last set, not asked from FMOD.
     pub skip_stopped: bool,
     clock: f32,
@@ -465,6 +468,7 @@ impl AudioEngine {
             reverb_response,
             stopped_at: Cell::new(None),
             held_3d: Cell::new(None),
+            held_parameters: RefCell::new(Vec::new()),
         };
         // SAFETY: valid out-pointers; all three calls are made whatever the one before said.
         unsafe {
@@ -593,6 +597,14 @@ impl AudioEngine {
     /// `AudioEvent::setParameter` @ 0x1401fbc40
     pub fn event_set_parameter(&self, e: EventId, name: &CStr, value: f32) {
         if fin(value) {
+            if self.idle(e) {
+                let mut held = self.ev(e).held_parameters.borrow_mut();
+                match held.iter_mut().find(|(n, _)| n.as_c_str() == name) {
+                    Some((_, v)) => *v = value,
+                    None => held.push((name.to_owned(), value)),
+                }
+                return;
+            }
             // SAFETY: a terminated name.
             let r = unsafe { f::event_set_parameter_value(Handle(self.ev(e).instance), Str(name.as_ptr()), value) };
             self.chk("setParameterValue", r);
@@ -632,6 +644,11 @@ impl AudioEngine {
             // SAFETY: plain data in.
             let r = unsafe { f::event_set_3d_attributes(Handle(event.instance), In(&a)) };
             self.chk("set3DAttributes", r);
+        }
+        for (name, value) in event.held_parameters.borrow_mut().drain(..) {
+            // SAFETY: a terminated name.
+            let r = unsafe { f::event_set_parameter_value(Handle(event.instance), Str(name.as_ptr()), value) };
+            self.chk("setParameterValue", r);
         }
     }
 

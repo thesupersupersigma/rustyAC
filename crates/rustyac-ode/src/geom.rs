@@ -558,6 +558,20 @@ impl BroadPhase<'_> {
         }
     }
 
+    /// The bits of the one geom `g` holds: a moving geom's own, or those of a moving space's
+    /// only member (none for an empty space). `None`: a space with more in it, or a static geom.
+    fn lone_bits(&self, g: GeomRef) -> Option<(u32, u32)> {
+        match g {
+            GeomRef::Dyn(id) if self.is_space(g) => match self.collision.members(id).as_slice() {
+                [] => Some((0, 0)),
+                [m] if !self.is_space(GeomRef::Dyn(*m)) => Some(self.bits(GeomRef::Dyn(*m))),
+                _ => None,
+            },
+            GeomRef::Dyn(_) => Some(self.bits(g)),
+            _ => None,
+        }
+    }
+
     /// `dGeomGetBody`.
     pub fn body(&self, g: GeomRef) -> Option<BodyId> {
         match g {
@@ -647,6 +661,23 @@ impl BroadPhase<'_> {
     fn collide2(&mut self, space: GeomRef, geom: GeomRef, swap: bool, callback: &mut dyn NearCallback) {
         self.clean_geoms(space);
         self.recompute_aabb(geom);
+        // Not the game's (Task W8 Part 7, the same pairs of geoms): the static world is not walked
+        // for a geom whose bits cannot pass `collideAABBs`' test with any mesh of it. A remote
+        // car's mesh (category 8, mask 4) meets no track mesh (mask 0x14), and every one of them
+        // walked the whole static space every second step. Only for a geom alone (by itself, or
+        // the only member of its space): the walk cleans the members of a space it goes into,
+        // and a clean geom that moves goes to the head of its space's list, which is the order
+        // of the pairs; a list of one has one order. Left out with the walk: the near callback's
+        // calls for pairs with a space in them (the game counts those, `broadTestCount`; nothing
+        // here reads the count).
+        if matches!(space, GeomRef::StaticSpace | GeomRef::StaticSub(_)) {
+            if let Some((c2, m2)) = self.lone_bits(geom) {
+                let (c1, m1) = self.statics().bits;
+                if c1 & m2 == 0 && c2 & m1 == 0 {
+                    return;
+                }
+            }
+        }
         // intersect bounding boxes
         // (a static space's members are found by number: no list to walk, none made)
         let listed = matches!(space, GeomRef::Dyn(_)).then(|| self.members(space));
@@ -885,5 +916,56 @@ impl World {
             let first = self.bodies[index].first_geom;
             self.collision.body_moved(first);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As the game's near callback: into the spaces, the pairs of geoms kept.
+    struct Pairs(Vec<(GeomRef, GeomRef)>);
+    impl NearCallback for Pairs {
+        fn near(&mut self, broad: &mut BroadPhase, o1: GeomRef, o2: GeomRef) {
+            if broad.is_space(o1) || broad.is_space(o2) {
+                broad.space_collide2(o1, o2, self);
+            } else {
+                self.0.push((o1, o2));
+            }
+        }
+    }
+
+    #[test]
+    fn the_static_world_is_walked_only_for_a_geom_whose_bits_can_meet_it() {
+        // a floor as a track mesh has it (category 1, mask 0x14) and a box lying in it, in a
+        // sub-space of the dynamic space as a car's shapes are
+        let mut statics = StaticWorld::new();
+        statics.create_tri_mesh(vec![[-9.0, 0.0, -9.0], [-9.0, 0.0, 9.0], [9.0, 0.0, 9.0], [9.0, 0.0, -9.0]], vec![0, 1, 2, 0, 2, 3], 1, 0x14, 1);
+        statics.clean();
+        let mut world = World::new();
+        let root = world.collision.simple_space_create(None);
+        let sub = world.collision.simple_space_create(Some(root));
+        let shape = world.collision.create_box(Some(sub), 1.0, 1.0, 1.0);
+        let pairs = |world: &mut World, category, mask| {
+            world.collision.set_category_bits(shape, category);
+            world.collision.set_collide_bits(shape, mask);
+            let mut found = Pairs(Vec::new());
+            world.space_collide2(GeomRef::Dyn(root), GeomRef::StaticSpace, Some(&statics), &mut found);
+            found.0
+        };
+        // a remote car's bits, and a ghost's: `collideAABBs` passes no pair, the walk is left out
+        assert_eq!(pairs(&mut world, 8, 4), []);
+        assert_eq!(pairs(&mut world, 0, 4), []);
+        // a local car's (category 4), and a shape that only asks for the track (mask 1): walked
+        // (the pair is handed over the other way round, as `swap_callback` does)
+        assert_eq!(pairs(&mut world, 4, 0), [(GeomRef::Dyn(shape), GeomRef::StaticMesh(0))]);
+        assert_eq!(pairs(&mut world, 8, 1), [(GeomRef::Dyn(shape), GeomRef::StaticMesh(0))]);
+        // two shapes in the space: walked whatever their bits (the walk cleans them), and
+        // `collideAABBs` says no to each
+        let second = world.collision.create_box(Some(sub), 1.0, 1.0, 1.0);
+        world.collision.set_category_bits(second, 8);
+        world.collision.set_collide_bits(second, 4);
+        assert_eq!(pairs(&mut world, 8, 4), []);
+        assert_eq!(world.collision.geom(second).gflags & GEOM_DIRTY, 0);
     }
 }

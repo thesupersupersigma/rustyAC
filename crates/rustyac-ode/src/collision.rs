@@ -175,6 +175,10 @@ pub struct StaticWorld {
     pub root: Vec<RootMember>,
     /// Meshes were added since [`StaticWorld::clean`] last ran.
     dirty: bool,
+    /// The category and the collide bits of every mesh made, ORed: what the broad phase asks
+    /// before it walks the world for a geom (a mesh's bits are given when it is made; one
+    /// changed later may only lose bits).
+    pub(crate) bits: (u32, u32),
 }
 
 /// `collideAABBs` @ 0x140342c60, the six comparisons: does a member's box `b1` meet the ray's `b2`?
@@ -415,6 +419,7 @@ impl StaticWorld {
     /// Returns the mesh's index. [`StaticWorld::clean`] has to run before the next ray.
     pub fn create_tri_mesh(&mut self, vertices: Vec<[f32; 3]>, indices: Vec<u16>, category_bits: u32, collide_bits: u32, space_id: u32) -> usize {
         let index = self.meshes.len();
+        self.bits = (self.bits.0 | category_bits, self.bits.1 | collide_bits);
         self.meshes.push(TriMeshGeom {
             data: TriMeshData::build(vertices, indices),
             pos: [0.0; 3],
