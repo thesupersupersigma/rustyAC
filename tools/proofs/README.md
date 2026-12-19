@@ -44,6 +44,29 @@ those (a Vanilla tyre, the drivetrain, `rustyac-game`) is checked under CSP on 7
 F2004's rows, cores, worlds and collisions, `refused`, `strut` and `smoke`, and no longer on the rest.
 fresh: `multi rc_jump` (four cars, 56 s) left the quick list; `ffb` and `multi ai_pass_front` stay.
 
+Since Task Q5 (2026-12-18) the browser area's quick samples are, after a change to physics code only, its 7 cases
+that compare bits or lists (the six drives desktop against wasm, `docs/flags.md`'s parameters): about 1 min and the
+wasm build, where its 22 cases took 14 to 36 min. ai_page compares physics bits in every case and keeps them all;
+its mode drives run from its start and the Quick Race's page beside the mode's (17 min to about 11). The page's
+cases come back all together (`quick/browser.txt`, one line; they share the page's build and its servers):
+
+| cases (quick/browser.txt) | time | back when these changed | not seen otherwise |
+|---|---|---|---|
+| `theme lists the on-demand server`, the two `?join` cases | 0.8 min, and the page's build (3 min, 8 after a physics change) | the page's code | the theme's server list and `?join` in the page |
+| `Full mode's fallback banner (montreal)`, `Full mode's render scale 100 % to 50 % mid-drive` | 1.7 min | the page's code | Full mode starting, its banner, the picture after a scale change |
+| the `Esc round trips` run (4 cases: the trips, sound's bank files, the GPU process, the reloads) | 3.9 min | the page's code | the way back to the launcher and into a second drive, FMOD's late mix, memory growing a trip |
+| the five import cases (`partial imports`, `the theme lists the imports`, a drive from a zip, the DLC car, the file list) | 1.7 min | the page's code | imports over the pack and a drive in an imported car |
+| `Full mode on the traffic server through the gateway` | 1.9 min | the page's code | the page online among AssettoServer's traffic |
+
+"The page's code": `web/*`, `crates/rustyac-web`, `-render`, `-dxbc`, `-gui`, `-audio`, `-net`, `-gateway`, `-launcher`,
+`-game` and `-content`, `server/*`, `tools/web_pack/*`, `browser.sh` with its page scripts and `lib.sh`, the root
+`Cargo.toml` and `Cargo.lock`. So a change to `rustyac-physics`, `-ode` or `-math` alone is checked in the page by
+ai_page's two replays (the Quick Race and Time Attack, `race_out.json` byte for byte) and under wasm by the six
+drives, and no longer by a drive the page starts itself: a physics change that only breaks the page's start-up,
+loading or drawing (a panic in a path no tape reaches, a slower step that drops frames) shows in the next run
+with a page change, or the full list. **A plain `--quick` (no `--changed`) never runs the page's cases**:
+`bash tools/proofs/run_all.sh browser` does (the full list, 3 more cases).
+
 A quick list's line `<key> if changed: <glob> ...` (`quick/browser.txt`) names a case left out of the
 quick samples that a `--quick --changed` run brings back when one of those files changed;
 `run_all.sh` and its `--dry-run` say so (`browser: "docs/flags.md, web_pack's options" back in the
@@ -163,9 +186,11 @@ here. Today's keys stay, so `fresh` records nothing again after a move.
 Every program more than one lane runs (car_oracle, chassis_compare, the render oracle, rustyac.exe,
 replay_hash, track_survey, rustyac-launcher) is built once before any area starts, with 8 jobs (4 while
 `../rustyAC-web` exists), so no area relinks an exe another lane is running; what one lane alone runs its area
-builds. Then six lanes run side by side, the areas of a lane one after the other:
-`render gui python yebis_sweep` (the render oracle), `fresh`, `csp.1` and `csp.2` (two halves of its cases), `physics dumps shaders sound replays launcher
-net` and `browser ai_page` (never loads the game's code); of the jobs the one build cargo allows at a time in `target/` gets
+builds. Then seven lanes run side by side, the areas of a lane one after the other:
+`render gui python yebis_sweep` (the render oracle), `fresh`, `csp.1` and `csp.2` (two halves of its cases), `physics dumps shaders sound replays
+launcher`, `net` (Task Q5: mostly its two builds' wait for cargo) and `browser ai_page` (never loads the game's code; one after the
+other, so the page is built once for both, lib.sh's `page_build`, and ai_page's browsers never draw beside browser's quiet cases;
+ai_page runs two browsers at once, the Quick Race's page beside each mode's); of the jobs the one build cargo allows at a time in `target/` gets
 half, a tool's own a quarter. An example runs as its own program (lib.sh's `example`): `cargo run` waits for every build in `target/`. `fresh`'s drives that run
 by the clock (`drive ta`, 200 s, `drag`, `drift`) go in the background from its start. Each area writes `times.tsv`
 (seconds per case). A case that

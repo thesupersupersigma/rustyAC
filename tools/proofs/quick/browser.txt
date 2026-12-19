@@ -7,7 +7,12 @@ oracle/game/hy_ks_ferrari_f138_hy_deploy.ryin
 oracle/game/t22b_bmw_m3_e30_spa_crash.ryin
 oracle/game/t18_magione___bmw_m3_e30_trk_lap.ryin
 oracle/game/collide_spa_kerb_strike.ryin
-# The page's cases are not keys here and all run, except three that run in the full run only (Q1 Resume 1):
-# "Full mode at render scale 50 %", "a drive on a track added over the install" and the one below, which
-# a quick run with --changed brings back when one of the files after "if changed:" changed (run_all.sh)
+# Three cases run in the full run only (Q1 Resume 1): "Full mode at render scale 50 %", "a drive on a track
+# added over the install" and the one below, which a quick run with --changed brings back when one of the
+# files after "if changed:" changed (run_all.sh)
 docs/flags.md, web_pack's options if changed: docs/flags.md tools/web_pack/*
+# The page's cases (the launcher, on-demand servers, Full mode, the Esc round trips, imports, the traffic
+# server) compare no physics bits: the drives above and ai_page do. Since Task Q5 a quick run has them, all
+# together (browser.sh), only when web, render, GUI, sound, net, launcher, game or content code or their own
+# scripts changed; a plain --quick never, the full list always (README.md: what a quick run no longer sees)
+(theme lists the on-demand server|\?join of .*|Full mode's .*|Full mode on the traffic server .*|Esc round trips .*|every drive with sound.*|GPU process under .*|reloads from .*|partial imports .*|the theme lists the imports|a drive in a car from a zip|an added car .*|the file list .*|page (build|server)) if changed: web/* crates/rustyac-web/* crates/rustyac-render/* crates/rustyac-dxbc/* crates/rustyac-gui/* crates/rustyac-audio/* crates/rustyac-net/* crates/rustyac-gateway/* crates/rustyac-launcher/* crates/rustyac-game/* crates/rustyac-content/* server/* tools/web_pack/* tools/proofs/browser.sh tools/proofs/lib.sh tools/proofs/ondemand* tools/proofs/*_page.js tools/proofs/roundtrip* tools/proofs/scale_* tools/proofs/traffic_server.sh Cargo.toml Cargo.lock

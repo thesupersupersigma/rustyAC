@@ -213,6 +213,15 @@ build() {
     "$@" || { echo "$b does not build" >&2; exit 2; }
 }
 
+# page_build: the page (web/build.py, 3 min with nothing to compile, 8 after a physics change), once a
+# run_all.sh run: the first of browser and ai_page builds it (one lane, one after the other), the
+# other finds run_all.sh's mark $PROOF_PAGE; an area run alone always builds
+page_build() {
+    [ -z "$PROOF_PAGE" ] || [ ! -f "$PROOF_PAGE" ] || return 0
+    python web/build.py > "$out/build.txt" 2>&1 || { verdict "page build" DIFFERENT "$(tail -n 1 "$out/build.txt")"; summary; exit; }
+    [ -z "$PROOF_PAGE" ] || touch "$PROOF_PAGE"
+}
+
 # example <name> <args...>: an example of rustyac-game, run as its own program: `cargo run` waits for any
 # other lane's build in target/ even when there is nothing to build (12 min beside shaders, Task Q4)
 example() {

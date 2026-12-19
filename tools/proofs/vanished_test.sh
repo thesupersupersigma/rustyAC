@@ -40,6 +40,9 @@ FRESH_PARTS=car check "FRESH_PARTS: nothing compared, nothing forgotten" fresh "
 check "a named area" gui "a" "IDENTICAL a" "" "a"
 # (quick/browser.txt's "if changed:" line names this case)
 VMODE=quick check "quick: an if-changed case not brought back" browser "docs/flags.md, web_pack's options${n}x" "IDENTICAL x" "" "docs/flags.md, web_pack's options${n}x"
+# (quick/browser.txt, Task Q5: every case of the page is out of a quick run unless its code changed)
+pages="theme lists the on-demand server${n}?join of a listed on-demand server${n}?join of an unlisted server${n}Full mode's fallback banner (montreal)${n}Full mode's render scale 100 % to 50 % mid-drive${n}Esc round trips back to the launcher${n}every drive with sound, no bank file left${n}GPU process under 1500 MB after each trip${n}reloads from the launcher and from a drive${n}partial imports over the pack (content/, cars and tracks/, one car, a zip)${n}the theme lists the imports${n}a drive in a car from a zip${n}an added car whose model needs a DLC${n}the file list of a folder of cars${n}Full mode on the traffic server through the gateway"
+VMODE=quick check "quick: the page's cases not brought back" browser "$pages${n}x" "IDENTICAL x" "" "$(printf '%s\n' "$pages" x | sort -u)"
 # (quick/csp.txt: an "if changed:" key is a regex, as every quick key is)
 VMODE=quick check "quick: an if-changed regex key not brought back" csp "smoke${n}wav spa spa_fa_2026" "IDENTICAL smoke" "" "smoke${n}wav spa spa_fa_2026"
 : > "$PROOF_VANISHED"

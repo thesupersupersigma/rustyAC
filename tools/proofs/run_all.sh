@@ -36,7 +36,10 @@ all="physics fresh csp sound render gui python replays net browser ai_page shade
 # a word <area>.<i> runs shard i of n of the area's cases (lib.sh's PROOF_SHARD, i from 1 to n, n the
 # number of such words in the lanes and the queue, PROOF_QUEUE below), merged into one row once every
 # lane is done
-lanes=${PROOF_LANES:-"render gui python yebis_sweep|fresh|csp.1|csp.2|physics dumps shaders sound replays launcher net|browser ai_page"}
+# net has a lane of its own (Task Q5: with it the lane before added up to 25 min or more after a physics change;
+# most of net's time is its two builds waiting for cargo). browser and ai_page stay one after the other: the
+# page is built once for both (lib.sh's page_build), and no second browser draws beside browser's quiet cases
+lanes=${PROOF_LANES:-"render gui python yebis_sweep|fresh|csp.1|csp.2|physics dumps shaders sound replays launcher|net|browser ai_page"}
 mode=full; tag=; changed=; want=; dry=; farm=; farm_fallback=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -144,7 +147,8 @@ echo "mode $mode${changed:+ --changed}: ${areas:-no area}${farm:+ (on the farm: 
 . "$here/lock.sh"
 proof_lock "$repo" "$mode${changed:+ --changed}: $areas"
 
-rm -f "$out"/rows/*.row "$out"/rows/*.where "$out/run.status"
+rm -f "$out"/rows/*.row "$out"/rows/*.where "$out/run.status" "$out/page.built"
+export PROOF_PAGE=$out/page.built  # lib.sh's page_build: the page once a run
 # pick_lanes <areas>: each lane's words for these areas, in the lane's order; an area no lane names
 # gets a lane of its own
 pick_lanes() {

@@ -53,8 +53,13 @@ fi
 # the panel's on-demand servers (Task 39): the page under /play/app/ as on rustyac.com, the router's
 # list at /net/x/servers.json (ondemand_servers.json); the theme lists them, ?join takes the
 # listed server's car and track and its own gateway address, an unlisted ?join joins nothing
+# The page's cases below compare no physics bits (the drives above do, and ai_page): a quick run has them
+# only when quick/browser.txt's "if changed:" line brought them back (web, render, GUI, sound, net, launcher
+# or game code changed, Task Q5), all or none: they share the page and its servers. (A quick list of only
+# drives and docs keys has none; an ERROR case run again alone names itself, so the page runs)
+[ -z "$PROOF_QUICK" ] || grep -qvE '^(oracle/|docs/)' "$quick_re" || { summary; exit; }
 need "$gold/web/pack/manifest.json" "the test pack"
-python web/build.py > "$out/build.txt" 2>&1 || { verdict "page build" DIFFERENT "$(tail -n 1 "$out/build.txt")"; summary; exit; }
+page_build
 # partial imports (Task W5): made-up folders of the install's own files at /parts/ (serve.py --mount,
 # read in place), and one zip and one copied car (the file list) in $out
 acm=$(cygpath -m "$ac")
