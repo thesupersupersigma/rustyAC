@@ -83,7 +83,7 @@ oracle() {
     rm -rf "$r"; mkdir -p "$out/runs"
     # every car's CSP record, as real CSP (Task C5k), but RSS 3's unless asked: its record holds the car on its Lua car script (phase 2)
     rec=1; case "$r $*" in *rss_formula_rss_3_v6_2026*) rec=0 ;; esac
-    CSP_ORACLE_RECORD=${CSP_ORACLE_RECORD:-$rec} limited 300 1800 "$CSP" "${CSP_ROOT:-re/csp/fakeac}" "$r" "$cfg" "$@" > "$r.txt" 2>&1
+    CSP_ORACLE_RECORD=${CSP_ORACLE_RECORD:-$rec} limited 1200 300 1800 "$CSP" "${CSP_ROOT:-re/csp/fakeac}" "$r" "$cfg" "$@" > "$r.txt" 2>&1
 }
 # stale <car>: the install's data.acd no longer matches its copy in cardata/ (the car was reinstalled
 # or updated): its cases say so instead of DIFFERENT
@@ -638,8 +638,9 @@ elif keep "join tyre step"; then
         echo "$line" | grep -q ': 1200 checks .* 0 differ;' || bad="$bad; $n: ${line:-no join line}"
         [ -z "$forced" ] || ! echo "$line" | grep -qE '(caster|ray|grid|254|255|calls|contact|none|wet|forced|torque) 0[,;]' || bad="$bad; $n: a forced path never ran: $line"
         # the builders' first step: equal but for +0x8cd060's two tables at o+0x778 (not ported, no piece reads them; the
-        # count of differing bytes follows the game's pointer values)
-        [ -z "$own" ] || [ "$(echo "$t" | sed -n '/^B1 builders (record::build)/,/^B1 builders at/p' | grep -E 'differ [1-9]' | grep -vcE '^  obj: .* differ [0-9]+ \+0x778 ')" = 0 ] || bad="$bad; $n: a builder's block differs"
+        # count of differing bytes follows the game's pointer values, and so does the first of them: a pointer's low
+        # byte is the port's once in sixteen runs, W8 Parts 6 and 7)
+        [ -z "$own" ] || [ "$(echo "$t" | sed -n '/^B1 builders (record::build)/,/^B1 builders at/p' | grep -E 'differ [1-9]' | grep -vcE '^  obj: .* differ [0-9]+ \+0x7(7[89a-f]|8[0-7]) ')" = 0 ] || bad="$bad; $n: a builder's block differs"
         [ -z "$own" ] || echo "$t" | grep -q '^  held table: .* differ 0$' || bad="$bad; $n: no held table line"
         said="$said${said:+; }$n pieces 1..=$pieces $(echo "$line" | grep -oE '[0-9]+ checks')${own:+, $(echo "$t" | grep -ac 'read but never written') reads unbuilt}"
     done
