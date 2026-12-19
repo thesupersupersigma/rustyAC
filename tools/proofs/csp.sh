@@ -46,6 +46,7 @@
 # Quick keys (tools/proofs/quick/csp.txt): the case names above; many run in a quick run only when their code changed.
 area=csp
 . "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/csp_limited.sh"
 tool car_oracle
 tool chassis_compare
 tool csp_oracle
@@ -82,7 +83,7 @@ oracle() {
     rm -rf "$r"; mkdir -p "$out/runs"
     # every car's CSP record, as real CSP (Task C5k), but RSS 3's unless asked: its record holds the car on its Lua car script (phase 2)
     rec=1; case "$r $*" in *rss_formula_rss_3_v6_2026*) rec=0 ;; esac
-    CSP_ORACLE_RECORD=${CSP_ORACLE_RECORD:-$rec} timeout 300 "$CSP" "${CSP_ROOT:-re/csp/fakeac}" "$r" "$cfg" "$@" > "$r.txt" 2>&1
+    CSP_ORACLE_RECORD=${CSP_ORACLE_RECORD:-$rec} limited 300 1800 "$CSP" "${CSP_ROOT:-re/csp/fakeac}" "$r" "$cfg" "$@" > "$r.txt" 2>&1
 }
 # stale <car>: the install's data.acd no longer matches its copy in cardata/ (the car was reinstalled
 # or updated): its cases say so instead of DIFFERENT

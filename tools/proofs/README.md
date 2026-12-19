@@ -134,8 +134,9 @@ The locks are folders in `%USERPROFILE%\.rustyac`: `proof.lock` (heavy, quiet), 
 
 The two browser rows keep short runs out while they run (about 6 min); their own run's other lanes go on as before.
 Not on it: physics, fresh, csp, render, python, replays, shaders, dumps, yebis_sweep, net and launcher compare bits,
-call logs or files on a clock of their own: load makes them slower, not different (csp's limit is 300 s a run, the
-longest takes about 90; launcher's controls window 300 s, about 10). gui has the same compare and a second try for a
+call logs or files on a clock of their own: load makes them slower, not different (csp's limit is 300 s of a run's own CPU time and 1800 s of the clock,
+`csp_limited.sh`, since 300 s of the clock ended a 105 s case beside six lanes; the
+longest takes about 105; launcher's controls window 300 s, about 10). gui has the same compare and a second try for a
 log that differed under load (`gui.sh`). sound compares call logs, its crashes are run again. ai_page and the other
 browser cases wait for a state, not a time, and the frame rate they print is in no verdict. csp's `smoke` and ai_page's modes
 drive by the real clock, so the drive's length differs in every run, busy PC or not; what is compared is that drive's
