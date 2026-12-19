@@ -190,16 +190,32 @@ def main():
     pkg = os.path.join(out, 'pkg')
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(pkg)
-    run([bindgen, '--target', 'web', '--no-typescript', '--out-dir', pkg, '--out-name', 'rustyac_web', built])
     wasm = os.path.join(pkg, 'rustyac_web_bg.wasm')
-    before = megabytes(wasm)
-    if not args.no_opt:
-        # -O3 keeps IEEE arithmetic as it is (binaryen only reorders floats with --fast-math, which
-        # is not given); only the features rustc's wasm32 baseline uses are switched on
-        features = ['--enable-bulk-memory', '--enable-bulk-memory-opt', '--enable-nontrapping-float-to-int', '--enable-sign-ext',
-                    '--enable-mutable-globals', '--enable-reference-types', '--enable-multivalue', '--enable-call-indirect-overlong']
-        run([wasm_opt, '-O3', *features, wasm, '-o', wasm + '.opt'])
-        os.replace(wasm + '.opt', wasm)
+    # wasm-bindgen and wasm-opt take 160 s: their two files are kept beside the wasm they were made from
+    # and copied when the same wasm comes again (the key file is written last, so a cut-off run keeps nothing)
+    kept = os.path.join(os.path.dirname(built), 'pkg_kept' if not args.no_opt else 'pkg_kept_no_opt')
+    key = f'{sha256(built)} wasm-bindgen {WASM_BINDGEN} {args.wasm_bindgen} binaryen {BINARYEN} {args.wasm_opt}'
+    key_file = os.path.join(kept, 'key.txt')
+    was = open(key_file).read().split('\n') if os.path.isfile(key_file) else ['']
+    if was[0] == key:
+        say('the wasm did not change: wasm-bindgen and wasm-opt skipped')
+        before = float(was[1])
+        for name in ['rustyac_web.js', 'rustyac_web_bg.wasm']:
+            shutil.copyfile(os.path.join(kept, name), os.path.join(pkg, name))
+    else:
+        run([bindgen, '--target', 'web', '--no-typescript', '--out-dir', pkg, '--out-name', 'rustyac_web', built])
+        before = megabytes(wasm)
+        if not args.no_opt:
+            # -O3 keeps IEEE arithmetic as it is (binaryen only reorders floats with --fast-math, which
+            # is not given); only the features rustc's wasm32 baseline uses are switched on
+            features = ['--enable-bulk-memory', '--enable-bulk-memory-opt', '--enable-nontrapping-float-to-int', '--enable-sign-ext',
+                        '--enable-mutable-globals', '--enable-reference-types', '--enable-multivalue', '--enable-call-indirect-overlong']
+            run([wasm_opt, '-O3', *features, wasm, '-o', wasm + '.opt'])
+            os.replace(wasm + '.opt', wasm)
+        shutil.rmtree(kept, ignore_errors=True)
+        shutil.copytree(pkg, kept)
+        with open(key_file, 'w', newline='\n') as f:
+            f.write(f'{key}\n{before}')
     for name in SITE_FILES:
         os.makedirs(os.path.dirname(os.path.join(out, name)), exist_ok=True)
         shutil.copyfile(os.path.join(ROOT, 'web', name), os.path.join(out, name))
