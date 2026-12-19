@@ -512,6 +512,20 @@ unsafe fn compare(port: &mut Port, core: usize, step: usize) {
     let words = |p: usize, n: usize| (0..n / 8).map(|i| r(p + 8 * i) as u64).collect::<Vec<u64>>();
     let (bodies, joints) = (list(r(world + 0x28)), list(r(world + 0x30)));
     let index = |p: u64| bodies.iter().position(|&b| b as u64 == p);
+    // C9 R3, force trace only: a torque CSP put on a body past the traced wrappers (the engine's
+    // body torque, +0xe0 addLocalTorque) shows only in its tacc; traced as the add_torque it was
+    // (the gap as f32) and the mirror given CSP's sum, so the trace stays whole
+    if std::env::var_os("CSP_CORE_TRACE").is_some() {
+        let n = port.core.world.bodies.len();
+        for (i, (&b, pb)) in bodies.iter().zip(port.core.world.bodies.iter_mut()).enumerate() {
+            let t: [f64; 3] = std::array::from_fn(|k| f64::from_bits(r(b + 0x238 + 8 * k) as u64));
+            if t.iter().zip(&pb.tacc).any(|(a, b)| a.to_bits() != b.to_bits()) {
+                let gap: [f32; 3] = std::array::from_fn(|k| (t[k] - pb.tacc[k]) as f32);
+                rustyac_ode::csp_core::trace(format_args!("add_torque {} {gap:?}", n - 1 - i));
+                pb.tacc[..3].copy_from_slice(&t);
+            }
+        }
+    }
     let w = &port.core.world;
     let mut bad = Vec::new();
     if bodies.len() != w.bodies.len() || joints.len() != w.joints.len() {

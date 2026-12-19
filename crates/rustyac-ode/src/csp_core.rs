@@ -29,7 +29,7 @@ struct DistanceJoint {
 
 /// Task C5i-b: `CSP_CORE_TRACE=<file>` writes a line per force call and per world step (each
 /// body's state at its entry), the same lines from `csp_oracle`'s port and `rustyac --csp`.
-fn trace(line: std::fmt::Arguments) {
+pub fn trace(line: std::fmt::Arguments) {
     use std::io::Write;
     static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::io::LineWriter<std::fs::File>>>> = std::sync::OnceLock::new();
     let file = FILE.get_or_init(|| std::env::var_os("CSP_CORE_TRACE").and_then(|p| std::fs::File::create(p).ok()).map(|f| std::sync::Mutex::new(std::io::LineWriter::new(f))));
