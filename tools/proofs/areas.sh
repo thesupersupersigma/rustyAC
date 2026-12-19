@@ -33,7 +33,8 @@ version_only() {
 mods_only() {
     [ -n "$PROOF_SINCE" ] || return 1
     case "$1" in *.rs) ;; *) return 1 ;; esac
-    d=$(git diff -U0 "$PROOF_SINCE" -- "$1" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')
+    # (PROOF_UNTIL=<commit>: against that commit and not the tree, for areas_test.sh's check on history)
+    d=$(git diff -U0 "$PROOF_SINCE" ${PROOF_UNTIL:+"$PROOF_UNTIL"} -- "$1" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')
     [ -n "$d" ] && ! echo "$d" | grep -vqE '^[-+]\s*(pub(\([a-z]+\))? )?mod [a-z_0-9]+;\s*$'
 }
 rule_of() {  # rule_of <file>: the areas of the first rule that matches (glob in $glob), or nothing

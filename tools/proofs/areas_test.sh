@@ -31,8 +31,8 @@ check "" tools/media/video.sh tools/media/launcher_shot.txt
 check "render" tools/proofs/black_check.py
 # expected_skips.txt / retired.txt: the areas their changed lines name; with no tag, every area
 check "$all" tools/proofs/expected_skips.txt
-# since 15454e0a csp.rs changed only by `pub mod tyre_proc;` (C5l Resume 20): the new module's file asks
-PROOF_SINCE=15454e0a check "csp" crates/rustyac-physics/src/csp.rs crates/rustyac-physics/src/csp/tyre_proc.rs
+# from 15454e0a to e8b9477a csp.rs changed only by `pub mod tyre_proc;` (C5l Resume 20): the new module's file asks
+PROOF_SINCE=15454e0a PROOF_UNTIL=e8b9477a check "csp" crates/rustyac-physics/src/csp.rs crates/rustyac-physics/src/csp/tyre_proc.rs
 check "csp" tools/csp_oracle/src/main.rs tools/proofs/csp_words.py
 check "launcher" tools/proofs/launcher/career.sh
 check "fresh csp sound replays browser ai_page launcher dumps" crates/rustyac-game/src/main.rs crates/rustyac-game/src/render/ac.rs
