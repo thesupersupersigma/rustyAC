@@ -36,6 +36,13 @@ gateway (`crates/rustyac-gateway`, `docs/port/multiplayer_web.md`).
   only changes with a car's new state, and for cars that are far or silent the page leaves out work nobody
   can see or hear. And the desktop no longer answers a server before its picture is loaded (a `--video` run
   was dropped at 48 places).
+- **Never laggy (Part 7, section 12):** two more fixes nobody can tell take the full road from **32.5 to
+  36 frames a second** on this PC with all 40 traffic cars. And the page now has a **frame budget**: when
+  a frame takes more than 33 ms it stops stepping, drawing and playing the farthest traffic cars, never
+  one within 150 m, and takes them back when there is room. On a PC a quarter slower than this one that
+  is **31 frames a second instead of 23**. The graphics panel has the setting: Traffic cars shown, Auto
+  (the default), 10, 20, All. What it cannot do: a machine too slow for the road itself and the ten cars
+  nearest the player stays under 30.
 - **A track:** Black Cat County (long layout) is the recommendation: free, a 560 MB download, 11 km of
   country roads. The list is below.
 - **What a browser player misses without CSP:** traffic shows name tags and map dots, the server's own
@@ -935,3 +942,199 @@ in front of him. The page drew 36.4 frames a second, kept 15.6 traffic cars with
 Raising `SpawnSafetyDistanceToPlayerMeters` (and `MinSpawnDistancePoints`, 70 points = 108 m) would move
 the appearing further out; not changed here.
 
+## 12. Part 7: the page never laggy
+
+The live highway (`server/highway/cfg`: five lanes, 48 places) with 0 to 40 traffic cars a player, on this
+PC, the server unchanged; the page in Full mode, medium, sound on, driving by itself, 90 s a run, every run
+under the quiet lock, the sites and counts in turns. Runners and logs: `re/scratch/taskW8/p7/` (`page.sh`,
+`series.sh`, `table.py`, `chain.sh`, `chain3.sh`, `chain4.sh`, `tape.sh`, `out/`). No kick and no lost
+connection in any of the 35 runs.
+
+### The table as it stood
+
+Before any change of this part (the site of 9578d20d), three runs a count, the counts in turns:
+
+```
+traffic   fps runs             mean   work ms   physics  draw  sound  submit   cars within
+cars                                  a frame                                  100 m / 300 m
+   0      57.8 / 59.7 / 59.8   59.1     9.3       1.0     4.9    1.3    2.1     0   /  0
+  10      52.4 / 52.1 / 54.5   53.0    17.5       1.9     8.3    3.9    3.3     2.9 /  6.7
+  20      43.8 / 44.2 / 46.2   44.7    22.2       2.8     9.9    5.5    4.0     3.8 / 10.5
+  30      36.2 / 38.3 / 40.0   38.2    26.6       4.0    11.4    7.1    4.1     3.6 / 11.7
+  40      30.2 / 33.0 / 34.2   32.5    31.7       5.3    13.1    8.6    4.6     4.5 / 13.8
+```
+
+- **The floor is the display's 60 a second**: with no traffic a frame's work is 9.3 ms, and the page waits
+  for the screen. Nothing here can beat that line.
+- **The first ten cars cost 0.8 ms a frame each, every ten after them 0.5 ms each.** The first ten are the
+  ones round the player: drawn close, in the shadow maps, heard. Of a car's half millisecond further out,
+  0.2 is draw calls, 0.2 sound, 0.1 physics.
+- 333 physics steps a second were held in every run.
+
+### The two fixes nobody can tell
+
+| | what | where it runs | the same? |
+|---|---|---|---|
+| 1 | A sound event stopped for 5 s keeps the newest value of each of its parameters and gets them right before it starts, as its 3D attributes since Part 6 (`AudioEngine::skip_stopped`, `engine.rs`) | the browser's live drive | nothing heard changes: the call logs, below (`docs/platform_differences.md`) |
+| 2 | The collision pass does not walk the static world for a shape whose category and collide bits can meet none of its meshes: a remote car's mesh (category 8, mask 4) against the track (masks 0x14). Only for a shape alone in its space, because the walk also cleans a space's members, which decides their order (`BroadPhase::collide2`, `geom.rs`) | everywhere | same bits: the same pairs of shapes in the same order (unit test `the_static_world_is_walked_only_for_a_geom_whose_bits_can_meet_it`; the physics, net and replay proofs). The game's count of pairs with a space in them (`broadTestCount`) is no longer the game's; nothing in rustyAC reads it |
+
+40 traffic cars, every car shown, the two sites in turns:
+
+```
+site      fps runs             mean   work ms   physics  draw  sound  submit
+before    30.2 / 33.0 / 34.2   32.5    31.7       5.3    13.1    8.6    4.6
+after     33.2 / 37.3 / 37.9   36.1    28.2       4.1    12.7    7.1    4.3
+```
+
+From the CPU profiles: `setParameterValue` 16.1 ms of every second (Part 6) to 3.8; the collision pass 61.9
+(Part 6, 26.8 of it the counting Part 6 took out) to 16.9.
+
+**All 40 at 40 frames a second is not reached: 36.1.** What a frame of 31.9 ms still holds, from the
+profile at 40 cars (`out/prof_40/page.cpuprofile`, 31.4 frames a second with the profiler on):
+
+```
+                                        ms a frame
+PICTURE (draw calls)                      14.9
+  main pass                                6.5
+  shadow maps                              3.8
+  every car's frame update                 1.7   (CarAvatar::update, 40 cars, 13 of them within 300 m)
+  reflection cube                          0.9
+SOUND (FMOD calls)                         6.2
+  FMOD's own update                        2.9
+  3D attributes of playing events          1.2
+  volumes                                  0.5
+  parameters                               0.1
+PHYSICS                                    4.4
+  remote cars' step                        2.2   (ground rays 1.5)
+  collision pass                           0.5
+  the player's car                         0.5
+  world step                               0.4
+SUBMIT                                     4.4
+```
+
+Half of the picture's time is the track with no car on it (4.9 ms of draw calls at 0 cars). None of what
+is left is a cheap same-bits fix of a millisecond; the candidates are in `docs/enhanced/speed_ideas.md`
+(a car's frame update only when a view draws it, the far cars' rays every second frame, the sound in a
+worker).
+
+### The frame budget
+
+- **The rule** (`crates/rustyac-web/src/budget.rs`, the live drive only): the page keeps the mean of a
+  frame's work over about half a second. Over 33 ms, once a second an eighth of the other cars shown lose
+  full work, the farthest first, **never one within 150 m of the player**; under 31 ms one comes back a
+  second. Nothing changes in a drive's first 5 s (the shaders are still compiled), and one hitch counts as
+  one frame.
+- **A car without full work** is left out the way the game leaves out a car that is not there
+  (`NetCarStateProvider::absent`): a ghost in the physics, not stepped, not drawn, not heard. Its states
+  are still taken, so it is back within a physics step: within 15 cm at once and within 2 cm half a second
+  later (the game's own easing after a jump; unit test). The page's driver list, lap times and chat hold
+  every car. The page says nothing false: such a car is past the page's draw distance.
+- **The setting:** the graphics panel's "Traffic cars shown": Auto (the default), 10, 20, All; kept in the
+  browser like the render scale, counted at once (`?graphics=...,TRAFFIC=auto|10|20|all`,
+  `Game::set_cars_shown`). A count shows the nearest that many, and every car within 150 m whatever the
+  count.
+- **It counts every other car, a player's too:** without CSP the page cannot tell a traffic car from a
+  player's. On a race server a slow machine in Auto stops drawing players more than 150 m away.
+- A proof run (a tape, a counted run) shows every car. Browser only: `docs/platform_differences.md`.
+
+**The two runs** (Chrome's CPU throttle from the drive's start, `check.mjs --cpu-throttle`; 40 traffic
+cars; "shown" is the mean count of cars with full work, of about 33 that are there at a time):
+
+```
+throttle  setting     fps runs             mean  work ms  shown
+none      all         33.2 / 37.3 / 37.9   36.1     28.2   33.3
+none      auto        40.1 / 40.4          40.3     24.9   27.7
+1.25      all         22.5 / 24.0          23.2     43.4   32.8
+1.25      auto        30.5 / 31.4          30.9     31.9   13.5
+1.5       all         18.4                 18.4     59.3   32.3
+1.5       auto        24.8                 24.8     41.5    9.9
+2         all         7.3                   7.3    134.5   32.0
+2         auto        20.4                 20.4     51.3    7.9
+4         all         6.3                   6.3    155.9   32.1
+4         auto        8.3                   8.3    121.3    6.3
+4         no traffic  3.7                   3.7    268.5      -
+```
+
+(The rows at 1.5, 2 and 4 are from the build before the budget's last change, one hitch counting as one
+frame; with every car shown the builds are the same.)
+
+- **At a throttle of 1.25, `auto` holds 30 and `all` does not: 30.9 against 23.2**, with 13.5 cars shown.
+- **At four times it does not hold, and cannot:** with the throttle at 4 the road with no traffic on it
+  drew 3.7 frames a second, so no count of cars reaches 30. Chrome's throttle is not "a PC that many times
+  slower" for this page: at 1.5 a frame's work doubles, at 2 it is 4.6 times, at 4 the page no longer
+  keeps real time (121 to 267 physics steps a second, not 333) and the numbers scatter.
+- **Where `auto` stops helping:** at 1.5 and above it is already down to the cars within 150 m (8 to 10 on
+  this road) and the track, and those alone take more than 33 ms. It still gives 24.8 for 18.4 and 20.4
+  for 7.3.
+- **On this PC** `auto` draws 40.3 frames a second and shows 27.7 of the 33 cars: where the road is
+  fullest a frame passes 33 ms for a moment, the farthest few go, and they come back one a second.
+  `All` shows every car at 36.1.
+- A limit of 30 ms with cars back under 25 was tried first: 41.6 frames a second, 24.5 shown. Cars that
+  had room stayed away, so the limits are 33 and 31.
+
+**What a player on a slow machine sees:** the road near him as full as on a fast one, every car within
+150 m there, driving, heard, solid. Further up the road fewer cars, or none; one that comes within 150 m
+appears there (the server itself puts cars down 90 m ahead, Part 6). The frame rate stays near 30 as long
+as his machine can draw the road and the nearest cars at 30; below that the budget has nothing left to
+give, and the graphics preset (Low) and the render scale are his settings.
+
+### What is heard
+
+Part 6's sound tape of the highway (48 places, 40 traffic cars, 12 s, 165 frames) heard on the desktop as
+the game and with `--audio-live-page`, the two FMOD call logs compared by
+`tools/web_checks/w8/live_page_check.py` (`re/scratch/taskW8/p7/tape.sh`). The checker now also lets a
+stopped event's parameters be left out and demands the newest value of each before the event's next start.
+
+FMOD 1.08's offline writer crashed near the end of **every** such run on 2026-12-19 (23 of 23: the game
+side in its frame 164, the live side in frame 156 or 165, and the main checkout's exe without this part's
+change 3 of 3 in frame 164; Part 6 had 5 of 9; the known fault of `docs/port/leftovers.md`). So the two logs
+end in different frames, and the checker takes a number of frames to compare:
+
+```
+the first 155 frames of each log
+game 1195899 lines, live 220112; left out: 508244 question, 91299 stop of a stopped event, 370662 volume it has, 1956 3D attributes of a stopped event, 3626 parameter of a stopped event
+IDENTICAL apart from calls that change nothing
+```
+
+An earlier pair, the live log whole and the game's cut in frame 164: every line of the game's log accounted
+for to its last, 4952 parameters left out. The broad phase's fix is shared code: the physics, fresh, net,
+replays and dumps areas of the closing run are its proof.
+
+### Item 0 (Q5's open ends)
+
+- **`core ks_ferrari_f2004 2` (csp) ERROR beside other lanes:** `csp.sh` gave every oracle run
+  `timeout 300` on the clock. The case takes 105 s alone; beside six lanes and the builds it got a third
+  of a core and was ended at 304 s in all three runs that hold its time (the main window's and Q5's two).
+  Now a run is ended by its own CPU time (1200 s), by 300 s without any CPU time (a hang: the old limit
+  for a run that does nothing), or by 1800 s of the clock (`tools/proofs/csp_limited.sh`, which checks
+  itself when run alone). No retry. A first limit of 300 s of CPU time was too tight: in the closing run
+  `generic ports` used more than that beside six lanes (74 s alone) and was ended; with the limits above
+  the case and `core ks_ferrari_f2004 2` (137 s beside the lanes) are IDENTICAL.
+- **`join tyre step` DIFFERENT in the closing run**, by chance, as Part 6 saw once: the check of the
+  builders' first step allows the two unported tables at o+0x778 and asked for the first differing byte
+  to be +0x778 itself. The two are pointers; where the game's pointer has the port's low byte (once in
+  sixteen runs) the first differing byte is +0x779. The check now takes it anywhere in the tables' 16
+  bytes (`csp.sh`).
+- **`areas_test.sh`'s one WRONG:** the check that a file changed only by `mod` lines asks for no area
+  compared history with the tree, and `csp.rs` has changed since. `areas.sh` takes `PROOF_UNTIL=<commit>`
+  for that check; the test pins it (15454e0a to e8b9477a). Zero WRONG.
+- **`web/build.py`:** wasm-bindgen's and wasm-opt's two files are kept beside the wasm they were made
+  from (`target/wasm32-unknown-unknown/release/pkg_kept`, the key: the wasm's SHA-256 and the tools'
+  versions) and copied when the same wasm comes again: a rerun 337 s to 2 s, the files the same bytes.
+- **The closing run:** `bash tools/proofs/run_all.sh --quick --changed` asked for every area both times
+  (the shared record still wanted render, gui, python and shaders for Part 6's renderer change). The first
+  run, at 1532005e: 14 areas, 279 cases, 278 IDENTICAL in 39 min; the one DIFFERENT was the join case
+  below, and `generic ports` was an ERROR of the first CPU limit until it ran again alone. The second run,
+  at 8346313a with the two script fixes: **279 of 279 IDENTICAL, 0 errors, 31 min** (41 with the wait for
+  the lock), recorded. **It is the first real run with the page cases brought back:** the browser area ran
+  its 15 page cases, the traffic server's among them (23 cases; 24 min 10 s in the first run, 17 min 51 s
+  in the second).
+
+### Not proven (Part 7)
+
+- The budget on a real slow machine, a real 60 Hz screen, a phone: only Chrome's CPU throttle on this PC.
+- The budget on a race server with players (it counts their cars too): not driven.
+- A car coming back into full work was not looked at in a picture, only in the unit test's numbers.
+- The setting was set through the address (`TRAFFIC=all`) and its default; the panel's row was not clicked
+  in a browser by hand.
+- 40 cars at 40 frames a second with every car shown: 36.1.
