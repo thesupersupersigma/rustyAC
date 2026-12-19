@@ -37,7 +37,7 @@ all="physics fresh csp sound render gui python replays net browser ai_page shade
 # number of such words in the lanes and the queue, PROOF_QUEUE below), merged into one row once every
 # lane is done
 # net has a lane of its own (Task Q5: with it the lane before added up to 25 min or more after a physics change;
-# most of net's time is its two builds waiting for cargo). browser and ai_page stay one after the other: the
+# net alone takes 7 to 24 min). browser and ai_page stay one after the other: the
 # page is built once for both (lib.sh's page_build), and no second browser draws beside browser's quiet cases
 lanes=${PROOF_LANES:-"render gui python yebis_sweep|fresh|csp.1|csp.2|physics dumps shaders sound replays launcher|net|browser ai_page"}
 mode=full; tag=; changed=; want=; dry=; farm=; farm_fallback=

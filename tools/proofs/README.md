@@ -46,8 +46,12 @@ fresh: `multi rc_jump` (four cars, 56 s) left the quick list; `ffb` and `multi a
 
 Since Task Q5 (2026-12-18) the browser area's quick samples are, after a change to physics code only, its 7 cases
 that compare bits or lists (the six drives desktop against wasm, `docs/flags.md`'s parameters): about 1 min and the
-wasm build, where its 22 cases took 14 to 36 min. ai_page compares physics bits in every case and keeps them all;
-its mode drives run from its start and the Quick Race's page beside the mode's (17 min to about 11). The page's
+wasm build (2m19 to 4m29), where its 22 cases took 14 to 53 min. ai_page compares physics bits in every case and
+keeps them all; its mode drives run from its start and the Quick Race's page beside the mode's (17 min to 12 with
+nothing to compile). Measured: the two areas alone 31 min to 16; the nine areas of a physics change with
+`curve.rs` touched 50 to 78 min before, 41 min after, of which ai_page 27m39: 20 of those minutes it waits for
+cargo and builds (the page for wasm32 alone 10m52 with the two jobs a lane's build gets), and fresh takes 27 min
+beside six other lanes. The builds, not the cases, are what is left. The page's
 cases come back all together (`quick/browser.txt`, one line; they share the page's build and its servers):
 
 | cases (quick/browser.txt) | time | back when these changed | not seen otherwise |
@@ -188,7 +192,7 @@ replay_hash, track_survey, rustyac-launcher) is built once before any area start
 `../rustyAC-web` exists), so no area relinks an exe another lane is running; what one lane alone runs its area
 builds. Then seven lanes run side by side, the areas of a lane one after the other:
 `render gui python yebis_sweep` (the render oracle), `fresh`, `csp.1` and `csp.2` (two halves of its cases), `physics dumps shaders sound replays
-launcher`, `net` (Task Q5: mostly its two builds' wait for cargo) and `browser ai_page` (never loads the game's code; one after the
+launcher`, `net` (Task Q5: 7 to 24 min by itself, its two builds wait for cargo) and `browser ai_page` (never loads the game's code; one after the
 other, so the page is built once for both, lib.sh's `page_build`, and ai_page's browsers never draw beside browser's quiet cases;
 ai_page runs two browsers at once, the Quick Race's page beside each mode's); of the jobs the one build cargo allows at a time in `target/` gets
 half, a tool's own a quarter. An example runs as its own program (lib.sh's `example`): `cargo run` waits for every build in `target/`. `fresh`'s drives that run
