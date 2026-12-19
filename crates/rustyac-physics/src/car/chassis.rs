@@ -2201,8 +2201,14 @@ impl RollingChassis {
             aids.step_edl(self, dt);
             self.aids = Some(aids);
         }
-        // 3: suspensions
-        for suspension in &mut self.suspensions {
+        // 3: suspensions (csp_air marks an extended car under --csp, where CSP's Suspension::step hook runs)
+        // shortcut: the hook's DWB2 / damper LUT / front travel LUT / FIX_PROGRESSIVE_RATE / actuator branches are not ported (no BDC car takes them), upgrade with coverage row 44 (C4b-2)
+        let steer_share = crate::csp::suspension::steer_share(self.last_steer_position, self.steer_ratio);
+        for (index, suspension) in self.suspensions.iter_mut().enumerate() {
+            if self.env.csp_air.is_some() {
+                let tyre = &self.tyres[index];
+                suspension.set_csp_wheel(crate::csp::suspension::Wheel { omega: tyre.status.angular_velocity, inertia: tyre.data.angular_inertia, steer_share });
+            }
             suspension.step(&mut self.core, dt);
         }
         // 4: tyres; force feedback right after the fourth
@@ -2244,6 +2250,13 @@ impl RollingChassis {
         if let Some(mut ers) = self.ers.take() {
             ers.step(self, dt);
             self.ers = Some(ers);
+        }
+        // CSP (C9 Resume 2): its reset +0x86c000 and its setup step's first run +0x1159f70 re-seat the rear
+        // rods at the spawn pose (step 0's last: +0x115a079); without this their double anchors keep the
+        // construction pose's rounding (Altezza's 1-ulp rear hub matrix at step 1)
+        if self.step_counter == 1 && self.env.csp_air.is_some() && !self.steering_system.has_4ws {
+            self.suspensions[2].set_steer_length_offset(&mut self.core, 0.0);
+            self.suspensions[3].set_steer_length_offset(&mut self.core, 0.0);
         }
         // 10: steering: the rods move now, the solver turns the wheels at the end of this
         // step, the tyres see it in the next

@@ -102,10 +102,75 @@ member equal. Negative check: BODY_TORQUE_MULT's default at 1.01 moved S14 step 
 
 engine_rpm now first differs at step 13-603 (S14 586, was 274), after the state has gone.
 
+## Resume 2: the suspension hook and the rear rods
+
+**The hook's inventory** (`Suspension::step` +0x118a580, installed by +0x289410; plain breaks, 2 steps,
+all ten BDC cars the same, `re/scratch/taskC9/r2/hook.sh`):
+
+| piece | where | inputs (CSP default) | BDC | sessions |
+|---|---|---|---|---|
+| debug "DWB" recorder | BYTE5(+0x2803200) | debug flag | no (debug only) | 0 |
+| DWB2 / damper LUT block | ext+0x1b8: +0x827ba0, geometry tables +0x118b970, +0x8a4060 | `USE_DWB2`, `DAMPER_LUTS` | no (ext+0x1b8 = 0 at +0x118a81a, 80/80 hits) | 1.0-1.5 |
+| front travel LUT | ext+0x1b0: +0x8473b0, writes car+0x34a0 | suspensions.ini extension LUT | no (ext+0x1b0 = 0 at +0x118af3c) | 0.3 |
+| progressive halving | suspension +0x34 bit 0: progressiveK / bumpStopProgressive halved for the step | FIX_PROGRESSIVE_RATE | no (+0x118af5c never hit) | 0.05 |
+| active actuator | a1+0x60: PID via +0x27f9470 | (nothing sets it) | no (+0x118b064 never hit) | 0.2 |
+| spring, packer, damper | as acs's (`Damper::getForce` copy +0x598b90) | - | yes, already equal | 0 |
+| bump stops | rate 500000 (+0x238c748) in place of bumpStopRate | - | yes | **ported** |
+| gyroscopic hub torque | +0x118b4ee..+0x118b757: n = -(hub x axis / len) x tyre omega (+0x2fc), t = (n x w) x inertia (+0x1c), stored at ext+0x498+12i; rear: Suspension::addTorque(t); front: addTorque(s t) + hub addTorque((1-s) t), s = min(abs(lastSteerPosition / steerRatio) x 1.6666666, 1) | Tyre angular velocity / inertia, car +0x3e34 / +0x178 | yes | **ported** (`csp::suspension`) |
+| app_car_debug_data | +0x72d200 | - | debug only | 0 |
+
+The BDC path summed to about half a session; ported in `crates/rustyac-physics/src/csp/suspension.rs`
+and `VanillaDwb::step` (`csp: Some(Wheel)`, set each step by `step_car_late` for an extended car under
+`--csp`). Vanilla is untouched. Negative check: without the gyro torque (Resume 1 rows) every row stops at
+step 3 on world_matrix, the front hub torque; zeroing the steer share alone changes nothing on S14
+(lastSteerPosition is 0 in the first steps, so the share is 0 either way). CSP also registers an `addForceAtPos` hook (+0x118a2d0, the steer
+torque scaled by the rod's share of the force), but a break at its entry never hits on BDC S14 (porting
+it put step 1's last_ff_pure off on every row), so it is not ported. **Row 44 left:** DWB2, damper LUTs,
+the front travel LUT, FIX_PROGRESSIVE_RATE, the actuator and the torque mode, about 2 sessions, its own
+task.
+
+**The rear rods (Altezza/Aristo's 1-ulp hub matrix).** In the force trace the step-0 world differed
+only in the rear steering rods' DBall anchors (low double bits: 0.12499999999998969 game, 0.125 port).
+CSP re-seats every rod at the spawn pose (`reseatDistanceJointLocal` +0x92fbb0, callers from a break
+log: its reset +0x86c000 for all four, +0x58b790 at +0x58c594/+0x58c5d2 and its setup step +0x1159f70
+at +0x115a079 for the rears at step 0); the port had seated them only at construction, at the identity
+pose. `step_car_late` now re-seats the rears on the first step for an extended car under `--csp`. With it,
+S14's step-0 world is equal body for body and joint for joint, and Altezza passes step 1 (negative check:
+without it, rows3 below, Altezza and Aristo stop at step 1 on suspension_matrix as before).
+
+**The ten rows** (`re/scratch/taskC9/r2/rows4.txt`; rows3 = the hook without the re-seat):
+
+| car | physics equal to (rows3 -> rows4) | next difference | owner |
+|---|---|---|---|
+| s14 | 18 -> 3 | step 4 mz[1], 1 ulp | not traced: the game-side mirror misses CSP's engine body torque (it is put on the body outside the traced wrappers), so the force trace cannot name it past step 0 |
+| 350z | 2 -> 19 | step 20 velocity[3] | as s14 |
+| ae86 | 33 -> 9 | step 10 slip_angle[2] | as s14 |
+| altezza | 0 -> 5 | step 6 nd_slip[2] | as s14 |
+| aristo | 0 -> 9 | step 10 velocity[3] | as s14 |
+| e36 | 17 -> 11 | step 12 velocity[3] | as s14 |
+| miata | 28 -> 61 | step 62 slip_ratio[3] | as s14 |
+| r32 | 19 -> 18 | step 19 velocity[3] | as s14 |
+| rx7 | 11 -> 11 | step 12 velocity[3] | as s14 |
+| s13 | 11 -> 11 | step 12 velocity[3] | as s14 |
+
+All of them are one-ulp differences in state, not a missing force: every core force call is equal to
+step 20 on S14 (`re/scratch/taskC9/r2/fdiff.py`). The F2004 row stays IDENTICAL, RSS 3 EXPECTED.
+
+**More than one car.** The 2WD copy is not car-0-only: +0x5af680 (and +0x5b17c0 for 4WD) look the car
+up in the extension table by its index (+0x3e9c) and run the copy for any car with an entry, so the
+port's rpm rule (CSP's multiply whenever the engine has the detour) is already right for car 1. A
+two-car row with BDC S14 as both cars cannot run yet: CSP's dirt/trail loop +0xb44200 (from +0x6a65e0
+via +0x8cc4c0) reads each later car's avatar from the car list +0x28213d8, whose end (+0x28213e0)
+csp_oracle never sets without CSP_ORACLE_FRAMES, and faults at +0xb44335 (null). csp_oracle work, about
+0.25 session.
+
 ## Resume here
 
-C9's rows can't show another engine piece until CSP's `Suspension::step` hook (+0x118a580, coverage
-row 44) is ported: from step 3 every BDC row's first difference is the front-hub torque. Left of C9:
-pieces 2, 3, 4, 7, 8, 9, 11 (rest), 12, 13, 14 and 15, about 4.4 sessions by the table, each proved
-by a generic checker case (kind @) or after row 44 lets the rows reach them. Scratch runners:
-re/scratch/taskC9/r1 (rows.sh, force.sh STEPS=n, xmm.sh, watch.sh).
+The hook's BDC path and the rear rods are in; the rows now stop at steps 4-62 on one-ulp state
+differences whose owner the force trace cannot name (the game-side mirror lacks CSP's engine body
+torque). Next: a game-side reader for the car body's torque accumulator (or the state values at the
+first differing step from both sides with CSP_ORACLE_XMM breaks) to find the owner; then the engine
+pieces in the rows' order. Left of C9: pieces 2, 3, 4, 7, 8, 9, 11 (rest), 12, 13, 14 and 15, about 4.4
+sessions by the table, plus about 0.5 for the next-difference tracing and 0.25 for the two-car oracle
+fix. Scratch runners: re/scratch/taskC9/r1 (rows.sh, force.sh STEPS=n, xmm.sh, watch.sh),
+re/scratch/taskC9/r2 (rows.sh/rows.re, hook.sh with BRK=..., fdiff.py, neg.sh).

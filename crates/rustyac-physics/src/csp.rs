@@ -50,6 +50,7 @@ pub mod tyre_image;
 pub mod tyre_step;
 pub mod tyre_driver;
 pub mod hub_camber;
+pub mod suspension;
 pub mod tyre_proc;
 pub mod tyre_rate;
 pub mod tyre_d;

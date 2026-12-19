@@ -256,6 +256,9 @@ pub trait SuspensionModel: Send {
     fn get_steer_basis(&self, core: &PhysicsCore) -> (Vec3f, Vec3f);
     /// +0xb0 `step`: spring, damper, packer and bump stops of this step.
     fn step(&mut self, core: &mut PhysicsCore, dt: f32);
+    /// CSP's `Suspension::step` hook (double wishbone of an extended car under `--csp`): the next
+    /// step's wheel inputs; the other kinds have no such hook.
+    fn set_csp_wheel(&mut self, _wheel: crate::csp::suspension::Wheel) {}
     /// +0xb8 `setERPCFM`: forwards to every joint.
     fn set_erp_cfm(&mut self, core: &mut PhysicsCore, erp: f32, cfm: f32);
     /// +0xc0 `addLocalForceAndTorque(force, torque, driveTorque)`
@@ -388,6 +391,8 @@ pub struct VanillaDwb {
     pub steer_angle: f32,
     /// `damageData`
     pub damage_data: SusDamageDef,
+    /// CSP's step hook (an extended car under `--csp`): this step's wheel inputs, set before each step
+    pub csp: Option<crate::csp::suspension::Wheel>,
 }
 
 /// `sign()` as the compiled code spells it (`comiss` + `jbe` / `jae`): a NaN counts as
@@ -441,6 +446,7 @@ impl VanillaDwb {
                 is_debug: false,
                 last_amount: 0.0,
             },
+            csp: None,
         };
         sus.load_ini(data_path, index)?;
         // the file describes the wheel on the negative-x side; mirror for the other one
@@ -812,9 +818,10 @@ impl SuspensionModel for VanillaDwb {
         // bump stops: they compare the height without the rod length
         core.source = ForceSource::Bumpstop;
         let dy = hub_local.y - ref_point.y;
+        let bump_stop_rate = if self.csp.is_some() { crate::csp::suspension::BUMP_STOP_RATE } else { base.bump_stop_rate };
         if ordered_nonzero(base.bump_stop_up) && dy > base.bump_stop_up && ordered_nonzero(base.k) {
             let d = dy - base.bump_stop_up;
-            let force = (d * base.bump_stop_progressive + base.bump_stop_rate) * d;
+            let force = (d * base.bump_stop_progressive + bump_stop_rate) * d;
             let n = -force;
             let on_hub = Vec3f::new(up.x * n, up.y * n, up.z * n);
             self.add_force_at_pos(core, &on_hub, &hub_pos, false, false);
@@ -822,13 +829,29 @@ impl SuspensionModel for VanillaDwb {
         }
         if ordered_nonzero(base.bump_stop_dn) && !(dy >= base.bump_stop_dn) && ordered_nonzero(base.k) {
             let d = dy - base.bump_stop_dn;
-            let force = (d * base.bump_stop_progressive + base.bump_stop_rate) * d;
+            let force = (d * base.bump_stop_progressive + bump_stop_rate) * d;
             let n = -force;
             let on_hub = Vec3f::new(up.x * n, up.y * n, up.z * n);
             self.add_force_at_pos(core, &on_hub, &hub_pos, false, false);
             core.add_local_force_at_local_pos(self.car_body, &Vec3f::new(0.0, force, 0.0), &hub_local);
         }
+        // CSP's gyroscopic hub torque (+0x118b4ee): a front wheel's steer share through addTorque, the rest on the hub
+        if let Some(wheel) = self.csp {
+            let m = core.get_world_matrix(self.hub);
+            let t = crate::csp::suspension::gyro_torque(Vec3f::new(m.m[0][0], m.m[0][1], m.m[0][2]), core.get_angular_velocity(self.hub), &wheel);
+            if self.index >= 2 {
+                self.add_torque(core, &t);
+            } else {
+                let (s, h) = (wheel.steer_share, 1.0 - wheel.steer_share);
+                self.add_torque(core, &Vec3f::new(s * t.x, t.y * s, t.z * s));
+                core.add_torque(self.hub, &Vec3f::new(h * t.x, t.y * h, t.z * h));
+            }
+        }
         core.source = previous;
+    }
+
+    fn set_csp_wheel(&mut self, wheel: crate::csp::suspension::Wheel) {
+        self.csp = Some(wheel);
     }
 
     /// `Suspension::setERPCFM` @ 0x1402c3230.
