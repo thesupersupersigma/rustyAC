@@ -659,7 +659,23 @@ impl BroadPhase<'_> {
             }
         }
         // intersect bounding boxes
-        // (a static space's members are found by number: no list to walk, none made)
+        if let GeomRef::StaticSpace = space {
+            // (`collideAABBs`' box test first, straight on the members' boxes: a track has about a
+            // hundred sub-spaces, nearly all of them away from any one car)
+            let statics = self.statics.expect("a static geom without a static world");
+            let bounds = self.aabb(geom);
+            for &member in statics.root.iter().rev() {
+                let (g, aabb) = match member {
+                    crate::collision::RootMember::Space(i) => (GeomRef::StaticSub(i as u32), &statics.spaces[i].aabb),
+                    crate::collision::RootMember::Mesh(i) => (GeomRef::StaticMesh(i as u32), &statics.meshes[i].aabb),
+                };
+                if boxes_meet(aabb, &bounds) {
+                    self.collide_aabbs(g, geom, swap, callback);
+                }
+            }
+            return;
+        }
+        // (a static sub-space's members are found by number: no list to walk, none made)
         let listed = matches!(space, GeomRef::Dyn(_)).then(|| self.members(space));
         for i in 0..listed.as_ref().map_or(self.count(space), |l| l.len() as u32) {
             let g = match &listed {

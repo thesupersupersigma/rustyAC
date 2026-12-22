@@ -976,7 +976,7 @@ cars                                  a frame                                  1
 | | what | where it runs | the same? |
 |---|---|---|---|
 | 1 | A sound event stopped for 5 s keeps the newest value of each of its parameters and gets them right before it starts, as its 3D attributes since Part 6 (`AudioEngine::skip_stopped`, `engine.rs`) | the browser's live drive | nothing heard changes: the call logs, below (`docs/platform_differences.md`) |
-| 2 | The collision pass does not walk the static world for a shape whose category and collide bits can meet none of its meshes: a remote car's mesh (category 8, mask 4) against the track (masks 0x14). Since Task R6 the skip is per static sub-space and for any shape; the static space's own members are walked as in the game (`BroadPhase::collide2`, `geom.rs`) | everywhere | same bits: the same pairs of shapes in the same order (unit test `a_skipped_static_sub_space_changes_no_pair_and_no_count`; the physics, net and replay proofs). The count of pairs with a space in them (`broadTestCount`) is the game's (Part 7 left it wrong, Task R6 put it right) |
+| 2 | The collision pass does not walk the static world for a shape whose category and collide bits can meet none of its meshes: a remote car's mesh (category 8, mask 4) against the track (masks 0x14). Since Task R6 the skip is per static sub-space and for any shape; the static space's own members (97 sub-spaces on this track) are walked as in the game, their boxes first (`BroadPhase::collide2`, `geom.rs`) | everywhere | same bits: the same pairs of shapes in the same order (unit test `a_skipped_static_sub_space_changes_no_pair_and_no_count`; the physics, net and replay proofs). The count of pairs with a space in them (`broadTestCount`) is the game's (Part 7 left it wrong, Task R6 put it right) |
 
 40 traffic cars, every car shown, the two sites in turns:
 
@@ -1135,6 +1135,9 @@ replays and dumps areas of the closing run are its proof.
 - The budget on a real slow machine, a real 60 Hz screen, a phone: only Chrome's CPU throttle on this PC.
 - The budget on a race server with players (it counts their cars too): not driven.
 - A car coming back into full work was not looked at in a picture, only in the unit test's numbers.
-- The setting was set through the address (`TRAFFIC=all`) and its default; the panel's row was not clicked
-  in a browser by hand.
-- 40 cars at 40 frames a second with every car shown: 36.1.
+- (Closed by Task R6, 2026-12-21: the panel's row, by real key presses in the open panel during one drive with
+  40 traffic cars. 10 showed 10 cars, 20 showed 20, All 40, Auto 14 to 17; no car within 150 m was left out,
+  the choice was kept in the browser and counted at once. 3 to 5 cars were within 150 m at 10, 9 to 14 later.)
+- 40 cars at 40 frames a second with every car shown: 36.1. (Task R6, 2026-12-21, the same PC on a slower
+  evening, two runs each in turns: Part 7's page 28.4 / 29.1, v1.2.0's 28.2 / 26.8; the physics 513 us a step
+  before, 546 with the game's count of pairs back. A first version of that count cost 90 us a step.)
