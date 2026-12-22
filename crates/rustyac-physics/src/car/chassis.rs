@@ -583,6 +583,10 @@ pub struct RollingChassis {
     pub car_half_width: f32,
     /// `PhysicsEngine::stepCounter`: steps so far, this one included
     pub step_counter: u32,
+    /// CSP's pending rear-rod re-seat (its car record's +0x6d1 bits 4/8): its setup step's forced
+    /// first run (+0x1159f70), `Car::forcePosition` (+0x86c000) and `Car::resetSuspensionDamageLevel`
+    /// (+0x586be0) all re-seat at a pose the next step still has; the step runs it (extended cars)
+    pub csp_reseat_rears: bool,
     /// The page of the step that just ran.
     pub physics_page: Option<PhysicsPage>,
     /// `Car::powerClassIndex`: the engine's peak power over the car's mass, W/kg (the AI and
@@ -1140,6 +1144,7 @@ impl RollingChassis {
             lap_invalidator: LapInvalidator::default(),
             car_half_width: 0.0,
             step_counter: 0,
+            csp_reseat_rears: true,
             physics_page: None,
             power_class_index: 0.0,
             is_retired: false,
@@ -1726,6 +1731,7 @@ impl RollingChassis {
         self.core.stop(self.fuel_tank_body);
         self.core.source = previous;
         self.frames_to_sleep = 50;
+        self.csp_reseat_rears = true;
         self.spline_locator.reset();
         // Car::evOnForcedPositionCompleted: an AI driver is told (the engine sees to it)
         self.forced_position_events += 1;
@@ -2201,8 +2207,14 @@ impl RollingChassis {
             aids.step_edl(self, dt);
             self.aids = Some(aids);
         }
-        // 3: suspensions
-        for suspension in &mut self.suspensions {
+        // 3: suspensions (csp_air marks an extended car under --csp, where CSP's Suspension::step hook runs)
+        // shortcut: the hook's DWB2 / damper LUT / front travel LUT / FIX_PROGRESSIVE_RATE / actuator branches are not ported (no BDC car takes them), upgrade with coverage row 44 (C4b-2)
+        let steer_share = crate::csp::suspension::steer_share(self.last_steer_position, self.steer_ratio);
+        for (index, suspension) in self.suspensions.iter_mut().enumerate() {
+            if self.env.csp_air.is_some() {
+                let tyre = &self.tyres[index];
+                suspension.set_csp_wheel(crate::csp::suspension::Wheel { omega: tyre.status.angular_velocity, inertia: tyre.data.angular_inertia, steer_share });
+            }
             suspension.step(&mut self.core, dt);
         }
         // 4: tyres; force feedback right after the fourth
@@ -2244,6 +2256,14 @@ impl RollingChassis {
         if let Some(mut ers) = self.ers.take() {
             ers.step(self, dt);
             self.ers = Some(ers);
+        }
+        // CSP's Car::step (+0x58c536): the pending rear rods re-seat at this step's pose; without this
+        // their double anchors keep the construction pose's rounding (Altezza's 1-ulp rear hub matrix)
+        // shortcut: CSP's own suspension damage (+0x88b430) and steer-joint override (+0x859f20, the
+        // +0x6d0 skip bits) are not ported, so neither sets/skips a re-seat here
+        if std::mem::take(&mut self.csp_reseat_rears) && self.env.csp_air.is_some() && !self.steering_system.has_4ws {
+            self.suspensions[2].set_steer_length_offset(&mut self.core, 0.0);
+            self.suspensions[3].set_steer_length_offset(&mut self.core, 0.0);
         }
         // 10: steering: the rods move now, the solver turns the wheels at the end of this
         // step, the tyres see it in the next
@@ -3607,5 +3627,6 @@ impl RollingChassis {
         for suspension in self.suspensions.iter_mut() {
             suspension.reset_damage();
         }
+        self.csp_reseat_rears = true;
     }
 }

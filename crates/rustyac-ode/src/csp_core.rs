@@ -29,7 +29,7 @@ struct DistanceJoint {
 
 /// Task C5i-b: `CSP_CORE_TRACE=<file>` writes a line per force call and per world step (each
 /// body's state at its entry), the same lines from `csp_oracle`'s port and `rustyac --csp`.
-fn trace(line: std::fmt::Arguments) {
+pub fn trace(line: std::fmt::Arguments) {
     use std::io::Write;
     static FILE: std::sync::OnceLock<Option<std::sync::Mutex<std::io::LineWriter<std::fs::File>>>> = std::sync::OnceLock::new();
     let file = FILE.get_or_init(|| std::env::var_os("CSP_CORE_TRACE").and_then(|p| std::fs::File::create(p).ok()).map(|f| std::sync::Mutex::new(std::io::LineWriter::new(f))));
@@ -344,6 +344,16 @@ impl Core {
         let (f, p) = (f.map(f64::from), p.map(f64::from));
         let rp = [p[0] - body.pos[0], p[1] - body.pos[1], p[2] - body.pos[2]];
         add_at(body, f, rp);
+    }
+
+    /// `addLocalTorque` (+0x9340e0, `dBodyAddRelTorque` +0x91ae30): R t in doubles, onto tacc.
+    pub fn add_local_torque(&mut self, id: usize, t: [f32; 3]) {
+        trace(format_args!("add_local_torque {id} {t:?}"));
+        let body = self.body_mut(id);
+        let ([x, y, z], r, a) = (t.map(f64::from), body.r, &mut body.tacc);
+        a[0] = (z * r[2] + x * r[0]) + (y * r[1] + a[0]);
+        a[1] = (x * r[4] + z * r[6]) + (y * r[5] + a[1]);
+        a[2] = (x * r[8] + z * r[10]) + (y * r[9] + a[2]);
     }
 
     /// `addTorque` (+0x934100).

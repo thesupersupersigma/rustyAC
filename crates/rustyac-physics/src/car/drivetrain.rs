@@ -701,7 +701,8 @@ impl VanillaDrivetrain {
     }
 
     /// The engine input's rpm: acs's `(v * (1/2pi)) * 60`, or under CSP's engine detour its drivetrain
-    /// copy's one multiply by 60/2pi (dwrite+0x5b2019, constant at +0x238bdfc).
+    /// copy's one multiply by 60/2pi (dwrite+0x5b2019, constant at +0x238bdfc). The copy runs for every car
+    /// with an extension entry (+0x5af680 / +0x5b17c0 look the car's index +0x3e9c up), car 0 or not.
     fn input_rpm(&self) -> f32 {
         let v = self.base.engine.velocity as f32;
         if self.ac_engine.csp().is_some() { v * f32::from_bits(0x4118_c9eb) } else { (v * 0.159_155_07) * 60.0 }

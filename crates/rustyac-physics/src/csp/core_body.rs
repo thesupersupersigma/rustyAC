@@ -138,10 +138,7 @@ impl CspBody {
             }
             ADD_LOCAL_FORCE_AT_LOCAL_POS => self.core.add_local_force_at_local_pos(i, a3(a), a3(b)),
             ADD_TORQUE => self.core.add_torque(i, a3(a)),
-            ADD_LOCAL_TORQUE => {
-                let t = self.local_to_world_normal(body, a);
-                self.core.add_torque(i, a3(&t));
-            }
+            ADD_LOCAL_TORQUE => self.core.add_local_torque(i, a3(a)),
             STOP => self.core.stop(i),
             _ => unreachable!("not a force call"),
         }
