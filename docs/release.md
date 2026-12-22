@@ -98,7 +98,8 @@
    ```
 
    The macOS zip the same way, with **macOS only** ticked (`-f macos_only=true`, the artifact
-   `macos-universal`; needs `macos-inputs`).
+   `macos-universal`; needs `macos-inputs`). It first passed on 2026-12-15 (branch `macos`). Run both before a
+   tag: the publishing job waits for the Linux and the macOS job, so one failure there stops the whole release.
 
 3d. **What GitHub runs, run here first** (B4: v1.1.8's tag failed on a test nobody had run locally).
    Every build, test and clippy line of `.github/workflows/*.yml`: on Windows,

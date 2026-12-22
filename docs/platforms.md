@@ -2843,8 +2843,7 @@ README's platform part, `docs/flags.md` (`--cfg-dir`, `--docs` in the app), `doc
 
 - **Sessions 1 to 3 done** (Parts 0 to 6). Commits of session 3: `--csp`'s line (`cab0d612`), the app's own folder
   (`6dd22b83`), the packaging and `release.yml` (`17bfbb7d`), these docs.
-- **Open:** the tester round (Super names an Apple Silicon tester who owns AC; Rosetta 2 comes with it); `macos-inputs`
-  and a **macOS only** run of `release.yml` (the job has never run); a wheel on macOS (none tried, G29 included); the
-  sun strobing in full screen (seen once with Low Power Mode on; watch for it); the case fold on a case-sensitive
+- **Open:** the tester round (Super names an Apple Silicon tester who owns AC; Rosetta 2 comes with it); a wheel on macOS (none tried, G29 included);
+  the sun strobing in full screen (seen once with Low Power Mode on; watch for it); the case fold on a case-sensitive
   APFS volume; macOS below 26.6 (declared 10.13, not tried); multiplayer from a Mac.
 - **For the Windows follow-up** (`re/scratch/taskP3e/windows_followup.md`, all three sessions' parts).
